@@ -15,17 +15,67 @@ import re
 
 import pymysql
 import requests
+import time
 
 import config as C
 import intents
 import language as L
 import qa_handlers as H
 import nicknames
+import tanglish_normalizer
+import warmth as W
 import hr_editor
+import media_bridge
 import offer_editor
 from menu_editor import ADDED_BEFORE_RE, EDIT_RE, NOT_MENU_RE, PLAIN_ADD_RE, REMOVE_RE, MenuEditor, looks_like_menu_change
 
 NAME = "Personal Secretary"
+
+# ---- questions no rule understood (the role's refusal / "please rephrase" reply), for adding Tanglish later
+import json as _json
+import os as _os
+import threading as _threading
+
+_UNRECOGNIZED_LOCK = _threading.Lock()
+
+
+def unrecognized_log_path() -> str:
+    return _os.getenv("SLM_UNRECOGNIZED_LOG") or _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "logs",
+                                                               "unrecognized_tanglish.jsonl")
+
+
+def _fallback_replies(role: str) -> list[str]:
+    out = []
+    for key in (f"refusal_{role}", f"clarify_{role}"):
+        for text in (L.MSG.get(key) or {}).values():
+            if isinstance(text, str) and "{" not in text[:60]:
+                out.append(text[:60])
+    return out
+
+
+def scrub(query: str) -> str:
+    """No personal data in the log: phone numbers / long numbers, e-mail addresses, UPI ids and links are masked."""
+    q = re.sub(r"\S+@\S+", "<email>", query or "")
+    q = re.sub(r"https?://\S+", "<link>", q)
+    q = re.sub(r"(?<!\d)(?:\+?\d[\d\s-]{7,}\d)(?!\d)", "<number>", q)
+    return q[:300]
+
+
+def log_unrecognized(role: str, query: str, answer: str) -> bool:
+    """Appends {"timestamp", "role", "lang", "query"} when the answer is the role's generic fallback. True if logged."""
+    if not answer or not any(answer.startswith(f) for f in _fallback_replies(role)):
+        return False
+    entry = {"timestamp": dt.datetime.now().isoformat(timespec="seconds"), "role": role,
+             "lang": L.detect(query) if re.search(r"\S", query or "") else L.EN, "query": scrub(query)}
+    try:
+        path = unrecognized_log_path()
+        with _UNRECOGNIZED_LOCK:
+            _os.makedirs(_os.path.dirname(path), exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(_json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        return False                              # logging never breaks a reply
+    return True
 REFUSAL = L.MSG["refusal_secretary"][L.EN]
 GREETING = L.MSG["greeting_secretary"][L.EN]
 
@@ -248,7 +298,11 @@ GREETING_RE = re.compile(r"^\s*(?:(?:hi|hello|hey|hai|vanakkam|good (morning|aft
 NAME_HANDLERS = {"staff_person", "dish_price", "category_dishes", "dish_exists", "dish_description", "job_applicants", "joined"}
 
 # ---- bare casual follow-ups ----
-WHO_RE = re.compile(r"\s*((unga|un|ungaloda|your)\s+(peru|peyar|per|name)\s*(enna|sollu)?|what('?s| is)\s+your\s+name|who\s+are\s+you|"
+WHO_RE = re.compile(r"\s*((unga|un|ungaloda|your|ur)\s+(peru|peyar|per|pēru|name)\s*(enna|ena|sollu)?|what('?s| is)\s+(your|ur|ya)\s+name|who\s+are\s+you|"
+                    # shorthand: "nee yru", "ne yru", "yru nee", "who r u", "hu r u", "whos this"
+                    r"(nee|ne|ni|neenga|nenga|neega)\s+(yru|yr|yaru|yaaru|yaar|yar|yaro)\s*(da|di|nga|pa|bro)?|"
+                    r"(yru|yr|yaru|yaaru|yaar|yar)\s+(nee|ne|ni|neenga|nenga)\s*(da|di|nga|pa|bro)?|"
+                    r"(who|hu|hoo)\s+(r|are|ar)\s+(u|you|ya)|who\s*(is|'?s)\s+this|who\s+u|"
                     r"(nee|neenga|ni)\s+(yaaru|yaru|yaar)|(உங்க(ள்)?|உன்|உன்னுடைய|உங்களுடைய|உனக்கு)\s+(பெயர்|பேரு|பேர்)\s*(என்ன)?|நீங்க(ள்)?\s+யார்|நீ\s+யார்|(onoda|onnoda|unoda|unnoda|undya|undaya|ungaloda|unakku|onakku|unakuu|onukuu)\s+(peru|peyar|per|name)\s*(enna|ena|sollu)?|(unakku|onakku|unaku)\s+enna\s+(peru|peyar|per|name)|(nee|ni|neenga)\s+(yaar|yaru|yaaru)\s*(da|di|nga|pa)?)\s*[?.!]*\s*", re.I)
 # "can i fix you a name", "unakku peru vekkalaama": the tab names stay fixed
 NAME_CHANGE_RE = re.compile(r"\b(fix|give|change|set|keep|put|call|rename|vekk\w*|vaikk\w*|maath\w*|maatt\w*)\b.*\b(name|peru|peyar)\b|"
@@ -309,6 +363,14 @@ DOMAIN_WORDS_RE = re.compile(
     r"bills?|sales|orders?|customers?|menus?|items?|dishes|offers?|posts?|views?|followers?|follows?|"
     r"reviews?|ratings?|hiring|hired|jobs?|applicants?|candidates?|calls?|staff|employees?|salary|"
     r"salaries|attendance|walk-?ins?|visits?|categor(y|ies)|layoffs?|resign\w*)\b", re.I)
+ASKING_MEDIA = media_bridge.ASKING        # a question, not an answer to the poster / video flow
+# "enna problem", "what happened", "why failed": asked right after a poster / video could not be made
+WHY_FAILED_RE = re.compile(r"\b(enna\s+(problem|prachanai|prachana|aachu|achu|issue|error)|problem\s+enna|what\s+(happened|went\s+wrong|is\s+the\s+(problem|issue|error))|"
+                           r"why\s+(did\s+it\s+)?(fail\w*|not\s+work\w*|error)|why\s+no\s+(video|poster)|y\s+fail\w*|yen\s+(fail\w*|varala|aagala)|"
+                           r"enn?a\s+aach(u|chu)|error\s+enna|failed\s+why)\b|என்ன\s*(பிரச்சனை|ஆச்சு|ஆனது)", re.I)
+NO_LOGO_RE = re.compile(r"\b(without\s+(a\s+|the\s+)?logo|no\s+logo|skip\s+(the\s+)?logo|logo\s+(venam|vendam|venaam|vendaam|"
+                        r"illama|illaama|illamal|illa|not\s+needed|no\s+need|vendaa|paravala|paravaillai)|"
+                        r"paravala\s+logo\s+(venam|vendam|venaam)|logo\s+illamal?\s+pannu)\b|லோகோ\s*(வேண்டாம்|இல்லாமல்)", re.I)
 WRITE_REQUEST_RE = re.compile(r"\b(add|create|publish|delete|remove|cancel|update|change|edit|modify|"
                               r"hire|fire|approve|reject|block)\b|\bpost\s+(a|an|new|my|this|one)\b|"
                               r"\bpay\s+(salary|him|her|staff|\w+ salary)\b", re.I)
@@ -335,13 +397,66 @@ _ARROW = re.compile(r"\s*(?:→|->|=>).*$")
 _ASKING = re.compile(r"\b(evlo|ethu|edhu|enna|yaaru|yaar|eppo|irukka|kaattu|sollu|how many|how much|what|which|who|when)\b|எத்தனை|எவ்வளவு|என்ன|யார்", re.I)
 
 
+# (HR) every applicant: "ellaryum kattu", "10aplications kattu", "10 appliants details kudu", "all applicants", "applicants list"
+_APPLICANT_WORD = r"(?:\b|(?<=\d))ap+l[a-z]*?(?:cants?|cations?|ants?|iants?)\b"
+ALL_APPLICANTS_RE = re.compile(
+    rf"{_APPLICANT_WORD}.*\b(kattu|kaattu|kaatu|kudu|kodu|details?|list|show|sollu)\b|"
+    rf"\b(all|ellaa?|ellam|ellaame)\s+{_APPLICANT_WORD}|^\W*(?:\d+\s*)?{_APPLICANT_WORD}\W*$|"
+    r"^\W*(ellar\w*|ellor\w*|ellaraiy\w*|everyone|everybody)\s+(details?\s+)?(kattu|kaattu|kaatu|kudu|kodu|sollu|show|list)\W*$", re.I)
+
+
 def split_questions(text: str) -> list[str]:
     """Several questions in one message (one per line, numbered, or each ending in '?') -> the separate questions."""
     parts = []
     for line in text.splitlines():
         line = _ARROW.sub("", re.sub(r"^\s*(?:\d{1,2}[.)]|[-*•])\s+", "", line)).strip()
         parts += [p.strip() for p in re.split(r"(?<=\?)\s+", line) if p.strip(" ?.!\"'")]
-    return parts
+    out = []
+    for p in parts:
+        out += split_inline(p)
+    return out
+
+
+# "inniku sales evlo apram top selling dish ethu", "biryani price enna and active offers enna", "job post podu and candidate add pannu"
+_JOINER = re.compile(r"\s*(?:,|;|\?|\s\b(?:and|apram|appuram|aprom|apparam|aprm|koodave|kooda|also|then|matrum)\b)\s*", re.I)
+# a piece that can stand alone: it asks something or tells me to do something
+_COMPLETE = re.compile(r"\b(evlo|evalo|evvalavu|ethana|ethanai|enna|ena|ethu|edhu|endha|entha|yaaru|yaar|yaarellam|eppo|engey|enga|irukka|iruka|"
+                       r"kaattu|kattu|kaatu|sollu|sollunga|kudu|kodu|list|how|what|which|who|when|where|show|tell|give|"
+                       r"pannu\w*|pannid\w*|pannanum|podu|podunga|podanum|poda|add|remove|delete|create|maathu|maattu|set|venum|"
+                       r"vandhuchu|vandhaanga|vandhangala|varala)\b|எத்தனை|எவ்வளவு|என்ன|யார்|எது|காட்டு|சொல்லு", re.I)
+
+
+def split_inline(text: str) -> list[str]:
+    """One line with several questions / commands joined by 'and', 'apram', ',', ... -> the pieces.
+    A piece that cannot stand alone stays with its neighbour, so "poster and video podu", "cash and upi evlo",
+    "Maidheen, Mani and Suhil ku interview" and "Buy 1 Get 1" are kept whole."""
+    # "poster and video", "video & poster": one request, never two
+    guarded = re.sub(r"\b(posters?|videos?|reels?)\s+(and|&|um|matrum)\s+(?=(posters?|videos?|reels?)\b)",
+                     lambda m: m.group(1) + "\x00" + m.group(2) + "\x00", text, flags=re.I)
+    if guarded != text:
+        return [p.replace("\x00", " ") for p in split_inline(guarded)]
+    bits = re.split(f"({_JOINER.pattern})", text, flags=re.I)
+    pieces = [(bits[i].strip(), bits[i - 1] if i else "") for i in range(0, len(bits), 2)]   # (piece, joiner before it)
+    pieces = [(p, j) for p, j in pieces if p.strip(" .!?")]
+    if len(pieces) < 2:
+        return [text.strip()]
+    merged: list[str] = []
+    carry = ""
+    for p, j in pieces:
+        cur = (carry + (j if j.strip() else " ") + p).strip() if carry else p
+        if _COMPLETE.search(p) and len(cur.split()) >= 2:
+            merged.append(cur.strip(" .!,;"))
+            carry = ""
+        else:
+            carry = cur                         # waits for the piece that completes it, joined as it was written
+    if carry:
+        if merged:
+            merged[-1] = merged[-1] + " " + carry
+        else:
+            merged.append(carry)
+    if len(merged) < 2:
+        return [text.strip()]
+    return merged
 
 
 QUESTION_RE = re.compile(r"\b(yaaru|yaara|yaarai|yaar|yaarellam|how many|how much|what|which|who|when|show|list|did|was|were|count|total)\b|\?",
@@ -445,13 +560,127 @@ def validate_sql(sql: str, allowed: set[str] | None = None) -> str:
 # --------------------------------------------------------------------------
 # Model
 # --------------------------------------------------------------------------
-def chat(messages: list[dict], temperature: float = 0.1, fmt: str | None = None) -> str:
-    body = {"model": C.MODEL, "messages": messages, "stream": False, "think": False,
+def _drop_unasked_filters(sql: str, question: str) -> str | None:
+    """'... WHERE s.staff_type = 'ziddu' AND s.role LIKE '%cook%' ...' for "anybody working as a cook" ->
+    '... WHERE s.role LIKE '%cook%' ...': equality filters on text values the question never mentions are removed.
+    Only AND-joined conditions are touched; None when there is nothing to drop."""
+    q = (question or "").lower()
+    cond = r"`?\w+`?(?:\.`?\w+`?)?\s*=\s*'([^']*)'"
+    changed = False
+
+    def drop(m: re.Match) -> str:
+        nonlocal changed
+        value = m.group(1).lower().replace("_", " ")
+        if value and (value in q or value.replace(" ", "") in q.replace(" ", "")):
+            return m.group(0)
+        changed = True
+        return "1=1"
+    out = re.sub(cond, drop, sql)
+    if not changed or re.search(r"\bOR\b", sql, re.I):            # OR logic: leave the query as the model wrote it
+        return None
+    out = re.sub(r"\b1=1\s+AND\s+|\s+AND\s+1=1\b", " ", out)
+    return re.sub(r"\s{2,}", " ", out).strip()
+
+
+# question words -> the column / table words that can answer them (for checking a model-written query)
+_RELATED = {
+    "money": "sales total price amount bills payment", "earn": "sales total price bills", "earning": "sales total bills",
+    "make": "sales total bills", "making": "sales total bills", "made": "sales total bills", "income": "sales total bills",
+    "revenue": "sales total price bills", "profit": "sales total salary expense", "spend": "salary payment amount",
+    "working": "staff role employees", "work": "staff role employees", "worker": "staff role", "workers": "staff role",
+    "employee": "staff employees role", "employees": "staff employees", "people": "staff employees applicants",
+    "cook": "role staff", "chef": "role staff", "cashier": "role staff", "waiter": "role staff", "manager": "role staff",
+    "came": "attendance check", "present": "attendance", "absent": "attendance leave", "customer": "bills reviews",
+    "customers": "bills reviews", "paid": "payment paid salary", "pay": "payment salary paid", "cost": "price",
+    "costly": "price", "cheap": "price", "expensive": "price", "food": "menu product items", "item": "menu product items",
+    "items": "menu product items sold", "dish": "menu product", "dishes": "menu product", "like": "sold rating reviews",
+    "popular": "sold rating", "favourite": "sold rating", "favorite": "sold rating", "best": "sold rating",
+    "location": "geo address latitude longitude", "where": "address geo", "open": "working days timings status",
+    "visit": "visits walkin", "visitors": "visits walkin", "hire": "hiring applicants job", "hiring": "hiring job",
+    "job": "hiring job", "jobs": "hiring job", "plan": "plan subscription", "rating": "rating reviews",
+    "orders": "bills order", "order": "bills order", "sold": "sold bills", "sell": "sold bills", "selling": "sold bills",
+}
+_STOPWORDS = set("the a an is are am was were do does did i me my we our us you your what which who whom how many much "
+                 "when for of to in on at by with from and or not any anybody anyone someone there this that these those "
+                 "be been have has had can could will would shall should please tell show give list all some me as it its "
+                 "yet lately recently now today yesterday month week year enna evlo ethana yaaru sollu kaattu".split())
+
+
+def _model_sql_relevant(question: str, sql: str) -> bool:
+    """Does a model-written query read something the question asked about? ("delivery radius" answered with the
+    shop's longitude: no). At least one content word of the question (or a word it implies) must appear among the
+    query's tables, columns or text values. Rule-based queries are never checked here."""
+    import tanglish_normalizer
+    q = tanglish_normalizer.normalize(question or "")
+    if L.TAMIL_SCRIPT_RE.search(q):
+        q += " " + L.tamil_to_english(q)
+    words = {w for w in re.findall(r"[a-z]{3,}", q.lower()) if w not in _STOPWORDS}
+    if not words:
+        return True                                    # nothing to check against (a follow-up): trust the query
+    ident = set()
+    for tok in re.findall(r"[A-Za-z_]{3,}", sql or ""):
+        ident.update(p for p in tok.lower().split("_") if len(p) >= 3)
+    want = set(words)
+    for w in words:
+        want.update(_RELATED.get(w, "").split())
+    return any(w[:5] == i[:5] or (len(w) >= 4 and (w in i or i in w)) for w in want for i in ident
+               if i not in ("select", "from", "where", "limit", "count", "coalesce", "group", "order", "desc", "and", "sum"))
+
+
+_model_seen = [0.0, False]
+
+
+def model_online() -> bool:
+    """Is the local model (Ollama) answering? Checked at most every 30 s."""
+    now = time.time()
+    if now - _model_seen[0] > 30:
+        try:
+            _model_seen[1] = requests.get(f"{C.OLLAMA_URL}/api/tags", timeout=1.5).status_code == 200
+        except requests.RequestException:
+            _model_seen[1] = False
+        _model_seen[0] = now
+    return _model_seen[1]
+
+
+# "<period> evlo vithathu" with no dish named = the sales total of that period
+_SOLD_SEG = (r"(?:(?:intha|indha|inda|ee|this|inniku|innaiku|inaikku|today|nethu|netru|yesterday|pona|last|motham|"
+             r"total|maasam|masam|month|vaaram|varam|week|varusam|year)\s+)*(?:evlo|evvalavu|ethana|how\s+much|how\s+many)\s+"
+             r"(?:vith\w*|vikk\w*|sold|sale\s+aach\w*|poch\w*)")
+# (a follow-up arrives joined to the last topic: "evlo vithathu inniku evlo vithathu")
+SOLD_TOTAL_RE = re.compile(rf"^\W*{_SOLD_SEG}(?:\s+{_SOLD_SEG})*(?:\s+(?:boss|da|pa|sollu|sollunga))?\W*$", re.I)
+
+
+def _period_of(sql: str) -> str:
+    """The period a sales query covers, in words the period labels know ('' = all time)."""
+    s = sql or ""
+    if re.search(r"DATE\(created_at\)\s*=\s*CURDATE\(\)\s*-\s*INTERVAL 1 DAY", s):
+        return "yesterday"
+    if re.search(r"DATE\(created_at\)\s*=\s*CURDATE\(\)(?!\s*-)", s):
+        return "today"
+    if "YEARWEEK(created_at, 1) = YEARWEEK(CURDATE(), 1)" in s:
+        return "this week"
+    if "DATE_FORMAT(CURDATE(), '%Y-%m-01')" in s and "INTERVAL 1 MONTH" not in s:
+        return "this month"
+    return ""
+
+
+_model_missing: set[str] = set()      # models Ollama said it does not have: the base model answers instead
+
+
+def chat(messages: list[dict], temperature: float = 0.1, fmt: str | None = None, model: str | None = None) -> str:
+    """model: C.MODEL (ziddu-tanglish) for understanding Tamil / Tanglish; by default C.SQL_MODEL."""
+    model = model or C.SQL_MODEL
+    model = model if model not in _model_missing else C.BASE_MODEL
+    body = {"model": model, "messages": messages, "stream": False, "think": False,
             "options": {"temperature": temperature, "num_ctx": 8192,
                         "num_predict": 400, "repeat_penalty": 1.15}}   # cap length: no runaway answers
     if fmt:
         body["format"] = fmt
     r = requests.post(f"{C.OLLAMA_URL}/api/chat", timeout=(5, 120), json=body)
+    if r.status_code == 404 and model != C.BASE_MODEL:    # "model not found": ziddu-tanglish not created yet
+        _model_missing.add(model)
+        body["model"] = C.BASE_MODEL
+        r = requests.post(f"{C.OLLAMA_URL}/api/chat", timeout=(5, 120), json=body)
     r.raise_for_status()
     text = r.json()["message"]["content"]
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
@@ -479,6 +708,7 @@ class Secretary:
                 raise ValueError(f"Vendor {self.vendor_id} not found.")
             self.vendor_name = row[0] or f"Vendor {self.vendor_id}"
         # only the Personal Secretary may change the menu
+        self.last_dish = None           # the dish last added / edited / given a poster or video (this conversation)
         self.menu = MenuEditor(self.vendor_id, chat) if (self.vendor_id is not None
                                                          and role in C.MENU_EDIT_ROLES) else None
         self.last_answer: str | None = None
@@ -486,15 +716,24 @@ class Secretary:
         self.hr = hr_editor.HrEditor(self.vendor_id) if (self.vendor_id is not None and role == "hr" and hr_editor.enabled()) else None
         # offers by chat: Personal Secretary only
         self.offer = offer_editor.OfferEditor(self.vendor_id) if (self.vendor_id is not None and role == "secretary") else None
+        # offer poster / video, asked step by step when a detail is missing: Personal Secretary only
+        self.media_flow = media_bridge.OfferMediaFlow(self.vendor_id) \
+            if (self.vendor_id is not None and role in C.MEDIA_ROLES) else None
+        if self.media_flow and self.menu:            # a dish missing from the menu is added with the menu editor
+            self.media_flow.adder, self.media_flow.categories = self.menu.add_dish, self.menu.categories
 
     @property
     def awaiting_confirm(self) -> bool:
         return bool(self.menu and self.menu.awaiting_confirm) or bool(getattr(self, "hr", None) and self.hr.awaiting_confirm) \
-            or bool(getattr(self, "offer", None) and self.offer.awaiting_confirm)
+            or bool(getattr(self, "offer", None) and self.offer.awaiting_confirm) \
+            or bool(getattr(self, "media_flow", None) and self.media_flow.awaiting_yes_no)
 
     @property
     def form_data(self) -> dict | None:
         """The step-by-step change being filled in (dish, offer, job post, leave, ...), for the app's live form; else None."""
+        mf = getattr(self, "media_flow", None)
+        if mf and mf.pending:
+            return mf.form_data()            # offer poster / video: {"form_type": "offer_media", ...}
         for ed in (self.menu, getattr(self, "offer", None), getattr(self, "hr", None)):
             try:
                 f = ed.form_data() if ed and ed.pending else None
@@ -511,6 +750,84 @@ class Secretary:
             return []
         msgs, hr.last_messages = hr.last_messages, []
         return msgs
+
+    def take_media(self) -> dict | None:
+        """{"type": "poster" | "video", "url": ...} made by the last question (handed out once), or None."""
+        m, self.last_media = getattr(self, "last_media", None), None
+        return m
+
+    def take_media_items(self) -> list[dict]:
+        """Every poster / video made by the last question ("poster and video": both), handed out once."""
+        items, self.last_media_items = list(getattr(self, "last_media_items", None) or []), []
+        return items
+
+    def _media(self, cmd: dict, lang: str) -> str:
+        """An offer poster / video, made by the Poster / Video microservices (Personal Secretary only)."""
+        if self.role not in C.MEDIA_ROLES:
+            return L.wrong_role(self.role, "secretary", lang)      # the web layer hands it to the Secretary
+        self.last_english, self.last_sql = None, f"(media: {cmd['kind']})"
+        if not media_bridge.is_complete(cmd):
+            # a detail is missing ("offer poster podu"): ask for it step by step
+            mf = getattr(self, "media_flow", None)
+            # no dish named ("video create pannu", "idhukku video podu"): offer the dish just worked on
+            last = getattr(self, "last_dish", None) if not cmd.get("dish") else None
+            return self._media_flow_result(mf.start("", lang, cmd, last_dish=last), lang) if mf \
+                else media_bridge.need_details_text(cmd, lang)
+        mb = media_bridge.bridge()
+        mf = getattr(self, "media_flow", None)
+        menu_name = None
+        if mf and not (mf.pending and mf.pending.get("added")):
+            try:
+                on_menu = mb.find_dish(self.vendor_id, cmd["dish"])
+            except Exception:
+                on_menu = True                       # menu not readable here: the service checks the dish itself
+            if on_menu is None:                      # not on the menu: offer to add it, then make the poster / video
+                return self._media_flow_result(mf.start_add(cmd, lang), lang)
+            if isinstance(on_menu, dict):
+                menu_name = on_menu.get("product_name")
+        kinds = ["poster", "video"] if cmd["kind"] == "both" else [cmd["kind"]]   # "poster and video": both, poster first
+        texts, items, failed = [], [], None
+        for kind in kinds:
+            if kind == "poster":
+                res = mb.create_offer_poster(self.vendor_id, cmd["dish"], cmd.get("discount"), cmd.get("language") or lang,
+                                             cmd.get("format"), reply_lang=lang, offer_text=cmd.get("offer_text"))
+            else:
+                res = mb.create_offer_video(self.vendor_id, cmd["dish"], cmd.get("discount"), lang,
+                                            offer_text=cmd.get("offer_text"))
+            texts.append(res["text"])
+            if res.get("media"):
+                items.append(res["media"])
+            if not res.get("ok"):
+                failed = {"kind": kind, "dish": cmd["dish"], "text": res["text"], "reason": res.get("reason"),
+                          "cmd": dict(cmd, kind=kind)}
+        # kept for "enna problem" right after a failure; a success clears it
+        self._last_error = failed
+        if items:                                    # remembered for a later "video create pannu" with no dish
+            self.last_dish = menu_name or (items[0].get("refresh") or {}).get("dish") or cmd["dish"]
+        self.last_media = items[0] if items else None
+        self.last_media_items = items
+        return "\n\n".join(texts)
+
+    def _media_flow_result(self, res: dict, lang: str) -> str:
+        """One step of the guided offer poster / video (media_bridge.OfferMediaFlow)."""
+        self.last_english, self.last_sql = None, "(media: guided offer)"
+        note = res.get("note")                       # "Done! 'Peking Duck' is now on your menu ..."
+        if "generate" in res:
+            made = self._media(res["generate"], lang)
+            return f"{note}\n{made}" if note else made
+        if note and res.get("text"):
+            return f"{note}\n{res['text']}"
+        if res.get("cancelled") and res.get("error"):    # e.g. the dish could not be added to the menu
+            self._last_error = {"kind": "menu", "dish": res.get("dish"), "text": res["cancelled"], "reason": res["error"]}
+        if "app_offer" in res:                       # only an offer in the app, no poster / video: offer_editor
+            dish = res.get("app_offer")
+            text = f"{dish} ku offer podu" if dish else "ellaa items ku offer podu" if res.get("whole_menu") \
+                else "oru offer podu"
+            started = self.offer.start(text, lang) if getattr(self, "offer", None) else None
+            if started and res.get("offer_type_reply") and self.offer.pending:
+                return self.offer.reply(res["offer_type_reply"], lang)     # "fixed": answers the type question
+            return started or L.msg("anything_else", lang)
+        return res.get("text") or res.get("cancelled") or ""
 
     def take_whatsapp(self) -> dict | None:
         """The first WhatsApp message made by the last HR change (once), or None."""
@@ -866,6 +1183,8 @@ class Secretary:
                                      L.TANGLISH: "Inniku yaarum leave la illa."}[lg]
         elif cols == ["bills", "total_sales"] and len(rows) == 1:   # sales total: fixed, clear wording
             tt = intents.time_text(original, question)             # period from what was typed, not the translation
+            if not intents._time_filter(tt, "created_at"):         # a follow-up kept the last period: label it so
+                tt += " " + _period_of(sql)
             render = lambda lg: intents.sales_sentence(tt, *rows[0], lg)
         elif len(rows) == 1 and intents.count_sentence(cols, rows[0], L.EN):   # counts: fixed, clear wording
             render = lambda lg: intents.count_sentence(cols, rows[0], lg)
@@ -884,18 +1203,24 @@ class Secretary:
                     notes = {lg: H.checkin_note(cur, lg, where.group(1)) for lg in (L.EN, L.TA, L.TANGLISH)}
                 plain = render
                 render = lambda lg: plain(lg) + notes[lg]
+        if render and len(rows) == 1:
+            render = self._warm_rule(sql, cols, rows[0], render)
         if render:
             self._turn["render"] = render       # "tamil la sollu" rebuilds the same answer, no model translation
             self._answer_en = render(L.EN)
             return render(lang)
         table = " | ".join(cols) + "\n" + "\n".join(" | ".join(r) for r in rows) if rows else "(no rows)"
         system = (
-            f"You are the {NAME}, a professional assistant for vendor business data. "
-            "Answer the question using ONLY the query result given. Be concise, warm and friendly, like a helpful "
-            "business partner talking to the shop owner. Copy every number exactly from the result. "
-            "Use rupees (Rs.) for money. If there are no rows, say no matching records were found. "
-            "Do not mention SQL, tables or databases. Do not invent data. Do not discuss unrelated topics. "
-            "You can only READ information: never say that anything was added, created, changed or deleted."
+            f"You are the {NAME}, a warm and trusted business partner of a small restaurant owner in Tamil Nadu. "
+            "Answer the question using ONLY the query result given, like a friendly human assistant talking - "
+            "never like a database. Start with the key fact, in plain words. Then, only if it helps, add ONE short, "
+            "useful next step (for example offering to show a list). Reply in 2 to 4 short sentences that sound "
+            "natural when read aloud: no tables, no bullet points, no markdown. Copy every number, name and amount "
+            "exactly from the result and never write a number that is not in it (no totals or percentages you work "
+            "out yourself). Use rupees (Rs.) for money. If there are no rows, say kindly that no matching records "
+            "were found. Do not mention SQL, tables, queries or databases. Do not invent data. Do not discuss "
+            "unrelated topics. You can only READ information: never say that anything was added, created, changed "
+            "or deleted."
             + (f" You are speaking to the owner of '{self.vendor_name}'; refer to it as 'your business'."
                if self.vendor_id is not None else "")
             + " " + L.instruction(L.EN))
@@ -914,6 +1239,69 @@ class Secretary:
         if rows and not self._numbers_ok(translated, rows):
             return self._render_single(cols, rows[0], lang)
         return translated
+
+    # ---------------------------------------------------------------- warm, business-partner layer (warmth.py)
+    def _warmed(self, render, build):
+        """render(lg) followed by the insight / next step that build(cursor) returns. Never in a multi-question
+        reply (each part stays short), never for the all-vendor admin view, and a failure keeps the plain answer."""
+        if getattr(self, "_in_several", False) or self.vendor_id is None:
+            return render
+        try:
+            self._ensure_conn()
+            with self.conn.cursor() as cur:
+                w = build(cur)
+        except Exception as e:
+            self._log_error("(warm layer)", e)
+            return render
+        if not w:
+            return render
+        self._turn["next"] = w.next
+
+        def out(lg: str) -> str:
+            base = render(lg)
+            try:
+                extra = w.extra(lg)
+            except Exception:
+                return base
+            if not extra:
+                return base
+            if "\n" in base and not extra.startswith("\n"):     # after a list: the comment on its own line
+                extra = "\n" + extra.lstrip()
+            return base + extra
+        return out
+
+    def _warm_rule(self, sql: str, cols: list[str], row: tuple, render):
+        """Fixed-query answers: sales totals (Sales), staff count (HR), pending money (Accounting)."""
+        if self.role == "sales" and cols == ["bills", "total_sales"]:
+            return self._warmed(render, lambda cur: W.sales_total(cur, sql, *row))
+        if self.role == "hr" and cols == ["staff"]:
+            return self._warmed(render, lambda cur: W.staff_overview(cur, int(float(row[0] or 0))))
+        if self.role == "accounting" and cols == ["pending_bills", "pending_amount"]:
+            return self._warmed(render, lambda cur: W.pending(cur, *row))
+        return render
+
+    def _warm_handler(self, name: str, kw: dict, run):
+        """Python-handler answers: staff list / attendance (HR), accounts (Accounting), profile (Admin), offers."""
+        if self.role == "hr" and name == "staff_list":
+            return self._warmed(run, lambda cur: W.staff_overview(cur))
+        if self.role == "hr" and name == "attendance_day":
+            return self._warmed(run, lambda cur: W.staff_overview(cur, with_today=False))
+        if self.role == "accounting" and name == "accounts_summary":
+            return self._warmed(run, lambda cur: W.accounts(cur))
+        if self.role == "admin" and name == "profile_status":
+            def build(cur):
+                text = run(L.EN)
+                if "\n- " not in text:
+                    return None
+                missing = re.findall(r"^- (.+?): missing$", text, re.M)
+                prof = dict(self._turn.get("profile") or {})
+                if not prof.get("business_name"):
+                    prof["business_name"] = (H._rows(cur, "SELECT business_name FROM vendors LIMIT 1") or [[None]])[0][0]
+                return W.profile(prof, "Verification" not in missing, missing)
+            return self._warmed(run, build)
+        if self.role == "secretary" and name == "offers" and kw.get("which") == "active":
+            return self._warmed(run, lambda cur: W.offers(0 if re.search(r"no active offers", run(L.EN), re.I) else 1))
+        return run
 
     def _tables_hint(self, sql: str | None) -> str:
         used = {t.lower() for t in re.findall(r"\w+", sql or "")}
@@ -969,6 +1357,9 @@ class Secretary:
                 if name == "activity":
                     return H.activity(cur, lg, kw["kind"], kw["mode"], kw["cond"], intents.period_label(typed, lg, all_time),
                                       [(c, intents.period_label(p, lg, all_time)) for c, p in kw["periods"]])
+                if name == "attendance_day":
+                    return H.attendance_day(cur, lg, kw["cond"], intents.period_label(
+                        typed, lg, {"en": "Today", "ta": "இன்று", "tanglish": "Inniku"}), kw.get("mode", "present"))
                 if name == "no_attendance":
                     return H.no_attendance(cur, lg, kw["cond"], intents.period_label(
                         typed, lg, {"en": "Today", "ta": "இன்று", "tanglish": "Inniku"}))
@@ -988,6 +1379,26 @@ class Secretary:
                     return H.method_total(cur, lg, kw["method"], kw["cond"], intents.period_label(typed, lg, all_time))
                 if name == "paid_to_ziddu":
                     return H.paid_to_ziddu(cur, lg)
+                if name == "bank_balance":
+                    return H.bank_balance(lg)
+                if name in ("accounts_summary", "account_status"):
+                    return getattr(H, name)(cur, lg)
+                if name == "profit_info":
+                    return H.profit_info(cur, lg, kw["cond"], intents.period_label(typed, lg, all_time))
+                if name == "vendor_id":
+                    nm = (H._rows(cur, "SELECT business_name FROM vendors LIMIT 1") or [[None]])[0][0] or ""
+                    shop = f" ({nm})" if nm else ""
+                    return H._t(lg, f"Your vendor ID is {self.vendor_id}{shop}.", f"உங்கள் விற்பனையாளர் எண் {self.vendor_id}{shop}.",
+                                f"Unga vendor ID {self.vendor_id}{shop}.")
+                if name == "profile_status":
+                    if "profile" not in self._turn:
+                        try:
+                            self._turn["profile"] = media_bridge.bridge().vendor_profile(self.vendor_id)
+                        except Exception:
+                            self._turn["profile"] = None
+                    prof = dict(self._turn["profile"] or {})
+                    prof["status"] = (H._rows(cur, "SELECT status FROM vendors LIMIT 1") or [[None]])[0][0]
+                    return H.profile_status(lg, prof)
                 if name in ("bill_detail", "cancelled_orders"):
                     return getattr(H, name)(cur, lg, **kw)
                 if name in ("guest_count", "top_revenue"):
@@ -1037,6 +1448,9 @@ class Secretary:
         try:
             answer = run(lang)
             if answer is not None:
+                warmed = self._warm_handler(name, kw, run)
+                if warmed is not run:
+                    run, answer = warmed, warmed(lang)
                 self._answer_en = answer if lang == L.EN else run(L.EN)
                 self._turn["render"] = run
                 self._turn["data"] = name not in ("help", "not_available")
@@ -1060,6 +1474,12 @@ class Secretary:
             return None, None
         skip = set()
         text = f"{question} || {english}"
+        if self.role == "sales" and SOLD_TOTAL_RE.match(question):
+            # "intha maasam evlo vithathu": no dish named = that period's sales (never left to the model's guess)
+            tf = intents._time_filter(intents.time_text(question, english), "created_at")
+            self.last_english = english
+            return "sql", (f"SELECT COUNT(*) AS bills, COALESCE(SUM(total_price), 0) AS total_sales FROM bills "
+                           f"WHERE {PAID}" + (f" AND {tf[0]}" if tf else ""))
         while True:
             sql = intents.match(question, english, skip)
             if sql is None:
@@ -1112,7 +1532,7 @@ class Secretary:
                      "How many dishes are there in each category?\n"
                      "en[my] latest reviews kaattu[show] -> Show my latest reviews.\n"
                      "inniku[today] evlo[how many / how much] sales? -> What were my sales today?"},
-                    {"role": "user", "content": L.gloss(text)}], 0.0)
+                    {"role": "user", "content": L.gloss(text)}], 0.0, model=C.MODEL)   # ziddu-tanglish: the glossary
         out = out.strip().splitlines()[0] if out.strip() else ""
         out = re.sub(r"\[[^\]]*\]", "", out).strip().strip('"')   # drop any leftover [hints]
         return out or text
@@ -1288,8 +1708,17 @@ class Secretary:
         except Exception:
             pass
 
-    def ask(self, question: str, show_sql: bool = False) -> str:
+    def ask(self, question: str, show_sql: bool = False, lang: str | None = None) -> str:
+        """lang: answer in this language whatever the words look like (a suggestion accepted in another tab)."""
+        if lang in (L.EN, L.TA, L.TANGLISH):
+            self._force_lang = lang
+        self.switch_question = self.switch_lang = None   # with switch_to: what the other tab is asked, in which language
         self.switch_to = None                    # set when the whole reply is "ask the X tab": the web layer hands over
+        self.last_media = None                   # a poster / video made by this question
+        self.last_media_items = []
+        mf = getattr(self, "media_flow", None)
+        if mf and mf.pending and mf.pending.get("waiting") == "done":
+            mf.cancel()                          # the finished form was shown with the last answer
         L.take_switch()
         L.reset_last()
         self._turn = {}
@@ -1299,13 +1728,44 @@ class Secretary:
         question = (question or "").strip()
         if not question:
             return L.msg(f"clarify_{self.role}", getattr(self, "last_lang", L.EN))
+        # the last answer ended with a suggestion ("Pending bills list kaattava?"): a plain yes runs it, a no is fine
+        suggested, self._next = getattr(self, "_next", None), None
+        if suggested and not self._busy() and len(question.split()) <= 4:
+            yes, no = bool(L.YES_RE.match(question)), bool(L.NO_RE.match(question))
+            sl = suggested["lang"]
+            if no and not yes:
+                self.last_lang = sl
+                return W.no_reply(sl)
+            if yes and not no:
+                cmd = suggested["do"][sl]
+                if suggested["role"] != self.role:      # another manager does it: the page hands it over
+                    self.last_lang = sl
+                    self.switch_to, self.switch_question, self.switch_lang = suggested["role"], cmd, sl
+                    return W.yes_reply(sl, L.ROLE_NAMES[suggested["role"]][sl])
+                question, self._force_lang = cmd, sl
+        # before the multi-question splitter: "what is your name HR name and sales manager name ..." is ONE question
+        # about the assistants (never "sales" figures), and "டேய் இருக்கிறாயா" is a hello, in every tab
+        social = self._social(question)
+        if social:
+            self.__dict__.pop("_force_lang", None)
+            return social
         several = self._ask_several(question)
         if several:
+            self.__dict__.pop("_force_lang", None)
             return several
         try:
             answer = self._ask(question, show_sql)
             if not isinstance(answer, str):
                 raise TypeError(f"answer was {type(answer).__name__}")
+            nxt = self._turn.get("next")         # the answer ends with a suggestion: remember it for a plain "yes"
+            self._next = dict(nxt, lang=getattr(self, "last_lang", L.EN)) if nxt and not self._busy() else None
+            log_unrecognized(self.role, question, answer)
+            # lock the language of a flow at its first step; forget it once nothing is pending any more
+            if self._busy():
+                if not getattr(self, "_flow_lang", None):
+                    self._flow_lang = getattr(self, "last_lang", L.EN)
+            else:
+                self._flow_lang = None
         except Exception as e:      # zero-crash: the vendor never sees an error, only a helpful clarification
             self._log_error(question, e)
             if self.menu:
@@ -1343,29 +1803,121 @@ class Secretary:
             nudge = self.hr.result_nudge(getattr(self, "last_lang", L.EN))   # finished interviews with no result yet
             if nudge:
                 answer += "\n\n" + nudge
-        return answer
+        return self._drain_queue(question, answer)       # "job post podu and candidate add pannu": the next change
 
     def _ask_several(self, text: str) -> str | None:
         """More than one question in one message: answer each one. None = a single question."""
-        if self.vendor_id is None or (self.menu and self.menu.pending) or (getattr(self, "offer", None) and self.offer.pending) \
-                or (getattr(self, "hr", None) and self.hr.pending):
+        if self.vendor_id is None or self._busy() or getattr(self, "_in_several", False):
             return None
         parts = split_questions(text)
         lang = L.detect(text)
         if len(parts) >= 2 and all(len(p.split()) >= 2 for p in parts):
-            if any(looks_like_menu_change(p) for p in parts):
-                return None                    # a menu change needs its own Yes / No
-            out = [f"{p}\n{self.ask(p)}" for p in parts[:10]]
-            if len(parts) > 10:
-                out.append({L.EN: "(I answered the first 10. Please send the rest again.)",
-                            L.TA: "(முதல் 10 கேள்விகளுக்கு பதில் சொன்னேன். மீதியை மறுபடி அனுப்புங்கள்.)",
-                            L.TANGLISH: "(Mudhal 10 ku badhil sonnen. Meedhiya marupadi anuppunga.)"}[lang])
+            writes = [p for p in parts if self._is_write(p)]
+            reads = [p for p in parts if p not in writes]
+            self._in_several = True
+            try:
+                out, n = [], 0
+                for p in reads[:10]:                 # questions first: each answered by the manager it belongs to
+                    n += 1
+                    out.append(f"{n}. {p}\n{self._answer_part(p)}")
+                if len(reads) > 10:
+                    out.append({L.EN: "(I answered the first 10. Please send the rest again.)",
+                                L.TA: "(முதல் 10 கேள்விகளுக்கு பதில் சொன்னேன். மீதியை மறுபடி அனுப்புங்கள்.)",
+                                L.TANGLISH: "(Mudhal 10 ku badhil sonnen. Meedhiya marupadi anuppunga.)"}[lang])
+            finally:
+                self._in_several = False
+            self.switch_to = None
+            if writes:                               # changes: the first one now, the rest one after another
+                self._action_queue = list(writes[1:5])
+                first = self.ask(writes[0])
+                if self.switch_to:                   # a change for another tab: say so, never do it from here
+                    self._action_queue = []
+                n += 1
+                out.append((f"{n}. {writes[0]}\n" if out or self._action_queue else "") + first)
+                self.switch_to = None
+                if self._action_queue and self._busy():
+                    out.append(self._queue_note(lang))
             return "\n\n".join(out)
         if len(re.findall(r"→|->|=>", text)) >= 2 or (len(text.split()) > 30 and len(_ASKING.findall(text)) >= 4):
             return {L.EN: "There are many questions in one line. Please ask them one by one, or put each on its own line.",
                     L.TA: "ஒரே வரியில் பல கேள்விகள் உள்ளன. ஒவ்வொன்றாக கேளுங்கள், அல்லது ஒரு வரிக்கு ஒரு கேள்வி எழுதுங்கள்.",
                     L.TANGLISH: "Ore varila niraya questions irukku. Onnu onna kelunga, illa oru varikku oru question podunga."}[lang]
         return None
+
+    # ------------------------------------------------------------ several questions / changes in one message
+    def _busy(self) -> bool:
+        """A step-by-step change is waiting for the vendor's answer (menu, offer, HR, poster / video)."""
+        mf = getattr(self, "media_flow", None)
+        return bool((self.menu and self.menu.pending) or (getattr(self, "offer", None) and self.offer.pending)
+                    or (getattr(self, "hr", None) and self.hr.pending)
+                    or (mf and mf.pending and mf.pending.get("waiting") != "done"))
+
+    def _cancel_all(self) -> None:
+        for ed in (self.menu, getattr(self, "offer", None), getattr(self, "hr", None), getattr(self, "media_flow", None)):
+            try:
+                if ed:
+                    ed.cancel()
+            except Exception:
+                pass
+
+    def _is_write(self, part: str) -> bool:
+        """This piece asks me to change something (a menu dish, an offer, a poster / video, an HR change)."""
+        try:
+            if looks_like_menu_change(part) or offer_editor.OfferEditor.is_offer_create(part):
+                return True
+            if media_bridge.parse_media_command(part):
+                return True
+            if getattr(self, "hr", None):            # dry run on a spare editor: does it start a step-by-step change?
+                probe = hr_editor.HrEditor(self.vendor_id)
+                probe.start(part, L.EN)
+                return probe.pending is not None
+        except Exception:
+            return False
+        return False
+
+    def _peer(self, role: str) -> "Secretary":
+        """A read-only helper for another manager's question inside a multi-question message."""
+        peers = self.__dict__.setdefault("_peers", {})
+        if role not in peers:
+            peers[role] = Secretary(self.vendor_id, role)
+        return peers[role]
+
+    def _answer_part(self, part: str) -> str:
+        """One question of several: answered here, or by the manager it belongs to (Sales + Accounting in one message)."""
+        ans = self.ask(part)
+        to = self.switch_to
+        self.switch_to = None
+        if not to or to == self.role:
+            return ans
+        try:
+            peer = self._peer(to)
+            got = peer.ask(part)
+            if peer._busy():                         # a change belongs in that tab: only point there
+                peer._cancel_all()
+                return ans
+            return f"[{L.TAB_NAMES.get(to, to)}] {got}"
+        except Exception:
+            return ans
+
+    def _queue_note(self, lang: str) -> str:
+        rest = ", ".join(f'"{p}"' for p in self._action_queue)
+        return {L.EN: f"(After this I will continue with: {rest})", L.TA: f"(இது முடிந்ததும் அடுத்து: {rest})",
+                L.TANGLISH: f"(Idhu mudinjadhum adutha task: {rest})"}[lang]
+
+    def _drain_queue(self, question: str, answer: str) -> str:
+        """The change asked earlier in the same message is done (or was said no to): go on with the next one."""
+        queue = getattr(self, "_action_queue", None)
+        if not queue or self._busy() or getattr(self, "_in_several", False):
+            return answer
+        if L.NO_RE.match(question or "") or re.fullmatch(r"\s*(cancel|stop|niruthu\w*|vendaam|venam|vidu)\s*[.!]*", question or "", re.I):
+            self._action_queue = []                  # "no" to the first change: the rest are dropped as well
+            return answer
+        nxt = queue.pop(0)
+        lang = getattr(self, "last_lang", L.EN)
+        head = {L.EN: f"Next: {nxt}", L.TA: f"அடுத்து: {nxt}", L.TANGLISH: f"Adutha task: {nxt}"}.get(lang, f"Next: {nxt}")
+        follow = self.ask(nxt)
+        self.switch_to = None
+        return (answer + "\n\n" if answer else "") + head + "\n" + follow
 
     def _next_page(self, page: dict, lang: str, everything: bool) -> str:
         start, limit = 0 if everything else page["next"], None if everything else PAGE_SIZE
@@ -1387,9 +1939,48 @@ class Secretary:
         self.last_sql, self._answer_en = "(next part of the previous list)", render(L.EN)
         return render(lang)
 
+    def _social(self, question: str) -> str | None:
+        """Check-ins ("are you there", "டேய் இருக்கிறாயா") and the names of all five assistants, in any tab.
+        Only when no change is half-done (a reply inside a flow is never taken for a hello)."""
+        if self._busy() or self.vendor_id is None:
+            return None
+        lang = L.detect(question)
+        if lang == L.EN and re.search(r"\b(dei|dey|da|di|iru\w*|irr\w*|uyir\w*|ella\w*|sollu\w*|peru|peyar|kekk?udha|machan)\b",
+                                      question, re.I):
+            lang = L.TANGLISH
+        if lang == L.EN and getattr(self, "last_lang", L.EN) != L.EN and len(question.split()) <= 3:
+            lang = self.last_lang
+        if nicknames.asks_all_names(question):
+            self.last_lang = lang
+            names = nicknames.all_names(self.vendor_id)
+            none = {L.EN: "no name given yet", L.TA: "இன்னும் பெயர் வைக்கவில்லை", L.TANGLISH: "innum peru vekkala"}[lang]
+            lines = [f"{i}. {L.ROLE_NAMES[r][lang]}: " + (f"{names[r]}" if names[r] else none)
+                     + (" " + {L.EN: "(this tab)", L.TA: "(இந்த டேப்)", L.TANGLISH: "(indha tab)"}[lang] if r == self.role else "")
+                     for i, r in enumerate(names, 1)]
+            head = {L.EN: "Your 5 assistants and their names:", L.TA: "உங்கள் 5 உதவியாளர்களும் அவர்களின் பெயர்களும்:",
+                    L.TANGLISH: "Unga 5 assistants um avanga perum:"}[lang]
+            tip = {L.EN: "\nTo give a name, open that tab and say: \"your name is Lov\".",
+                   L.TA: "\nபெயர் வைக்க, அந்த டேப்பைத் திறந்து சொல்லுங்கள்: \"உன் பெயர் லவ்\".",
+                   L.TANGLISH: "\nPeru vekka, andha tab la \"un peru Lov\" nu sollunga."}[lang]
+            return head + "\n" + "\n".join(lines) + (tip if not all(names.values()) else "")
+        nick = nicknames.get(self.vendor_id, self.role)
+        if nick and nicknames.is_check_in(question, nick):
+            return None                   # "bro irrukiya": called by its own name -> the nickname check-in answers
+        if nicknames.CHECK_IN.fullmatch(question):
+            self.last_lang = lang
+            rn = L.ROLE_NAMES[self.role][lang]
+            me = {L.EN: f"{nick}, your {rn}" if nick else f"your {rn}", L.TA: f"{nick}, உங்கள் {rn}" if nick else f"உங்கள் {rn}",
+                  L.TANGLISH: f"{nick}, unga {rn}" if nick else f"unga {rn}"}[lang]
+            return _t3(lang, f"Yes, I'm right here! I'm {me}. How can I help you?",
+                       f"ஆமாம், இங்கேதான் இருக்கேன்! நான் {me}. சொல்லுங்கள், என்ன உதவி வேண்டும்?",
+                       f"Aama, ingae dhaan irukken! Naan {me}. Sollunga, enna help venum?")
+        return None
+
     def _repeat_in(self, target: str) -> str:
         self._switching = True
         self.last_lang = target          # following short replies continue in this language
+        if getattr(self, "_flow_lang", None):
+            self._flow_lang = target     # an explicit switch also moves an unfinished flow to that language
         kind, value = getattr(self, "last_reply", (None, None))
         if kind == "render" and value:
             try:
@@ -1412,12 +2003,24 @@ class Secretary:
             return self._repeat_in(target)
 
         self.prev_lang = getattr(self, "last_lang", L.EN)
+        # spoken sound-alikes ("yattana pedu irukanga", "ni yari", "நியாரு") -> the words the rules know; inside a
+        # flow only the fixed phrases (a dish name / a person's name being typed is never "corrected")
+        question = tanglish_normalizer.phonetic(question, fuzzy=not self._busy())
         lang = L.detect(question)
         # "yes", "no", "180", "Main Course": too short to tell -> keep the conversation's language
         in_menu_flow = bool(self.menu and self.menu.pending)
         if lang == L.EN and (in_menu_flow or len(question.split()) == 1 or L.is_neutral(question)) \
                 and getattr(self, "last_lang", L.EN) != L.EN:
             lang = self.last_lang
+        # a multi-step flow (menu / offer / poster-video / HR) keeps the language it was started in, whatever the
+        # replies look like: "mushroom biryani" or "120" after "I want to add a new dish" is still answered in English.
+        # Only an explicit "tamil la sollu" / "in English please" changes it (_repeat_in).
+        flow_lang = getattr(self, "_flow_lang", None)
+        if flow_lang and self._busy():
+            lang = flow_lang
+        forced = self.__dict__.pop("_force_lang", None)
+        if forced:
+            lang = forced
         self.last_lang = lang
 
         # "innum kaattu" / "show more" / "full list" after a long list
@@ -1441,12 +2044,18 @@ class Secretary:
                 waiting in ("name", "which", "category", "price")
                 and ("?" in question or len(question.split()) > 5 or COUNTING_RE.search(question))) \
                 or self.menu.is_new_command(question)
+            if moved_on and self.menu.is_correction(question):
+                moved_on = False                  # "not maasam biryani it's mashroom biryani": a fix, not a new topic
             if moved_on:
                 self.menu.cancel()            # vendor moved on to something else: drop the unfinished change
             else:
                 # dish/category names are kept as typed; only free-form "what to change" is translated
                 english = self._to_english(question, lang) if waiting == "change" else question
-                return self.menu.reply(question, english, lang)
+                self.menu.last_dish = ""                         # "": nothing was saved by this reply
+                reply = self.menu.reply(question, english, lang)
+                if self.menu.last_dish != "":
+                    self.last_dish = self.menu.last_dish        # added / edited (None after a removal)
+                return reply
 
         # an unfinished offer (waiting for the type, value, dish, last day, Yes/No)
         if getattr(self, "offer", None) and self.offer.pending:
@@ -1460,6 +2069,17 @@ class Secretary:
                 self.offer.cancel()
             else:
                 return self.offer.reply(question, lang)
+
+        # an unfinished offer poster / video (waiting for the dish, poster-or-video, the offer)
+        mf = getattr(self, "media_flow", None)
+        if mf and mf.active:
+            if lang == L.EN and mf.pending.get("lang", L.EN) != L.EN:
+                lang = self.last_lang = mf.pending["lang"]          # "Chicken Biryani", "2": keep the flow's language
+            moved_on = len(question.split()) > 8 and ASKING_MEDIA.search(question) and not media_bridge.parse_offer(question)
+            if moved_on:
+                mf.cancel()
+            else:
+                return self._media_flow_result(mf.step(question, lang), lang)
 
         # an unfinished HR change (waiting for a time, a salary, a Yes/No, ...)
         if self.hr and self.hr.pending:
@@ -1504,6 +2124,9 @@ class Secretary:
         nick = nicknames.get(self.vendor_id, self.role)
         if WHO_RE.fullmatch(question) or nicknames.ASKS_MY_NAME.fullmatch(question) or re.fullmatch(r"\s*(who\s+are\s+(you|u)|what\s+are\s+you|unakku\s+(peru|peyar)\s+enna|un\s+peru\s+enna)\s*[?.!]*\s*", question, re.I):
             shop = self.vendor_name or "your shop"
+            if polite == L.EN and re.search(r"\b(nee|ne|ni|neenga|nenga|yru|yr|yaru|yaaru|yaar|yar|peru|peyar|un|unakku|onakku)\b",
+                                            question, re.I):
+                polite = L.TANGLISH                  # "nee yru", "yru nee": asked in Tanglish
             if nick and re.search(r"\b(name|peru|peyar|per)\b|பெயர்", question, re.I):
                 return _t3(polite, f"My name is {nick}. I'm your {rn} for {shop}.", f"என் பெயர் {nick}. நான் {shop} கடையின் {rn}.",
                            f"En peru {nick}. Naan {shop} oda {rn}.")
@@ -1512,6 +2135,16 @@ class Secretary:
                        f"நான் {nick + ', ' if nick else ''}உங்கள் {rn}, {shop} கடைக்கான உதவியாளர். உங்கள் Ziddu விவரங்களில் இருந்து மட்டுமே பதில் சொல்வேன்.",
                        f"Naan {nick + ', ' if nick else ''}unga {rn}, {shop} ku assistant. Unga Ziddu data la irundhu mattum dhaan badhil solluven.") \
                 + "\n\n" + H.help_text(polite, self.role)
+        # "bro irrukiya", "hey bro", "bro": the vendor calls the assistant by the name they gave it -> a warm check-in
+        if nick and nicknames.is_check_in(question, nick):
+            c_lang = L.TA if re.search(r"[\u0B80-\u0BFF]", question) else L.TANGLISH if (
+                polite == L.TANGLISH or re.search(r"\b(iru\w*|irr\w*|dei|dey|da|di|machan|pa|ma|kekk?udha)\b", question, re.I)) \
+                else polite
+            self.last_lang = c_lang
+            called = re.sub(r"[^\w\u0B80-\u0BFF]", "", nick) or nick
+            return _t3(c_lang, "I'm right here! How can I help you?",
+                       "இருக்கேன்! சொல்லுங்கள், என்ன உதவி வேண்டும்?",
+                       f"Irukken {called}! Sollunga, enna help venum?")
         if GREETING_RE.fullmatch(question) or WHO_RE.fullmatch(question):
             if nick:
                 return _t3(lang, f"Hello! I'm {nick}, your {L.ROLE_NAMES[self.role][L.EN]}. How can I help you today?",
@@ -1528,11 +2161,57 @@ class Secretary:
             return L.msg("anything_else", polite)
         if BYE_RE.search(question) and len(question.split()) <= 4:
             return L.msg("bye", polite)
+        # "enna problem", "what happened", "why failed": explain the last poster / video error, in the vendor's language
+        last_err = getattr(self, "_last_error", None)
+        # "paravala logo venam" / "without logo": a logo is never required - make the last failed one again
+        # (a vendor without a logo gets the text badge made from the shop name)
+        if last_err and last_err.get("cmd") and NO_LOGO_RE.search(question) and len(question.split()) <= 8:
+            n_lang = L.TA if re.search(r"[\u0B80-\u0BFF]", question) else L.TANGLISH if re.search(
+                r"\b(paravala|paravaillai|venam|vendam|illama|illaama|illa)\b", question, re.I) else polite
+            self.last_lang = n_lang
+            return self._media(last_err["cmd"], n_lang)
+        if last_err and WHY_FAILED_RE.search(question) and len(question.split()) <= 7:
+            e_lang = L.TA if re.search(r"[\u0B80-\u0BFF]", question) else L.TANGLISH if (
+                polite == L.TANGLISH or re.search(r"\b(enna|aachu|achu|yen|yaen|problem\s+enna)\b", question, re.I)) \
+                else polite
+            self.last_lang = e_lang
+            return media_bridge.explain_error(last_err, e_lang)
+        # nothing failed: a bare "enna problem" / "what happened" gets a warm all-clear, not the refusal
+        # ("what happened to sales yesterday" is a real question and goes on)
+        if not last_err and WHY_FAILED_RE.search(question) and len(question.split()) <= 4:
+            n_lang = L.TA if re.search(r"[\u0B80-\u0BFF]", question) else L.TANGLISH if (
+                polite == L.TANGLISH or re.search(r"\b(enna|aachu|achu|yen|yaen|problem\s+enna)\b", question, re.I)) \
+                else polite
+            self.last_lang = n_lang
+            return media_bridge.all_clear(n_lang)
+
+        # "Chicken Biryani ku 20% offer poster podu", "Create a promo video for Mutton Biryani 10% off"
+        media_cmd = media_bridge.parse_media_command(question) if self.vendor_id is not None else None
+        if media_cmd:
+            m_lang = L.TANGLISH if polite == L.EN and re.search(r"\b(podu|podunga|pannu|pannunga|ku|kku|venum|oru)\b",
+                                                                question, re.I) else polite
+            self.last_lang = m_lang
+            return self._media(media_cmd, m_lang)
+        # "oru offer podu", "offer create pannanum": no offer value yet -> dish, poster or video, offer, step by step
+        # (with a value and no poster / video word, e.g. "biryani ku 10% discount podu", it stays an app offer below)
+        if self.vendor_id is not None and media_bridge.starts_guided_offer(question):
+            o_lang = L.TANGLISH if polite == L.EN and re.search(
+                r"\b(oru|podu|podanum|poda|ku|kku|venum|pannu|pannanum|kudu|kudunga)\b", question, re.I) else polite
+            if not getattr(self, "media_flow", None):
+                return L.wrong_role(self.role, "secretary", o_lang)
+            self.last_lang = o_lang
+            # Tanglish heard in Tamil script ("இன்று காப்பிற்குப் போடு" -> "inniku offer podu"): the flow reads the
+            # Tanglish text, so the Tamil words are never taken for a dish name
+            flow_q = tanglish_normalizer.from_tamil_script(question)
+            return self._media_flow_result(self.media_flow.start(flow_q, o_lang), o_lang)
 
         typed_question = question              # dish names are taken from exactly what was typed
         question = L.fix_spelling(question)   # "shop adress" -> "shop address"
         # friend-style phrases -> the standard question ("inniku vyabaram epdi pochu?" -> "inniku sales evlo?")
         question = L.casual_to_standard_ta(question) if lang == L.TA else L.casual_to_standard(question)
+        # shop-talk / voice-to-text words the rules do not know ("galla" -> sales, "aalu" -> staff, "sambalam" ->
+        # salary); typed_question keeps the original for dish names, lang was already detected from it
+        question = tanglish_normalizer.normalize(question, for_routing=True)
 
         # bare casual follow-ups (bug 6): "apram?", "vera enna?", "athu mattum thana?"
         if FU_MORE.fullmatch(question):
@@ -1564,9 +2243,28 @@ class Secretary:
 
         english = self._det_english(question, lang)       # deterministic; the model translation only if needed
 
+        # HR: "post live aggrichu pakkurthu", "open jobs": the live job posts (a list, never "open a closed job")
+        if self.role == "hr" and self.vendor_id is not None and intents.LIVE_JOBS.search(question) \
+                and not re.search(r"\b(pannu\w*|pannidu|podu|close|mudi\w*|niruthu\w*|create|podanum)\b", question, re.I):
+            j_lang = L.TANGLISH if lang == L.EN and (L.detect(question) == L.TANGLISH or re.search(
+                r"\b(aggi\w*|aagi\w*|pakk\w*|paak\w*|kaattu|enna|irukk\w*)\b", question, re.I)) else lang
+            # the same list as "open jobs list" (role, salary, vacancies, posted date), never the "open a closed job" change
+            question, lang = {L.TANGLISH: "open jobs list kaattu"}.get(j_lang, "open jobs list"), j_lang
+            self._turn["question"] = question
+            english = self._det_english(question, lang)
+        # HR: "ellaryum kattu", "10aplications kattu", "10 appliants details kudu", "all applicants": every applicant at once
+        if self.role == "hr" and self.vendor_id is not None and ALL_APPLICANTS_RE.search(question) \
+                and not re.search(r"\b(shortlist\w*|hired?|reject\w*|interview\w*|selected|join\w*|cook|chef|waiter|cashier|manager|cleaner|"
+                                  r"helper|master|staff\w*|evlo|ethana|count|how many|add|pannu\w*|podu)\b", question, re.I):
+            a_lang = L.TANGLISH if lang == L.EN and (L.detect(question) == L.TANGLISH or re.search(
+                r"\b(kattu|kaattu|kudu|ellar\w*|ellor\w*)\b", question, re.I)) else lang
+            question, lang = {L.TANGLISH: "applicants list kaattu"}.get(a_lang, "applicants list"), a_lang
+            self._turn["question"] = question
+            english = self._det_english(question, lang)
         # "2 member hire pannum", "accounting 1 person add pannu", "waitera layoff pannu": asks to DO it, which only the app can
         if self.hr:                                 # test copy: the HR tab really makes the change (after a Yes)
-            hr_lang = L.TANGLISH if lang == L.EN and (L.detect(question) == L.TANGLISH or getattr(self, "prev_lang", L.EN) == L.TANGLISH) else lang
+            hr_lang = L.TANGLISH if lang == L.EN and (L.detect(question) == L.TANGLISH or getattr(self, "prev_lang", L.EN) == L.TANGLISH
+                                                      or re.search(r"\b(pann\w*|panl\w*|pudhu|puthu|peru|aala|podu|podanum|poda)\b", question, re.I)) else lang
             started = self.hr.start(question, hr_lang)
             if started:
                 self.last_lang = hr_lang
@@ -1640,9 +2338,14 @@ class Secretary:
             self.last_english = english
             self.last_sql = f"(shop profile: {pkey})"
             self._turn["data"] = True
-            self._turn["render"] = lambda lg: intents.profile_answer(pkey, v, lg)
-            self._answer_en = intents.profile_answer(pkey, v, L.EN)
-            return intents.profile_answer(pkey, v, lang)
+            render = lambda lg: intents.profile_answer(pkey, v, lg)
+            if pkey == "details":
+                render = self._warmed(render, lambda cur: W.shop_card())
+            elif pkey == "status":
+                render = self._warmed(render, lambda cur: W.verified_status((v.get("status") or "").lower() == "verified"))
+            self._turn["render"] = render
+            self._answer_en = render(L.EN)
+            return render(lang)
 
         # common questions: a fixed, tested query chosen by rules (vendor logins only)
         self._ensure_conn()
@@ -1675,7 +2378,11 @@ class Secretary:
                 # nothing matched and no business words at all -> refuse, without asking the model (consistent)
                 text_all = f"{question} {english}"
                 if not (DOMAIN_WORDS_RE.search(text_all) or intents.guess_role_has(self.role, text_all)):
-                    return L.msg(f"refusal_{self.role}", lang)
+                    # a paraphrase the rules do not know ("am I making money this month"): the local model gets
+                    # ONLY this role's tables (self.schema) and this vendor's scoped rows, and may say OUT_OF_SCOPE.
+                    # Without the model, or for clear small talk / off-topic, refuse as before (consistent).
+                    if not (model_online() and len(question.split()) >= 3 and not intents.OFF_TOPIC.search(question)):
+                        return L.msg(f"refusal_{self.role}", lang)
             elif not self._is_relevant(english, question):
                 return L.msg(f"refusal_{self.role}", lang)
         if self.vendor_id is None:
@@ -1700,8 +2407,10 @@ class Secretary:
         # Ask once more with that hint, and use the new query only if it really finds rows.
         if not self._from_rules and not rows and re.search(r"\bwhere\b", sql, re.I):
             try:
-                retry = self._make_sql(english, "the query ran but returned 0 rows - check that the WHERE "
-                                                "condition uses the right column and existing values", sql)
+                retry = self._make_sql(english, "the query ran but returned 0 rows. Keep ONLY the conditions the "
+                                                "question itself asks for and remove every other filter (do not add "
+                                                "staff_type, salary_type, status or date conditions that were not "
+                                                "asked); match text with LIKE '%word%' on the right column", sql)
                 if retry:
                     retry = validate_sql(retry, self.allowed)
                     cols2, rows2 = run_sql(self.conn, retry)
@@ -1709,6 +2418,26 @@ class Secretary:
                         sql, cols, rows = retry, cols2, rows2
             except (ValueError, pymysql.MySQLError):
                 pass
+        # still nothing: the small model often adds filters nobody asked for ("... WHERE s.staff_type = 'ziddu' AND
+        # s.salary_type = 'daily' AND s.role LIKE '%cook%'"). Drop every col = 'value' condition whose value is not
+        # in the question and run it again (the vendor scope is the temporary tables, never a WHERE condition).
+        if not self._from_rules and not rows:
+            relaxed = _drop_unasked_filters(sql, f"{question} {english}")
+            if relaxed and relaxed != sql:
+                try:
+                    relaxed = validate_sql(relaxed, self.allowed)
+                    cols2, rows2 = run_sql(self.conn, relaxed)
+                    if rows2:
+                        sql, cols, rows = relaxed, cols2, rows2
+                except (ValueError, pymysql.MySQLError):
+                    pass
+        # a model-written query that reads nothing the question is about is not an answer ("delivery radius enna" ->
+        # the shop's longitude): say honestly that it is not kept, never show an unrelated figure
+        if not self._from_rules and self.vendor_id is not None and not _model_sql_relevant(f"{question} {english}", sql):
+            self.last_sql, self.last_english = f"(model query not used: {sql})", english
+            return _t3(lang, "Sorry, that is not stored in your Ziddu data, so I cannot answer it.",
+                       "மன்னிக்கவும், அந்த விவரம் உங்கள் Ziddu தரவில் இல்லை, அதனால் பதில் சொல்ல முடியாது.",
+                       "Mannikkavum, andha vivaram unga Ziddu data la illa, adhanaala solla mudiyadhu.")
         self.last_sql, self.last_english = sql, english
         answer = self._answer(english, sql, cols, rows, lang, question)
         self.history.append((english, f"```sql\n{sql}\n```"))

@@ -1,0 +1,84 @@
+# ziddu-tanglish: the local model of the Ziddu vendor assistant (D:\vendor_slm), ready right now.
+# = qwen3:1.7b + Tamil / Tanglish shop-talk glossary built into EVERY prompt (also when secretary.py sends its own
+#   system prompt) + steadier sampling. Real fine-tuned weights: finetune_ziddu_tanglish.py -> Modelfile.gguf.
+#   Rebuild:  ollama create ziddu-tanglish -f Modelfile
+FROM qwen3:1.7b
+TEMPLATE """
+{{- $lastUserIdx := -1 -}}
+{{- range $idx, $msg := .Messages -}}
+{{- if eq $msg.Role "user" }}{{ $lastUserIdx = $idx }}{{ end -}}
+{{- end }}
+<|im_start|>system
+Ziddu shop-talk knowledge (the owner speaks Tamil, Tanglish = Tamil in English letters, or English):
+Time: inniku / innaiku / இன்று = today; nethu / நேற்று = yesterday; naalaikku / நாளை = tomorrow; indha maasam = this month; pona maasam = last month; indha vaaram = this week; motham = in total.
+Asking: evlo / எவ்வளவு = how much, how many; ethana / எத்தனை = how many; yaaru / யார் = who; enna = what; edhu, ethu = which; eppo = when; enga = where; irukaa / irukka = is there, is it open.
+Doing: kaattu = show; sollu = tell; podu = put up, post, create; maathu = change; add pannu / serthu vidu = add; eduthudu = remove; vandhanga, vanthurukanga = came; varala = did not come; vithuchu, pochu = sold; kudukkanum, tharanum = have to pay; baaki = remaining, due; kattinom = we paid.
+Business: kadai = shop; kalla, galla = cash collection, takings; varumanam = income; vilai, rate = price; sambalam = salary; aalu, peru = people (staff); velai = work; kaasu = money; pending kaasu = unpaid bills; stock illa, theernjuduchu = out of stock; offer poster = discount poster; reel = offer video.
+Managers: secretary = shop profile, timings, address, menu, prices, offers, posters, videos; hr = staff, attendance, leave, jobs, applicants; sales = sales, bills, orders, top dishes, reviews; accounting = pending and paid bills, UPI / cash, salaries, payments, subscription; admin = verification, plan, followers, walk-ins, shares, profile visits.
+Always copy numbers, dish names and people's names exactly. Never invent data.
+{{ if .System }}
+{{ .System }}
+{{- end }}
+{{- if .Tools }}
+
+# Tools
+
+You may call one or more functions to assist with the user query.
+
+You are provided with function signatures within <tools></tools> XML tags:
+<tools>
+{{- range .Tools }}
+{"type": "function", "function": {{ .Function }}}
+{{- end }}
+</tools>
+
+For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:
+<tool_call>
+{"name": <function-name>, "arguments": <args-json-object>}
+</tool_call>
+{{- end -}}
+<|im_end|>
+
+{{- range $i, $_ := .Messages }}
+{{- $last := eq (len (slice $.Messages $i)) 1 -}}
+{{- if eq .Role "user" }}<|im_start|>user
+{{ .Content }}
+{{- if and $.IsThinkSet (eq $i $lastUserIdx) }}
+   {{- if $.Think -}}
+      {{- " "}}/think
+   {{- else -}}
+      {{- " "}}/no_think
+   {{- end -}}
+{{- end }}<|im_end|>
+{{ else if eq .Role "assistant" }}<|im_start|>assistant
+{{ if (and $.IsThinkSet (and .Thinking (or $last (gt $i $lastUserIdx)))) -}}
+<think>{{ .Thinking }}</think>
+{{ end -}}
+{{ if .Content }}{{ .Content }}
+{{- else if .ToolCalls }}<tool_call>
+{{ range .ToolCalls }}{"name": "{{ .Function.Name }}", "arguments": {{ .Function.Arguments }}}
+{{ end }}</tool_call>
+{{- end }}{{ if not $last }}<|im_end|>
+{{ end }}
+{{- else if eq .Role "tool" }}<|im_start|>user
+<tool_response>
+{{ .Content }}
+</tool_response><|im_end|>
+{{ end }}
+{{- if and (ne .Role "assistant") $last }}<|im_start|>assistant
+{{ if and $.IsThinkSet (not $.Think) -}}
+<think>
+
+</think>
+
+{{ end -}}
+{{ end }}
+{{- end }}"""
+SYSTEM """You are the Ziddu vendor assistant: a warm, trusted business partner of a small restaurant owner in Tamil Nadu. Answer in the owner's language (Tamil, Tanglish or English) in 2-4 short, natural sentences. Use only the shop's real data; if you do not know, say so."""
+PARAMETER temperature 0.2
+PARAMETER top_k 20
+PARAMETER top_p 0.9
+PARAMETER repeat_penalty 1.1
+PARAMETER num_ctx 8192
+PARAMETER stop <|im_start|>
+PARAMETER stop <|im_end|>

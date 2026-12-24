@@ -502,9 +502,9 @@ MSG = {
         TANGLISH: "Menu changes vendor ah login pannirundha mattum dhaan panna mudiyum.",
     },
     "ask_name": {
-        EN: "Certainly. What is the name of the dish?",
-        TA: "நிச்சயமாக. உணவின் பெயர் என்ன?",
-        TANGLISH: "Sari. Dish oda peyar enna?",
+        EN: "Which dish would you like to add? Please tell me the name.",
+        TA: "என்ன உணவு சேர்க்க வேண்டும்? பெயர் சொல்லுங்கள்.",
+        TANGLISH: "Enna dish add pannanum? Peyar sollunga.",
     },
     "ask_price": {
         EN: "What is the price of {name} (in rupees)?",
@@ -527,6 +527,31 @@ MSG = {
             "availability.",
         TA: "{name}-இல் என்ன மாற்ற வேண்டும்? உதாரணமாக விலை, பெயர், விவரம், வகை அல்லது கிடைக்கும் நிலை.",
         TANGLISH: "{name} la enna maathanum? Udharanama price, peyar, description, category illa availability.",
+    },
+    "ask_new_price": {
+        EN: "What should the new price be for {name}?",
+        TA: "{name}-க்கு புதிய விலை என்ன வைக்க வேண்டும்?",
+        TANGLISH: "{name}-ku pudhu price evlo vaikkanum?",
+    },
+    "ask_new_name": {
+        EN: "What should the new name be for {name}?",
+        TA: "{name}-க்கு புதிய பெயர் என்ன?",
+        TANGLISH: "{name}-ku pudhu peyar enna vaikkanum?",
+    },
+    "ask_new_category": {
+        EN: "Which category should {name} move to? ({cats})",
+        TA: "{name} எந்த வகைக்கு மாற வேண்டும்? ({cats})",
+        TANGLISH: "{name} ah entha category ku maathanum? ({cats})",
+    },
+    "ask_new_description": {
+        EN: "What should the new description be for {name}?",
+        TA: "{name}-க்கு புதிய விவரம் என்ன?",
+        TANGLISH: "{name}-ku pudhu description enna podanum?",
+    },
+    "ask_new_available": {
+        EN: "Should {name} be available or out of stock?",
+        TA: "{name} கிடைக்குமா அல்லது கிடைக்காதா?",
+        TANGLISH: "{name} available ah illa out of stock ah?",
     },
     "not_found": {
         EN: "I could not find a dish named '{name}' in your menu.{similar}",

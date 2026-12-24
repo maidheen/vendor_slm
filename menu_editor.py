@@ -64,6 +64,15 @@ _RENAMES = [re.compile(p, re.I) for p in (
     r"^(.+?)\s+(?:ah|a)\s+(.+?)\s+(?:nu|nnu)\s+rename\b")]
 
 
+# "<dish> out of stock" / "<dish> illa" / "<dish> back in stock": a statement about one dish, no verb needed
+_STOCK_STATEMENT = re.compile(
+    r"\s*(.+?)\s+(?:is\s+|ah\s+|now\s+|ippo\s+|inniku\s+)?"
+    r"((out\s+of\s+stock|stock\s+(?:la\s+)?illa|unavailable|not\s+available|sold\s+out|finished|illa|mudinjiduchu|"
+    r"mudinjiruchu|mudinjidichu|theernthuduchu|theerndhuduchu|kaali|kaali\s+aagiduchu)|"
+    r"(back\s+in\s+stock|available\s+now|now\s+available|marupadi\s+irukku|vandhuduchu|stock\s+vandhuduchu))\s*[.!]*\s*",
+    re.I)
+
+
 def looks_like_menu_change(text: str) -> bool:
     if SET_STOCK_RE.search(text) and not NOT_MENU_RE.search(text):
         return True
@@ -81,6 +90,27 @@ def _price(text: str) -> float | None:
     return v if 0 < v <= 100000 else None
 
 
+_FIELD_WORDS = [
+    ("price", r"price|vilai|rate|vela|விலை"),
+    ("new_name", r"name|peyar|peru|per|rename|பெயர்"),
+    ("category", r"category|vagai|வகை"),
+    ("description", r"description|desc|vivaram|விவரம்"),
+    ("available", r"availability|stock|கிடைக்கும்\s*நிலை"),
+]
+
+
+def _field_only(text: str) -> str | None:
+    """'price' / 'peyar maathanum' / 'category change' alone (no value) -> the field to ask a value for."""
+    t = re.sub(r"[?.!,]", " ", (text or "").lower()).strip()
+    t = re.sub(r"\b(change|maathu|maathanum|maatha|matha|update|edit|pannu|pannanum|venum|the|only|just|ah|a|to|it|"
+               r"mattum|status)\b|மாற்ற\S*", " ", t)
+    t = t.strip()
+    for f, rx in _FIELD_WORDS:
+        if re.fullmatch(rf"(?:{rx})", t):
+            return f
+    return None
+
+
 def _money(v) -> str:
     v = float(v)
     return f"{v:.0f}" if v == int(v) else f"{v:.2f}"
@@ -88,6 +118,52 @@ def _money(v) -> str:
 
 _NOT_A_DISH = re.compile(r"^(a|an|the|one|new|dish|item|food|menu|it|this|that|something|null|none|"
                          r"oru|puthu|pudhu)$", re.I)
+
+
+# a reply that corrects the dish name mid-flow: "not maasam biryani it's mashroom biryani", "no, I mean X",
+# "illa maasam biryani illa mushroom biryani", "change name to X", "name X nu maathu"
+CORRECTION_RE = re.compile(
+    r"^\s*(?:no[,.!]?\s+|sorry[,.!]?\s+|sry[,.!]?\s+)*(?:"
+    r"not\s+(?P<old1>.+?)\s*[,.]?\s*(?:it'?s|its|it\s+is|but|i\s+mean|instead)\s+(?P<new1>.+?)"
+    r"|(?:i\s+mean|i\s+meant|actually|correction[:,]?)\s+(?:it'?s\s+|its\s+)?(?P<new2>.+?)"
+    r"|(?:change|rename|update)\s+(?:the\s+)?(?:dish\s+)?name\s+(?:to|as)\s+(?P<new3>.+?)"
+    r"|illa\s+(?P<old4>.+?)\s+illa\s+(?P<new4>.+?)"
+    r"|(?P<old5>.+?)\s+illa[,.]?\s+(?P<new5>.+?)\s+(?:dhaan|than|thaan)"
+    r"|(?:peyar|peru|name)\s+(?P<new6>.+?)\s+(?:nu|ah|a)\s+(?:maathu|mathu|maattu|change\s+pannu)"
+    r")\s*[.!]*\s*$", re.I)
+# replies that are not a dish name (the vendor talking to the screen / the mic hearing a stray word)
+NOISE_NAME_RE = re.compile(r"\s*(stay|wait|wait\s+a\s+(?:minute|second|sec)|one\s+(?:minute|second|sec)|hold\s+on|"
+                           r"hello|hi|hey|hmm+|umm*|uh+|ah+|hm|test(?:ing)?|mic\s+test|what|huh)\s*[.!?]*\s*",
+                           re.I)
+# voice-to-text spellings of dish words in a corrected / new dish name
+_NAME_FIXES = {"mashroom": "mushroom", "mushrum": "mushroom", "mashrum": "mushroom", "musroom": "mushroom",
+               "mushroon": "mushroom", "mashroon": "mushroom", "briyani": "biryani", "biriyani": "biryani",
+               "panner": "paneer", "chiken": "chicken", "chikken": "chicken", "mutten": "mutton"}
+
+
+def _fix_name(name: str | None) -> str | None:
+    """'mashroom biryani' -> 'Mushroom Biryani' (common voice spellings fixed, title case when typed in lower case)."""
+    if not name:
+        return name
+    n = re.sub(r"[A-Za-z]+", lambda m: _NAME_FIXES.get(m.group(0).lower(), m.group(0)), name)
+    return n.title() if n.islower() else n
+
+
+def correction(text: str) -> str | None:
+    """The corrected dish name in a reply like "not maasam biryani it's mashroom biryani"; None if it is not one."""
+    m = CORRECTION_RE.match(text or "")
+    if not m:
+        return None
+    new = next((m.group(g) for g in ("new1", "new2", "new3", "new4", "new5", "new6") if m.group(g)), None)
+    new = _clean_name(re.sub(r"^(?:the\s+|a\s+)", "", (new or "").strip(" ,.'\""), flags=re.I))
+    if not new or re.fullmatch(r"[\d.\s₹rs]+", new, re.I) or len(new.split()) > 6:
+        return None
+    return _fix_name(new)
+
+
+def _updated(lang: str, name: str) -> str:
+    return {"ta": f"சரி, பெயர் '{name}' என்று மாற்றப்பட்டது. ",
+            "tanglish": f"Seri, peyar '{name}' nu maathitten. "}.get(lang, f"Got it, updated to {name}. ")
 
 
 def _clean_name(s: str | None) -> str | None:
@@ -99,6 +175,9 @@ def _clean_name(s: str | None) -> str | None:
     from language import GLOSSARY, TANGLISH_SUFFIX_RE, TANGLISH_WORDS
     if not words or all(w in TANGLISH_WORDS or w in GLOSSARY or _NOT_A_DISH.match(w) or TANGLISH_SUFFIX_RE.match(w)
                         or w in ("add", "remove", "edit", "change", "delete") for w in words):
+        return None
+    # "ippo menula oru dish add panna poran" / "add new item": only command words, no dish named yet
+    if all(w.strip(".,!?") in _COMMAND_WORDS or w.strip(".,!?") in _GENERIC_WORDS for w in words):
         return None
     return s[:255] or None
 
@@ -114,6 +193,12 @@ pannu pannunga pannanum pannalam pannidu pannidunga panna pannura pannuren panni
 pannikalam pannikiren seiyanum seiya venum vendum venumnu mudiyuma kooda puthu puthusa pudhu pudhusa
 serthu sethu serkka serkkanum sethudu podu podunga neekku neeku neekkanum thookku thooku thookkidu maathu maathanum
 maatru mathu irundhu irunthu sollu da nga""".split())
+# talk around the request that is never part of a dish name ("na ippo menula oru dish add panna poran")
+_GENERIC_WORDS = set("""ippo ipo ippa ipa ippove inniku innaiku menula menu-la menuvil menuku menukku menu-ku list-la
+listla dish-a disha dishu item-a itema oru-dish poran poren porom porathu pogiren poganum pannapporen pannaporen
+pannapora pannuvom pannalaam pannalama pannuveen panniduven panniru pannirunga puthusaa pudhusaa puthiya pudhiya
+another one some something thing things item new-item i'm im gonna going will shall let lets let's me us just
+here there okay ok sir madam boss bro anna akka thambi""".split())
 _NAME_NUMBER = re.compile(r"\b(?:chicken|gobi|paneer|mushroom|fish|egg|kaadai|prawn|mutton)\s+(?:65|85|95|99|555)\b", re.I)
 _CUR = r"(?:rs\.?|₹|rupees?|rupaai|ruba|rooba|ரூ\.?|ரூபாய்)"
 _NUM = r"(\d+(?:\.\d{1,2})?)"
@@ -212,7 +297,7 @@ class MenuEditor:
         A loose match once picked a different dish ("change price of X" ~ "your choice of meat")."""
         t_words = re.findall(r"[a-z0-9]+", text.lower())
         t_join = " " + " ".join(t_words) + " "
-        best = None
+        exact_hits, close_hits = [], []
         for i in self._items():
             name_words = re.findall(r"[a-z0-9]+", (i["product_name"] or "").lower())
             if not name_words:
@@ -220,14 +305,39 @@ class MenuEditor:
             exact = (" " + " ".join(name_words) + " ") in t_join
             close = all(w in t_words if (len(w) < 5 or w.isdigit())
                         else difflib.get_close_matches(w, t_words, n=1, cutoff=0.85) for w in name_words)
-            if exact or close:
-                if best is None or len(i["product_name"]) > len(best):
-                    best = i["product_name"]
+            if exact:
+                exact_hits.append(i["product_name"])
+            elif close:
+                close_hits.append(i["product_name"])
+        # the spelling the vendor typed always wins ("veg biryani" is 'Veg Biryani', never 'Veg biriyani');
+        # with no exact spelling and several close dishes, the caller lets the vendor choose (self.dish_choices)
+        longest = lambda names: max(names, key=len)                     # noqa: E731
+        if exact_hits:
+            best = longest(exact_hits)
+            self.dish_choices = []
+        elif close_hits:
+            best = longest(close_hits)
+            top = [n for n in close_hits if not any(n != o and n.lower() in o.lower() for o in close_hits)]
+            self.dish_choices = list(dict.fromkeys(top)) if len(set(top)) > 1 else []
+        else:
+            best, self.dish_choices = None, []
         return best
 
     def mentions_change_to_existing_dish(self, text: str) -> bool:
         """'remove chicken parmesan' has no word like 'dish' - but it names one of the vendor's dishes."""
-        return bool((REMOVE_RE.search(text) or EDIT_RE.search(text)) and self.dish_in_text(text))
+        return bool(((REMOVE_RE.search(text) or EDIT_RE.search(text)) and self.dish_in_text(text))
+                    or self.stock_statement(text))
+
+    def stock_statement(self, text: str) -> str | None:
+        """'masala dosa out of stock' / 'masala dosa illa' / 'dosa mudinjiduchu' (a statement, no verb) ->
+        'Masala Dosa out of stock' when it names a dish on the menu; 'masala dosa back in stock' -> '... available'."""
+        m = _STOCK_STATEMENT.fullmatch(text or "")
+        if not m or "?" in text:
+            return None
+        dish = self.dish_in_text(m.group(1))
+        if not dish:
+            return None
+        return f"{dish} {'available' if m.group(4) else 'out of stock'}"
 
     # ---- extraction -------------------------------------------------------
     def _extract(self, english: str) -> dict:
@@ -355,6 +465,9 @@ class MenuEditor:
 
     def start(self, english: str, lang: str, original: str = "", typed: str = "") -> str | None:
         """Begin a menu change. Returns None if the message is not actually a menu change."""
+        stock = self.stock_statement(typed or original or english) or self.stock_statement(english)
+        if stock:                                    # "masala dosa illa" -> "Masala Dosa out of stock"
+            english = typed = original = stock
         d = self.parse_change(english, typed)
         if d is None:
             return None
@@ -383,11 +496,19 @@ class MenuEditor:
                      self.dish_in_text(original) or self.dish_in_text(english))
             if found:
                 data["item"] = found
+                if len(getattr(self, "dish_choices", [])) > 1:
+                    data["choose_from"] = list(self.dish_choices)   # several close dishes, none typed exactly
         self.pending = Pending(action=action, data=data)
         return self._advance(lang)
 
+    def is_correction(self, text: str) -> bool:
+        """'not maasam biryani it's mashroom biryani' while a change is pending: a fix of the name, not a new topic."""
+        return bool(self.pending and correction(text))
+
     def is_new_command(self, text: str) -> bool:
         """While a detail is awaited, 'remove biryani' is a new request, not a dish name / price / category."""
+        if self.is_correction(text):
+            return False
         if not self.pending or self.pending.waiting not in ("name", "which", "pick", "price", "category") \
                 or not (_STRONG_VERB.search(text) or SET_STOCK_RE.search(text)):
             return False
@@ -415,6 +536,30 @@ class MenuEditor:
         """Continue a pending menu change with the vendor's reply."""
         p = self.pending
         w = p.waiting
+        if w == "change_value" and p.data.get("asked_field") == "available":
+            low = f"{text} {english}".lower()      # "no" / "illa" here means out of stock, not cancel
+            if re.search(r"out of stock|unavailable|not available|illa|no\b|kidaikkathu|கிடைக்காது", low):
+                p.data["available"] = False
+            elif re.search(r"available|in stock|yes|aam|kidaikkum|கிடைக்கும்", low):
+                p.data["available"] = True
+            else:
+                return msg("ask_new_available", lang, name=p.data["target"]["product_name"])
+            p.data.pop("asked_field", None)
+            return self._advance(lang)
+        # "not maasam biryani it's mashroom biryani" / "illa X illa Y": fix the name, then ask the same step again
+        fixed = correction(text)
+        if fixed:
+            if p.action == "add":
+                p.data["item"] = fixed
+                shown = fixed
+            elif p.data.get("asked_field") == "new_name" or p.data.get("new_name"):
+                p.data["new_name"] = shown = fixed               # the new name of an edit
+                p.data.pop("asked_field", None)
+            else:                                                # edit / remove: which dish it is about
+                p.data["item"] = shown = self.dish_in_text(fixed) or fixed
+                p.data.pop("target", None)
+                p.data.pop("choose_from", None)
+            return _updated(lang, shown) + self._advance(lang)
         if NO_RE.match(text):
             self.pending = None
             return msg("cancelled", lang)
@@ -422,8 +567,14 @@ class MenuEditor:
             if YES_RE.match(text):
                 return self._execute(lang)
             return msg("yes_no", lang)
-        if w in ("name", "which") and YES_RE.match(text):
-            return self._advance(lang)            # "yes" is not a dish name: ask again
+        if p.action == "add" and w in ("name", "price") and not re.search(r"\d", text):
+            again = self.parse_change(text, text)
+            if again and again["action"] == "add" and not again["item"]:
+                # "new dish add pannum" again: still no dish named - start over from the name
+                p.data = {}
+                return self._advance(lang)
+        if w in ("name", "which") and (YES_RE.match(text) or NOISE_NAME_RE.fullmatch(text)):
+            return self._advance(lang)            # "yes", "stay", "wait", "hello" are not a dish name: ask again
         if w == "which":
             p.data["item"] = self.dish_in_text(text) or _clean_name(text)
             if p.action == "edit" and re.search(r"\b(price|vilai|rate|available|stock)\b", text, re.I):
@@ -431,7 +582,7 @@ class MenuEditor:
                 if said.get("price") is not None or said.get("available") is not None:
                     p.data.update(price=said["price"], available=said["available"])
         elif w == "name":
-            p.data["item"] = _clean_name(text)
+            p.data["item"] = _fix_name(_clean_name(text))       # "mushroom biryani" -> "Mushroom Biryani"
             said = self.parse_change("add " + text, "add " + text) or {}
             if said.get("item") and said.get("category") and said.get("price") is None:   # "Masala Dosa for Tiffin"
                 p.data.update(item=said["item"], category=said["category"])
@@ -449,8 +600,32 @@ class MenuEditor:
             if not m or not (1 <= int(m.group()) <= len(p.choices)):
                 return msg("pick", lang, items=self._numbered(p.choices))
             p.data["target"] = p.choices[int(m.group()) - 1]
+        elif w == "change_value":
+            f = p.data.pop("asked_field", None)
+            if f == "price":
+                v = _price(text) or _price(english)
+                if v is None:
+                    p.data["asked_field"] = f
+                    return msg("bad_price", lang)
+                p.data["price"] = v
+            elif f == "new_name":
+                p.data["new_name"] = _clean_name(text)
+            elif f == "category":
+                known = self._match_category(text, self._categories())
+                p.data["category"] = known["category_name"] if known else _clean_name(_strip_command(text)) or _clean_name(text)
+            elif f == "description":
+                p.data["description"] = text.strip()[:255]
         elif w == "change":
             low = f"{text} {english}".lower()
+            field_only = _field_only(text) or _field_only(english)
+            if field_only:                      # "price" alone: ask for the new value
+                p.data["asked_field"] = field_only
+                p.waiting = "change_value"
+                name = p.data["target"]["product_name"]
+                if field_only == "category":
+                    return msg("ask_new_category", lang, name=name,
+                               cats=", ".join(c["category_name"] for c in self._categories()) or "-")
+                return msg(f"ask_new_{'name' if field_only == 'new_name' else field_only}", lang, name=name)
             direct = False
             if re.search(r"price|vilai|rate|rs|₹|rupee|விலை", low) or re.fullmatch(r"\s*\d+(\.\d+)?\s*", text):
                 v = _price(text) or _price(english)
@@ -533,6 +708,11 @@ class MenuEditor:
                 p.waiting = "which"
                 return msg("ask_which_item", lang, verb=VERBS[p.action][lang])
             matches, similar = self._find_items(d["item"])
+            if d.get("choose_from"):                 # never pick one of several look-alike dishes blindly
+                wanted = {n.lower() for n in d.pop("choose_from")}
+                pick = [i for i in self._items() if i["product_name"].lower() in wanted]
+                if len(pick) > 1:
+                    matches = pick
             if not matches:
                 name = d["item"]
                 p.waiting = "which"
@@ -589,6 +769,29 @@ class MenuEditor:
                     (self.vendor_id, name[:255]))
         return cur.lastrowid
 
+    def categories(self) -> list[str]:
+        """The vendor's menu category names (for "which category?")."""
+        return [c["category_name"] for c in self._categories() if c.get("category_name")]
+
+    def add_dish(self, name: str, price: float, category: str) -> dict:
+        """Add one dish to THIS vendor's menu (used by the offer poster / video flow). Raises on a database error.
+        The category is matched to an existing one (typos allowed) or created. Returns the new menu item."""
+        v = self.vendor_id
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, product_name, price FROM menu_items WHERE vendor_id=%s AND LOWER(product_name)=LOWER(%s)",
+                            (v, name.strip()))
+                row = cur.fetchone()
+                if row:                                   # added meanwhile (another tab): use it, never a duplicate
+                    return row
+                cat_id = self._category_id(cur, category)
+                cur.execute("INSERT INTO menu_items (vendor_id, menu_category_id, product_name, price, "
+                            "description, is_available, is_bestseller) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                            (v, cat_id, name.strip()[:255], float(price), None, 1, 0))
+                new_id = cur.lastrowid
+            conn.commit()
+        return {"id": new_id, "product_name": name.strip()[:255], "price": float(price)}
+
     def _execute(self, lang: str) -> str:
         p, v = self.pending, self.vendor_id
         d = p.data
@@ -626,6 +829,9 @@ class MenuEditor:
                         done = msg("done_edit", lang, name=d["target"]["product_name"],
                                    changes="; ".join(c[2] for c in changes))
                 conn.commit()
+            # the dish just worked on, for a later "video create pannu" with no dish (a removed dish is not offered)
+            self.last_dish = None if p.action == "remove" else (
+                d["item"] if p.action == "add" else d.get("new_name") or d["target"]["product_name"])
             return done
         except Exception as e:
             print("menu write error:", repr(e), flush=True)

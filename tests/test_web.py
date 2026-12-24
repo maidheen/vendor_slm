@@ -73,7 +73,8 @@ def has(text, n):
 
 def api_tests():
     print(f"\n===== API-only server (port {API_PORT}, no --dev) =====")
-    env = dict(os.environ, SLM_PORT=str(API_PORT), PYTHONUNBUFFERED="1")
+    # SLM_FREE_PORTS=0: this second server must never stop the running dev server's Poster / Video services
+    env = dict(os.environ, SLM_PORT=str(API_PORT), PYTHONUNBUFFERED="1", SLM_FREE_PORTS="0")
     proc = subprocess.Popen([sys.executable, "-u", "web.py"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
     try:
@@ -215,9 +216,15 @@ def handoff_job_tests():
     # a new offer (Personal Secretary), the live form in each step, then No
     before = one("SELECT COUNT(*) FROM offers WHERE vendor_id=2")
     st, r = ask(DEV, 2, "secretary", "oru offer podu")
-    check("API: offer starts with form_data", st == 200 and (r.get("form_data") or {}).get("form_type") == "offer"
+    check("API: guided offer media starts with form_data", st == 200 and (r.get("form_data") or {}).get("form_type") == "offer_media"
+          and r["form_data"]["step"] == "dish" and r["form_data"]["completed"] is False, r)
+    st, r = ask(DEV, 2, "secretary", "Veg Biryani")
+    check("API: guided offer media asks poster or video", (r.get("form_data") or {}).get("step") == "kind"
+          and r["form_data"]["fields"]["dish"] == "Veg Biryani", r)
+    st, r = ask(DEV, 2, "secretary", "3")                     # app offer only: the offer form, dish filled in
+    check("API: app offer starts with form_data", (r.get("form_data") or {}).get("form_type") == "offer"
           and r["form_data"]["step"] == "otype" and r["form_data"]["completed"] is False, r)
-    for q in ["percentage", "10", "Veg Biryani", "7 naal"]:
+    for q in ["percentage", "10", "7 naal"]:
         st, r = ask(DEV, 2, "secretary", q)
     f = r.get("form_data") or {}
     check("API: offer Yes / No with every field", r.get("confirm") is True and f.get("completed") is True

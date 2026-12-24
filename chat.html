@@ -43,6 +43,16 @@
   .wa { display: inline-block; margin-top: 10px; padding: 7px 14px; border-radius: 8px; background: #25D366; color: #fff;
         font-size: 13px; font-weight: 600; text-decoration: none; }
   .wa:hover { background: #1ebe5a; }
+  .media { display: block; margin-top: 10px; max-width: 100%; max-height: 480px; border-radius: 10px;
+           border: 1px solid var(--line); background: #000; }
+  img.media { background: transparent; transition: opacity .2s; }
+  .media.loading { opacity: .35; }
+  .bubble a.link { color: var(--brand); text-decoration: underline; word-break: break-all; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .act { padding: 6px 12px; font-size: 13px; border-radius: 8px; border: 1px solid var(--brand); background: #fff;
+         color: var(--brand); text-decoration: none; cursor: pointer; font-family: inherit; }
+  .act:hover { background: var(--brand); color: #fff; }
+  .act:disabled { opacity: .6; cursor: wait; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; max-width: 860px; margin: 0 auto; padding: 0 20px 8px; width: 100%; }
   .chip { border: 1px solid #c9d1da; background: #fff; border-radius: 16px; padding: 5px 12px; font-size: 13px;
           cursor: pointer; color: var(--brand); }
@@ -60,6 +70,38 @@
   #login form { display: flex; flex-direction: column; gap: 10px; }
   #login .send { padding: 11px; }
   #loginErr { color: #b42318; font-size: 13px; min-height: 18px; }
+  .status { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; padding: 4px 10px; border-radius: 14px;
+            border: 1px solid #ffffff55; color: #fff; cursor: default; white-space: nowrap; }
+  .status .led { width: 9px; height: 9px; border-radius: 50%; background: #9aa5b1; box-shadow: 0 0 0 2px #ffffff22; }
+  .status.ok .led { background: #34d399; } .status.warn .led { background: #fbbf24; } .status.down .led { background: #f87171; }
+  #login .status { color: var(--ink); border-color: var(--line); margin-top: 14px; }
+  /* voice: header toggle, mic + language, play icon on bot replies */
+  .vtoggle { font-size: 12px; padding: 4px 10px; border-radius: 14px; border: 1px solid #ffffff55; background: transparent;
+             color: #fff; cursor: pointer; white-space: nowrap; }
+  .vtoggle.on { background: #ffffff; color: var(--brand); font-weight: 600; }
+  .mic { border: 1px solid #c9d1da; background: #fff; border-radius: 10px; padding: 0 12px; font-size: 18px; cursor: pointer; }
+  .mic.rec { background: #fde8e8; border-color: #f87171; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 4px #f8717133; } }
+  .miclang { border: 1px solid #c9d1da; border-radius: 10px; background: #fff; font-size: 12.5px; padding: 0 6px; color: var(--brand);
+             font-family: inherit; max-width: 140px; }
+  .micbar { display: none; max-width: 820px; margin: 0 auto 6px; width: calc(100% - 40px); padding: 8px 12px; border-radius: 10px;
+            font-size: 13.5px; align-items: center; gap: 12px; border: 1px solid var(--line); background: var(--card); }
+  .micbar.on { display: flex; }
+  /* a quiet note for an empty / noise-only recording (nothing is sent to the agent) */
+  .toast { position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 8px); max-width: 90vw; padding: 7px 14px;
+           border-radius: 18px; background: rgba(30, 41, 59, .88); color: #fff; font-size: 13px; opacity: 0;
+           pointer-events: none; transition: opacity .25s, transform .25s; z-index: 50; }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+  .micbar.rec { background: #fff1f1; border-color: #f8a5a5; color: #9b1c1c; font-weight: 600; }
+  .micbar.busy { background: #eef4fb; border-color: #b9cde4; color: var(--brand); }
+  .micbar.err { background: #fff8e6; border-color: #f3cf7a; color: #7a4b00; }
+  .micbar .meter { flex: 1; min-width: 80px; height: 8px; border-radius: 4px; background: #f3d6d6; overflow: hidden; }
+  .micbar .meter[hidden] { display: none; }
+  .micbar #micLevel { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #34d399, #fbbf24 70%, #ef4444);
+                      transition: width .08s linear; }
+  .msg.bot { align-items: flex-start; gap: 4px; }
+  .play { border: 0; background: transparent; cursor: pointer; font-size: 15px; padding: 6px 2px; opacity: .55; flex: none; }
+  .play:hover { opacity: 1; } .play.on { opacity: 1; animation: pulse 1s infinite; border-radius: 50%; }
 </style>
 </head>
 <body>
@@ -71,26 +113,65 @@
     <div id="loginErr"></div>
     <button class="send">Open</button>
   </form>
+  <span class="status" id="status2" title="Checking..."><span class="led"></span><span class="txt">Checking...</span></span>
 </div></div>
 
 <header>
   <div class="logo" id="logo">PS</div>
   <div><h1 id="title">{{NAME}}</h1><p id="who"></p></div>
   <div class="spacer"></div>
+  <span class="status" id="status" title="Checking..."><span class="led"></span><span class="txt">Checking...</span></span>
+  <button type="button" class="vtoggle" id="voiceToggle" title="Read every reply aloud">🔊 Voice Reply: Off</button>
   <button id="change">Change vendor</button>
 </header>
 <nav id="tabs"></nav>
 <main id="panes"></main>
 <div class="chips" id="chips"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="micbar" id="micbar" role="status" aria-live="polite">
+  <span id="micText"></span>
+  <span class="meter" id="micMeter" hidden><span id="micLevel"></span></span>
+</div>
 <form id="ask">
   <textarea id="q" rows="1" placeholder="Ask in English, தமிழ் or Tanglish" autocomplete="off"></textarea>
+  <select class="miclang" id="micLang" title="Language you will speak in">
+    <option value="ta-IN">Tamil / Tanglish (ta-IN)</option>
+    <option value="en-IN">Pure English (en-IN)</option>
+  </select>
+  <button type="button" class="mic" id="mic" title="Speak your question">🎤</button>
   <button class="send" id="send">Send</button>
 </form>
 
 <script>
 const ROLES = {{ROLES_JSON}};
+// ---- one-URL status: 5 manager agents + Poster Engine + Video Engine (GET /api/health)
+async function refreshStatus() {
+  let h = null;
+  try { h = await (await fetch("/api/health", {cache: "no-store"})).json(); } catch (e) { h = null; }
+  const engines = h ? Object.values(h.engines) : [];
+  const up = h ? h.agents_online + engines.filter(e => e.online).length : 0;
+  const total = h ? h.agents.length + engines.length : 7;
+  const cls = !h ? "down" : (h.ok ? "ok" : (up > 0 ? "warn" : "down"));
+  const txt = !h ? "Server offline" : (h.ok ? `All systems online (${up}/${total})` : `${up}/${total} online`);
+  const lines = !h ? ["Cannot reach this server."] : [
+    ...h.agents.map(a => `${a.online ? "\u2705" : "\u274C"} ${a.name}`),
+    ...engines.map(e => `${e.online ? "\u2705" : "\u274C"} ${e.name} (${e.url})`),
+    `${h.database ? "\u2705" : "\u274C"} Database`,
+    `${h.model.online ? "\u2705" : "\u2796"} ${h.model.name}`,
+    ...(h.speech ? [`${h.speech.status === "ready" ? "\u2705" : h.speech.status === "error" ? "\u274C" : "\u23F3"} Speech to text (${h.speech.model}): ${h.speech.status}`] : []),
+    `Checked ${h.checked_at}`];
+  for (const id of ["status", "status2"]) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.className = "status " + cls;
+    el.title = lines.join("\n");
+    el.querySelector(".txt").textContent = txt;
+  }
+}
+refreshStatus();
+setInterval(refreshStatus, 30000);
 const EXAMPLES = {
-  secretary: ["shop address sollu", "biryani price enna", "active offers enna", "masala dosa add pannu", "What can I ask?"],
+  secretary: ["shop address sollu", "biryani price enna", "active offers enna", "masala dosa add pannu", "Chicken Biryani ku 20% offer poster podu", "What can I ask?"],
   hr: ["staff names sollu", "inniku yaaru varala", "shortlisted yaaru", "interview eppo", "resign aanavanga yaaru"],
   sales: ["inniku sales evlo", "pona maasam sales evlo", "adhigam vithadhu endha dish", "average bill evlo", "en average rating enna?"],
   accounting: ["staff salary evlo tharom", "salary kudukkatha attendance days evlo", "pending bills evlo", "cash vs upi evlo vandhuchu", "subscription payment history"],
@@ -141,8 +222,13 @@ function add(role, who, text) {
   const pane = $('pane-' + role); if (!pane) return null;
   const inner = pane.querySelector('.inner');
   const m = document.createElement('div'); m.className = 'msg ' + who;
-  const b = document.createElement('div'); b.className = 'bubble'; b.textContent = text;
-  m.appendChild(b); inner.appendChild(m); pane.scrollTop = pane.scrollHeight;
+  const b = document.createElement('div'); b.className = 'bubble'; linkify(b, text);
+  m.appendChild(b);
+  if (who === 'bot') {                       // 🔊 read this reply aloud
+    const p = document.createElement('button'); p.type = 'button'; p.className = 'play'; p.textContent = '🔊';
+    p.title = 'Play this reply'; p.onclick = () => speak(text, p); m.appendChild(p);
+  }
+  inner.appendChild(m); pane.scrollTop = pane.scrollHeight;
   if (role !== active && who === 'bot') {   // a reply arrived in another tab
     const d = document.querySelector(`#tabs button[data-role="${role}"] .dot`);
     d.hidden = false; d.textContent = String(+d.textContent + 1);
@@ -155,6 +241,7 @@ async function ask(role, text) {
   add(role, 'user', text); if (role === active) $('q').value = '';
   busy[role] = true; if (role === active) $('send').disabled = true;
   const wait = add(role, 'bot', 'Looking that up…'); wait.classList.add('typing');
+  const wp = wait.parentElement.querySelector('.play'); if (wp) wp.remove();
   const res = await post('/dev/ask', { vendor_id: vendorId, role, question: text });
   wait.parentElement.remove();
   const b = add(role, 'bot', res.answer || res.error || 'No answer.');
@@ -166,11 +253,333 @@ async function ask(role, text) {
     add(to, 'user', text);
     const b2 = add(to, 'bot', res.handoff_answer || 'No answer.');
     extras(to, b2, res.handoff_confirm, res);
+    if (voiceOn) speak(res.handoff_answer || '', b2.parentElement.querySelector('.play'));
   } else {
     extras(role, b, res.confirm, res);
+    if (voiceOn && res.answer) speak(res.answer, b.parentElement.querySelector('.play'));
   }
   busy[role] = false; if (role === active) { $('send').disabled = false; $('q').focus(); }
   if (to && to === active) { $('send').disabled = !!busy[to]; $('q').focus(); }
+}
+
+// ---- voice output: human-like neural voice from /api/tts (Tamil / Tanglish -> ta-IN Pallavi, English -> en-IN Neerja);
+//      the browser's own voice when the voice service cannot be reached
+let voiceOn = localStorage.getItem('voiceReply') === '1', player = null, playBtn = null;
+function setVoice(on) {
+  voiceOn = on; localStorage.setItem('voiceReply', on ? '1' : '0');
+  $('voiceToggle').classList.toggle('on', on);
+  $('voiceToggle').textContent = '🔊 Voice Reply: ' + (on ? 'On' : 'Off');
+  if (!on) stopSpeaking();
+}
+function stopSpeaking() {
+  if (player) { player.pause(); player = null; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (playBtn) { playBtn.classList.remove('on'); playBtn = null; }
+}
+function browserSpeak(text, lang, btn) {
+  if (!window.speechSynthesis || !text) { if (btn) btn.classList.remove('on'); return; }
+  const u = new SpeechSynthesisUtterance(text); u.lang = lang;
+  const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.toLowerCase().startsWith(lang.slice(0, 2)));
+  if (v) u.voice = v;
+  u.onend = u.onerror = () => { if (btn) btn.classList.remove('on'); };
+  speechSynthesis.speak(u);
+}
+async function speak(text, btn) {
+  const same = btn && btn === playBtn;
+  stopSpeaking(); if (same || !text) return;          // a second tap on the same 🔊 stops it
+  playBtn = btn || null; if (btn) btn.classList.add('on');
+  let r;
+  try {
+    r = await fetch('/api/tts', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ text }) });
+  } catch (e) { r = null; }
+  if (btn && btn !== playBtn) return;                   // another reply started meanwhile
+  if (r && r.ok && (r.headers.get('Content-Type') || '').startsWith('audio/')) {
+    const url = URL.createObjectURL(await r.blob());
+    player = new Audio(url);
+    player.onended = player.onerror = () => { URL.revokeObjectURL(url); if (btn) btn.classList.remove('on'); };
+    player.play().catch(() => { if (btn) btn.classList.remove('on'); });
+    return;
+  }
+  const info = r ? await r.json().catch(() => ({})) : {};
+  const lang = info.lang || (/[\u0B80-\u0BFF]/.test(text) ? 'ta-IN' : 'en-IN');
+  browserSpeak(info.text || text.replace(/https?:\/\/\S+/g, ''), lang, btn);
+}
+
+// ---- voice input: record the mic here, turn it into text on the server (POST /api/stt, faster-whisper), then send it.
+//      A banner shows what is happening (listening + level meter / converting / every error); it never fails silently.
+let rec = null;                               // the recording in progress
+// speech = louder than the room's own noise (measured in the first moments), so quiet laptop mics work too
+const SILENCE_MS = 1400, MIN_RMS = 0.004, CALIBRATE_MS = 400, NOTHING_MS = 12000, MAX_MS = 60000;
+function micBanner(text, kind, meter) {
+  const bar = $('micbar');
+  if (!text) { bar.className = 'micbar'; return; }
+  bar.className = 'micbar on ' + (kind || '');
+  $('micText').textContent = text;
+  $('micMeter').hidden = !meter;
+  if (kind === 'err') { clearTimeout(micBanner.t); micBanner.t = setTimeout(() => { if (!rec) micBanner(''); }, 9000); }
+}
+function toast(text) {                         // a subtle note that fades by itself
+  const t = $('toast'); t.textContent = text; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3200);
+}
+function micError(e) {
+  const n = (e && e.name) || '';
+  if (n === 'NotAllowedError' || n === 'SecurityError')
+    return '🚫 Microphone is blocked. Click the 🔒 icon at the left of the address bar → allow Microphone, then press 🎤 again.';
+  if (n === 'NotFoundError' || n === 'OverconstrainedError' || n === 'DevicesNotFoundError')
+    return '🎤 No usable microphone found. On Windows: Settings → Privacy & security → Microphone → turn on "Let apps access your microphone" '
+         + 'and "Let desktop apps access your microphone"; Settings → System → Sound → Input → choose "Microphone Array (Intel Smart Sound)". '
+         + 'Then press 🎤 again.';
+  if (n === 'NotReadableError' || n === 'TrackStartError')
+    return '⚠️ The microphone is busy in another app (Zoom, Teams, WhatsApp…). Close it there, then press 🎤 again.';
+  return '⚠️ Could not start the microphone' + (e && e.message ? ': ' + e.message : '.');
+}
+// Open the microphone. Some laptop mic arrays (Intel Smart Sound) refuse the processing options or are not the
+// "default" device, which the browser reports as "not found": then try plain audio, then each microphone by its id.
+async function getMicStream() {
+  const md = navigator.mediaDevices;
+  const saved = localStorage.getItem('micDevice');
+  const tries = [
+    ...(saved ? [{ audio: { deviceId: { exact: saved }, autoGainControl: true, noiseSuppression: true, echoCancellation: true } }] : []),
+    { audio: { autoGainControl: true, noiseSuppression: true, echoCancellation: true } },
+    { audio: true },
+  ];
+  let last = null;
+  for (const c of tries) {
+    try { return remember(await md.getUserMedia(c)); }
+    catch (e) { last = e; if (e.name === 'NotAllowedError' || e.name === 'SecurityError') throw e; }
+  }
+  try {
+    const mics = (await md.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId);
+    for (const d of mics) {
+      for (const audio of [{ deviceId: { exact: d.deviceId }, autoGainControl: true }, { deviceId: { exact: d.deviceId } }]) {
+        try { return remember(await md.getUserMedia({ audio })); } catch (e) { last = e; }
+      }
+    }
+  } catch (e) { /* keep the first error */ }
+  throw last || { name: 'NotFoundError' };
+}
+function remember(stream) {                    // the mic that worked is tried first next time
+  const id = stream.getAudioTracks()[0] && stream.getAudioTracks()[0].getSettings().deviceId;
+  if (id) localStorage.setItem('micDevice', id);
+  return stream;
+}
+function stopRec(send) {
+  if (!rec) return;
+  const r = rec; r.send = send;
+  cancelAnimationFrame(r.raf);
+  if (r.recorder.state !== 'inactive') r.recorder.stop(); else finishRec(r);
+}
+function finishRec(r) {
+  r.stream.getTracks().forEach(t => t.stop());
+  if (r.ctx) r.ctx.close().catch(() => {});
+  rec = null; $('mic').classList.remove('rec'); $('mic').textContent = '🎤';
+  if (r.send === 'error') return;
+  if (!r.send) { micBanner(''); return; }
+  const blob = new Blob(r.chunks, { type: r.recorder.mimeType || 'audio/webm' });
+  if (!r.heard && blob.size < 2000) { micBanner(''); toast('🔇 Didn\'t catch anything - tap 🎤 and speak again'); return; }
+  uploadVoice(blob, r.role, r.lang);
+}
+// hands-free: 🎤 Listening... -> 🧠 Understanding... -> the agent's answer (spoken aloud when Voice Reply is On)
+async function uploadVoice(blob, role, lang) {
+  micBanner('🧠 Understanding...', 'busy');
+  let res;
+  try {
+    const r = await fetch('/api/stt?lang=' + lang, { method: 'POST', headers: { 'Content-Type': blob.type || 'audio/webm' }, body: blob });
+    res = await r.json().catch(() => ({ error: 'The speech service sent an unreadable reply.' }));
+    if (!r.ok && !res.error) res.error = 'Speech service error (' + r.status + ').';
+  } catch (e) { res = { error: 'Could not reach the speech service. Is web.py running?' }; }
+  if (res.error) { micBanner('⚠️ ' + res.error, 'err'); return; }
+  const text = (res.text || '').trim();
+  if (!text) {                                   // empty / noise-only: nothing is sent, just a quiet note
+    micBanner('');
+    if (res.reason === 'silent')
+      micBanner('🔇 The recording was silent. Your mic may be muted (Samsung: Fn + F10 "Block microphone"), or Windows '
+              + 'is using another input (Settings → System → Sound → Input).', 'err');
+    else if ((res.peak || 0) < 0.05) toast('🔉 Too quiet - speak a little closer and tap 🎤 again');
+    else toast(res.reason === 'noise' ? '🤫 Only noise - tap 🎤 and speak again' : '🤔 Didn\'t catch the words - tap 🎤 and say it again');
+    return;
+  }
+  await sendVoiceText(text, role);
+}
+async function sendVoiceText(text, role) {        // recognized words -> the active agent (spoken back by ask())
+  if (busy[role]) { micBanner(''); $('q').value = text; toast('✋ Still answering - your words are in the box'); return; }
+  $('q').value = '';
+  try { await ask(role, text); } finally { if (!rec && !sr) micBanner(''); }
+}
+
+// ---- PRIMARY voice engine: the browser's own online speech recognition (Chrome / Edge, Google-quality Tamil).
+//      Offline, unsupported, or blocked (network / not-allowed / service-not-allowed) -> MediaRecorder + /api/stt.
+let sr = null;                                  // the browser recognition in progress
+let srBroken = false;                           // the online service failed on this page: use faster-whisper
+const SR_FALLBACK = new Set(['network', 'not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported']);
+window.addEventListener('online', () => { srBroken = false; });
+function startVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SR && navigator.onLine && !srBroken) startBrowserSR(SR); else startRec();
+}
+function startBrowserSR(SR) {
+  const role = active, lang = $('micLang').value.startsWith('ta') ? 'ta-IN' : 'en-IN';
+  stopSpeaking();
+  let r;
+  try { r = new SR(); } catch (e) { srBroken = true; return startRec(); }
+  r.lang = lang; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+  const s = sr = { r, role, lang, final: '', interim: '', failed: false };
+  $('mic').classList.add('rec'); $('mic').textContent = '⏹';
+  micBanner('🎤 Listening...', 'rec');
+  r.onresult = e => {
+    let fin = '', mid = '';
+    for (let i = 0; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) fin += t; else mid += t;
+    }
+    s.final = fin.trim(); s.interim = mid.trim();
+    const live = (s.final + ' ' + s.interim).trim();
+    if (live) { micBanner('🎤 Listening: ' + live + '...', 'rec'); $('q').value = live; }
+  };
+  r.onerror = e => {
+    if (SR_FALLBACK.has(e.error)) {             // online engine unusable: record with faster-whisper instead
+      s.failed = 'fallback'; srBroken = true;
+    } else if (e.error === 'no-speech') s.failed = 'quiet';
+    else if (e.error === 'aborted') s.failed = 'aborted';
+    else s.failed = e.error || 'error';
+  };
+  r.onend = async () => {
+    if (sr === s) sr = null;
+    $('mic').classList.remove('rec'); $('mic').textContent = '🎤';
+    if (s.failed === 'fallback') { $('q').value = ''; toast('📴 Online voice unavailable - using offline speech engine'); return startRec(); }
+    const heard = (s.final || s.interim).trim();
+    if (!heard) {
+      micBanner('');
+      if (s.failed === 'aborted') return;
+      return toast(s.failed === 'quiet' ? '🔇 Didn\'t hear anything - tap 🎤 and speak again'
+                                        : '🤔 Didn\'t catch the words - tap 🎤 and say it again');
+    }
+    micBanner('🧠 Understanding...', 'busy');
+    let text = heard;
+    try {                                        // same Tamil-script loanword cleanup as faster-whisper output
+      const n = await fetch('/api/stt/normalize', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                                    body: JSON.stringify({ text: heard, lang: s.lang }) });
+      if (n.ok) text = ((await n.json()).text || heard).trim() || heard;
+    } catch (e) { /* keep the browser's words */ }
+    await sendVoiceText(text, s.role);
+  };
+  try { r.start(); }
+  catch (e) { sr = null; srBroken = true; $('mic').classList.remove('rec'); $('mic').textContent = '🎤'; startRec(); }
+}
+async function startRec() {
+  const lang = $('micLang').value.startsWith('ta') ? 'ta' : 'en', role = active;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    micBanner('⚠️ This browser cannot record audio. Please use Chrome or Edge on http://localhost:8000.', 'err'); return;
+  }
+  stopSpeaking();
+  micBanner('🎤 Asking for microphone permission...', 'busy');
+  let stream;
+  try { stream = await getMicStream(); }
+  catch (e) { micBanner(micError(e), 'err'); return; }
+  const track = stream.getAudioTracks()[0];
+  if (!track) { stream.getTracks().forEach(t => t.stop()); micBanner(micError({ name: 'NotFoundError' }), 'err'); return; }
+  const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4'].find(m => MediaRecorder.isTypeSupported(m));
+  const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const r = rec = { stream, recorder, chunks: [], role, lang, heard: false, start: performance.now(), loud: 0, send: true };
+  recorder.ondataavailable = e => { if (e.data && e.data.size) r.chunks.push(e.data); };
+  recorder.onstop = () => finishRec(r);
+  track.onended = () => { if (rec === r) { r.send = 'error'; stopRec('error'); micBanner('🔌 The microphone was disconnected. Plug it back in and press 🎤 again.', 'err'); } };
+  recorder.start(250);
+  $('mic').classList.add('rec'); $('mic').textContent = '⏹';
+  micBanner('🎤 Listening...', 'rec', true);       // stops by itself when you stop talking (or tap 🎤)
+  if (track.muted) micBanner('🔇 Your microphone is muted (system or headset switch). Unmute it - listening…', 'rec', true);
+  // live level meter + "2 seconds of silence = done"
+  try {
+    const ctx = r.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const an = ctx.createAnalyser(); an.fftSize = 1024;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    const tick = () => {
+      if (rec !== r) return;
+      an.getFloatTimeDomainData(buf);
+      let s = 0; for (const v of buf) s += v * v;
+      const rms = Math.sqrt(s / buf.length), now = performance.now();
+      $('micLevel').style.width = Math.min(100, Math.round(Math.sqrt(rms) * 260)) + '%';   // quiet mics still move the bar
+      if (now - r.start < CALIBRATE_MS) { r.floor = Math.max(r.floor || 0, Math.min(rms, 0.01)); r.raf = requestAnimationFrame(tick); return; }
+      const speech = Math.max(MIN_RMS, (r.floor || 0) * 2.5);
+      if (rms > speech) { r.heard = true; r.loud = now; }
+      if (r.heard && now - r.loud > SILENCE_MS) return stopRec(true);
+      if (!r.heard && now - r.start > NOTHING_MS) {
+        if ((r.floor || 0) < 0.0005) {          // a flat line: no signal at all
+          r.send = 'error'; stopRec('error');
+          return micBanner('🔇 No sound reached the microphone. Is it muted or turned down? Check it and press 🎤 again.', 'err');
+        }
+        return stopRec(true);                    // some sound, maybe quiet speech: let the speech model decide
+      }
+      if (now - r.start > MAX_MS) return stopRec(true);
+      r.raf = requestAnimationFrame(tick);
+    };
+    r.raf = requestAnimationFrame(tick);
+  } catch (e) { /* no meter: Click Mic again still sends */ }
+}
+function setupMic() {
+  const sel = $('micLang');
+  // 'micLang2': Tamil / Tanglish became the default, so an older saved 'en-IN' choice does not keep English
+  sel.value = localStorage.getItem('micLang2') || 'ta-IN';
+  sel.onchange = () => localStorage.setItem('micLang2', sel.value);
+  // tap 🎤 again while listening = done talking (the browser engine then sends its final words)
+  $('mic').onclick = () => { if (sr) sr.r.stop(); else if (rec) stopRec(true); else startVoice(); };
+}
+
+// plain text with every http(s) URL as a link that opens in a new tab (never innerHTML from the reply)
+function linkify(el, text) {
+  el.textContent = '';
+  const rx = /https?:\/\/[^\s<>"']+/g; let last = 0, m;
+  while ((m = rx.exec(text))) {
+    let url = m[0].replace(/[).,;!?]+$/, '');
+    el.appendChild(document.createTextNode(text.slice(last, m.index)));
+    const a = document.createElement('a'); a.href = url; a.textContent = url;
+    a.target = '_blank'; a.rel = 'noopener'; a.className = 'link';
+    el.appendChild(a); last = m.index + url.length; rx.lastIndex = last;
+  }
+  el.appendChild(document.createTextNode(text.slice(last)));
+}
+
+function fileName(md) {
+  const ext = md.type === 'video' ? 'mp4' : (/\.(png|webp)(\?|$)/i.exec(md.url) || [, 'jpg'])[1];
+  const dish = ((md.refresh && md.refresh.dish) || 'offer').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  return `${dish}_${md.type}.${ext}`;
+}
+
+// Open / Download (and, for a poster, Change Color / Refresh Design) under a poster or video
+function mediaActions(role, md, el, link, bubble) {
+  const row = document.createElement('div'); row.className = 'actions';
+  const open = document.createElement('a'); open.className = 'act'; open.textContent = '↗ Open';
+  open.target = '_blank'; open.rel = 'noopener';
+  const dl = document.createElement('a'); dl.className = 'act'; dl.textContent = '⬇ Download';
+  // a poster is on another origin, where the download attribute is ignored: fetch it through this server
+  const point = url => {
+    open.href = url; link.href = url; dl.download = fileName(md);
+    dl.href = md.type === 'poster'
+      ? `/media/poster?url=${encodeURIComponent(url)}&name=${encodeURIComponent(fileName(md))}` : url;
+  };
+  point(md.url);
+  row.append(open, dl);
+  if (md.type === 'poster' && md.refresh && md.refresh.dish) {
+    const re = document.createElement('button'); re.type = 'button'; re.className = 'act';
+    re.textContent = '🎨 Change Color / Refresh Design';
+    re.onclick = async () => {
+      re.disabled = true; re.textContent = 'Designing…'; el.classList.add('loading');
+      const res = await post('/api/poster/refresh', Object.assign({ vendor_id: vendorId }, md.refresh));
+      el.classList.remove('loading'); re.disabled = false; re.textContent = '🎨 Change Color / Refresh Design';
+      const nm = res && res.media;
+      if (!(res && res.ok && nm && /^https?:\/\//.test(nm.url || ''))) {
+        alert((res && (res.text || res.error)) || 'Could not refresh the poster.'); return;
+      }
+      const old = md.url; md.url = nm.url; md.refresh = nm.refresh || md.refresh;
+      el.src = nm.url; point(nm.url);
+      // the URL in the reply text follows the new design
+      bubble.querySelectorAll('a.link').forEach(a => { if (a.href === old) { a.href = nm.url; a.textContent = nm.url; } });
+    };
+    row.appendChild(re);
+  }
+  return row;
 }
 
 // Yes / No buttons and WhatsApp buttons under a reply
@@ -183,6 +592,19 @@ function extras(role, b, confirm, res) {
       row.appendChild(btn);
     });
     b.appendChild(row);
+  }
+  // offer poster / video from the Personal Secretary: shown inside the reply
+  // "poster and video": res.media_items holds both (res.media is the first)
+  const mediaList = (res.media_items && res.media_items.length) ? res.media_items : (res.media ? [res.media] : []);
+  for (const md of mediaList) {
+    if (!(md && /^https?:\/\//.test(md.url || '') && (md.type === 'poster' || md.type === 'video'))) continue;
+    const el = document.createElement(md.type === 'poster' ? 'img' : 'video');
+    el.className = 'media'; el.src = md.url;
+    if (md.type === 'poster') { el.alt = 'Offer poster'; el.loading = 'lazy'; }
+    else { el.controls = true; el.preload = 'metadata'; el.playsInline = true; }
+    const link = document.createElement('a'); link.href = md.url; link.target = '_blank'; link.rel = 'noopener';
+    link.appendChild(el); b.appendChild(md.type === 'poster' ? link : el);
+    b.appendChild(mediaActions(role, md, el, link, b));
   }
   const wa = res.whatsapp_list || (res.whatsapp ? [res.whatsapp] : []);
   wa.filter(w => /^https:\/\/wa\.me\//.test(w.url)).forEach(w => {
@@ -211,6 +633,9 @@ $('change').onclick = async () => {
   if (vendorId !== null) await post('/dev/reset', { vendor_id: vendorId });
   vendorId = null; $('login').style.display = 'grid'; $('vid').value = ''; $('vid').focus();
 };
+$('voiceToggle').onclick = () => setVoice(!voiceOn);
+setVoice(voiceOn); setupMic();
+if (window.speechSynthesis) speechSynthesis.getVoices();      // loads the browser voices for the offline fallback
 $('vid').focus();
 </script>
 </body>

@@ -240,6 +240,10 @@ PROFILE_KEYS = [
     ("name", _rx(r"\b(shop name|business name|store name|kadai peru|kadai peyar|my name)\b")),
     ("category", _rx(r"\b(category|business type|type of business)\b")),
     ("status", _rx(r"\b(verified|verification|status|approved)\b")),
+    # "shop details" / "kadai vivaram": the whole shop card (last, so "kadai address details" stays the address)
+    ("details", _rx(r"\b(shop|kadai|store|business|restaurant|hotel)\s+(details?|info|information|vivaram\w*)\b|"
+                    r"\b(details?|info|information)\s+(of|about)\s+(my|our|the)\s+(shop|store|business|restaurant)\b|"
+                    r"கடை\s*விவர")),
 ]
 PROFILE_SUBJECT = _rx(r"\b(shop|kadai|store|business|restaurant|hotel|namma|my|en|ennoda|enga|our)\b|கடை")
 
@@ -351,6 +355,20 @@ def profile_answer(key: str, v: dict, lang: str) -> str:
             lines.append(f"{DAY_NAMES[lang][d]}: {when}")
         head = {"en": "Your working hours:", "ta": "உங்கள் வேலை நேரம்:", "tanglish": "Unga kadai timing:"}[lang]
         return head + "\n" + "\n".join(lines)
+    if key == "details":                       # the shop card: name, category, status, address, today's hours
+        cat = v.get("business_category") or "-"
+        ok = (v.get("status") or "").lower() == "verified"
+        addr = profile_answer("address", v, lang).split("\n")
+        place = addr[2] if len(addr) > 2 else "-"
+        today = profile_answer("day_today", v, lang)
+        st = {"en": "Verified ✅" if ok else "Not verified yet", "ta": "சரிபார்க்கப்பட்டது ✅" if ok else "இன்னும் சரிபார்க்கப்படவில்லை",
+              "tanglish": "Verified ✅" if ok else "Innum verify aagala"}[lang]
+        rows = {"en": [("Category", cat), ("Status", st), ("Address", place), ("Today", today)],
+                "ta": [("வகை", cat), ("நிலை", st), ("முகவரி", place), ("இன்று", today)],
+                "tanglish": [("Category", cat), ("Status", st), ("Address", place), ("Inniku", today)]}[lang]
+        head = {"en": f"Here are your shop details - {name}:", "ta": f"உங்கள் கடை விவரங்கள் - {name}:",
+                "tanglish": f"Unga kadai details - {name}:"}[lang]
+        return head + "\n" + "\n".join(f"- {k}: {x}" for k, x in rows)
     if key == "name":
         return {"en": f"Your business name is {name}.", "ta": f"உங்கள் வணிகப் பெயர்: {name}.",
                 "tanglish": f"Unga business peyar: {name}."}[lang]
@@ -557,6 +575,9 @@ HELP = _rx(r"\b(help|what can (i|you) ask|what (all )?can you (do|tell|answer)|w
 OFF_TOPIC = _rx(r"\b(poem|poetry|kavithai|kavidhai|joke|jokes|story|kadhai|kathai|song|paattu|paatu|movie|movies|"
                 r"padam|cricket|ipl|match score|football|weather|mazhai|news|politics|election|horoscope|"
                 r"recipe for|translate|homework|code|python|javascript|girlfriend|boyfriend|love letter)\b|"
+                # general knowledge: never shop data, whatever model is installed
+                r"\b(who\s+won|the\s+match|match\s+(result|score)|world\s+cup|capital\s+of|prime\s+minister|"
+                r"chief\s+minister|president\s+of|share\s+market|stock\s+market|bitcoin|gold\s+rate)\b|"
                 r"கவிதை|பாட்டு|கதை|சினிமா|கிரிக்கெட்")
 NOT_STORED = [
     (_rx(r"\bnon[\s-]?veg\b"), "veg / non-veg"),
@@ -569,8 +590,18 @@ NOT_STORED = [
 ]
 COMPARE = _rx(r"\b(compare|comparison|vs|versus|ompare|matrum pona)\b|ஒப்பிடு|ஒப்பீடு")
 TOP_SELL = _rx(r"\b(top|best|most|adhigam|adhigama|athigam|nalla)\s*(selling|sold|ordered|vith\w*|vik\w*|order\w*)\b|"
+               r"\bbest\s*-?\s*sellers?\b|\bbestsellers?\b|"           # "best seller enna": what sells most (bills)
                r"\b(popular|famous)\s*(dish|dishes|items?|food)\b|\btop\s+(\d+\s+)?(dish|dishes|items?|foods?)\b|"
-               r"\b(dish|dishes|items?)\b.*\b(romba|nalla)\s+(nalla\s+)?(pogu\w*|poyi\w*|odu\w*)\b|அதிகம் விற்ற|சிறந்த விற்பனை")
+               r"\b(dish|dishes|items?)\b.*\b(romba|nalla)\s+(nalla\s+)?(pogu\w*|poyi\w*|odu\w*)\b|அதிகம் விற்ற|சிறந்த விற்பனை|"
+               # what customers like most = what sells most: "which items do customers like the most",
+               # "customer favorite items", "most liked dishes", "customers ku romba pidicha dish"
+               r"\b(customers?|people|makkal|janam)\b.{0,30}\b(like|likes|love|loves|prefer|prefers|enjoy|want|pidi\w*|"
+               r"virumb\w*)\b.{0,20}\b(most|more|the\s+most|adhigam|romba)\b|"
+               r"\b(most|mostly)\s+(liked|loved|preferred|wanted|demanded)\b|"
+               r"\b(favou?rites?|fav|pidicha|pidikkum)\s*(dish|dishes|items?|foods?)\b|"
+               r"\b(customers?'?s?|people'?s?)\s+(favou?rites?|fav|choice|pick)\b|"
+               r"\b(romba|adhigam)\s+pidi\w*\s*(dish|dishes|items?|food|saapadu)\b|"
+               r"வாடிக்கையாளர்.{0,20}(விரும்ப|பிடித்த)|அதிகம் விரும்ப|பிடித்த\s*உணவு")
 LEAST_SELL = _rx(r"\b(least|kammi|kammiya|kuraivaa?)\s*(selling|sold|ordered|vith\w*|vik\w*)\b|\bslow moving\b|"
                  r"குறைவாக விற்ற")
 AVG_BILL = _rx(r"\b(average|avg|sarasari)\s*(bill|order|sale|ticket)s?\b|\bbill average\b|சராசரி பில்")
@@ -608,6 +639,15 @@ STAFF_PAYMENTS = _rx(r"\b(payment history|salary paid|paid salary|staff payments
                      r"koduthathu|kudutha|kodutha|advance)\b|கொடுத்த சம்பள|சம்பளம் கொடுத்த")
 RESIGN = _rx(r"\b(resign\w*|layoffs?|laid off|fired|quit|left the job|vittu pon\w*|velai vittu)\b|ராஜினாமா|பணிநீக்க")
 ABSENT = _rx(r"\b(absent|varala|varalai|varalaya|not come|didn'?t come|did not come|missing)\b|வரவில்லை|வரல")
+# "came / present / coming" today: வந்து இருக்கிறான், வந்திருக்கிறார்கள், vanthurukanga, coming our shop
+PRESENT_WORD = _rx(r"\b(came|come|coming|comes|present|reported|turned\s+up|vandh\w*|vanth\w*|vant\w*|vandhurukk?\w*)\b|"
+                   r"வந்து|வந்திருக்க\S*|வந்தா\S*|வந்தார்\S*|வந்தன\S*|வருகை\s*தந்த")
+# people only: "vandhanga / vanthurukanga" (they came), never "vandhuchu" (money came in: "cash vs upi evlo vandhuchu")
+ATTENDANCE_DAY = _rx(r"\b(attendance|present|came|coming|(?:vandh|vanth|vant)\w*(?:anga|aanga|kanga|ngaa?|kaanga))\b|"
+                     r"வருகை|வந்து\s*இருக்கிற\S*|வந்திருக்க\S*|வந்தா(?:ங்க|ர்)\S*|வந்தார்\S*|வந்தன\S*")
+# a period / ranking, not one day: "attendance this month", "who came most days", "ethana naal vandhanga"
+ATTENDANCE_PERIOD = _rx(r"\b(month|maasam|week|vaaram|year|days|naal|naatkal|most|least|always|never|late|regular|"
+                        r"times|thadava|percentage|%)\b|மாத|வார|நாட்கள்|அதிக|குறைவ|தாமத")
 LEAVE = _rx(r"\b(leave|leaves|lev|on leave)\b|விடுப்பு")
 ATT_REPORT = _rx(r"\b(attendance)\s*(report|summary|details|list)?\b|வருகை")
 PER_JOB = _rx(r"\b(per job|each job|job ?wise|endha job|entha job|which job|every job)\b|வேலை வாரியாக")
@@ -683,7 +723,26 @@ _WORKING = _rx(r"\b(velai|work)\s*(seiy\w*|seyy\w*|pann?ur\w*|panr\w*|paak\w*|pa
 _APPLY = _rx(r"\b(apply|applied|applicants?|applications?|candidates?)\b|விண்ணப்ப")
 
 
-_VISITS = _rx(r"\b(profile|page)\b.*\b(visit\w*|view\w*|paath\w*|paathu\w*|paark\w*|seen|saw)\b|\bprofile\s+(visits?|views?)\b|\bvisitors?\b|சுயவிவர")
+_VISITS = _rx(r"\b(profile|page)\b.*\b(visit\w*|view\w*|paath\w*|paathu\w*|paark\w*|seen|saw)\b|\bprofile\s+(visits?|views?)\b|\bvisitors?\b|"
+              r"\bvisits?\b|சுயவிவர பார்வை")
+# (HR tab) the job posts live now: "post live aggrichu pakkurthu", "live posts", "open jobs", "active job posts"
+LIVE_JOBS = _rx(r"\b(live|active|open|running|current|ippo)\s+(job\s*|velai\s*)?(posts?|jobs?|vacanc\w*|openings?)\b|"
+                r"\b(posts?|jobs?|job\s*posts?)\s+(live|active)\b|\bopenings?\b|\bjob\s*posts?\s+(kaattu|enna|list|show|irukk\w*)\b|"
+                r"\bshow\s+(my\s+)?job\s*posts\b|\bvacancies\s+(enna|list|kaattu|irukk?\w*)\b")
+BANK_BALANCE = _rx(r"\bbank\s*(balance|account|a/?c|la\s+(evlo|ethana|panam|kaasu)|details?|statement)\b|"
+                   r"\b(settlement|payout)\s+account\b|வங்கி")
+ACCOUNTS_SUMMARY = _rx(r"\b(accounts?|kanakku|kanaku|finance|financial)\s*(summary|report|overview|nilavaram|vivaram)\b|"
+                       r"\bkanakku\s+(sollu|kaattu)\b|கணக்கு சுருக்கம்")
+PROFIT = _rx(r"\b(profit|profits|laabam|labam|laabham|laba|net\s+income|nashtam|loss|margin)\b|லாபம்|நஷ்டம்")
+ACCOUNT_STATUS = _rx(r"^\W*(?:(?:my|en|ennoda|enga|unga)\s+)?(?:account|acc|a/c)\s+(?:status|nilai)(?:\s+(?:enna|what|sollu))?\W*$|"
+                     r"^\W*(?:my\s+)?status\s+(?:enna|ena|what|sollu)?\W*$|^\W*(?:is\s+)?my\s+account\s+active\W*$|கணக்கு நிலை")
+PROFILE_STATUS = _rx(r"\bprofile\s+(details?|info|information|completeness|complete\w*|status|check)\b|"
+                     r"\bprofile\s+(la|il)\s+(enna|ethu|edhu)\s+(update|missing|illa|maathanum)\w*|\bprofile\s+update\b|"
+                     r"\blogo\s+(irukk?a|iruka|irukka|set\s+aa?ga?\w*|upload\w*|illa\w*|missing)\b|\b(do\s+i\s+have|is\s+there)\s+a\s+logo\b|"
+                     r"^\W*(?:my\s+|en\s+|ennoda\s+)?e-?mail(?:\s+id)?\s+(?:enna|ena|what|irukk?a|sollu)?\W*$|சுயவிவர விவர|"
+                     r"^\W*(?:show\s+|check\s+)?(?:my|en|ennoda|enga|namma)\s+(?:shop\s+|kadai\s+)?profile\W*(?:enna|kaattu|check|paaru)?\W*$")
+# "my vendor id" / "kadai id" (never "kadai number" = the shop's phone number)
+VENDOR_ID = _rx(r"\b(vendor|merchant)\s*(id|i\.d|number|no\.?|code)\b|\b(kadai|shop|store)\s*(id|i\.d)\b|விற்பனையாளர் (எண்|ஐடி)")
 _MY_PLAN = _rx(r"\b(my|en|ennoda|namma|enga|current|ippo|active)\b|என் ")
 _PLAN_TIER = _rx(r"\b(starter|standard|premium|booster|add[ -]?on)\b")
 
@@ -784,7 +843,8 @@ def accounting_special(original: str, t: str, tt: str, count_q: bool, skip=()):
     af = amount_filter(original)
     salary = bool(_SALARY.search(t))
     days = bool(re.search(r"\b(days?|naal|attendance)\b|நாட்|நாள்|வருகை", t, re.I))
-    if re.search(r"\bziddu\b", t, re.I) and _GAVE.search(t) and re.search(r"\b(kaasu|panam|amount|money|payments?|evlo)\b", t, re.I) \
+    if re.search(r"\bziddu\b", t, re.I) and (_GAVE.search(t) or re.search(r"\bpay\w*\b|\bkatt\w*", t, re.I)) \
+            and re.search(r"\b(kaasu|panam|amount|money|payments?|evlo|how much|total)\b", t, re.I) \
             and not (STAFF.search(t) or salary):
         return ("py", "paid_to_ziddu", {})
     # "staff ku evlo kuduthom": what was paid to staff through Ziddu (any purpose)
@@ -887,6 +947,10 @@ def sales_special(original: str, t: str, tt: str, count_q: bool, skip=()):
         return ("py", "source_orders", {"cond": cond, "counter": bool(re.search(r"\bcounter\b", t, re.I))})
     if SOLD.search(t) and "dish_sold" not in skip and not REVIEWS.search(t) and not any(rx.search(t) for rx in (
             TOP_SELL, LEAST_SELL, RECENT_BILL, AVG_BILL, BIG_BILL, BEST_DAY, COMPARE, ONLINE, PAY_METHOD, ORDER_SOURCE)):
+        if cond is None and not re.search(r"\b(evlo|evalo|evvalavu|how\s+much|how\s+many|ethana|count|total|motham)\b",
+                                          t, re.I):
+            # "enna vikka", "vikka", "enna vithathu": no dish named, not a count -> what sells most
+            return None if "top_dishes" in skip else ("py", "top_dishes", {"least": False})
         return ("py", "dish_sold", {"cond": cond})          # None if no dish is named
     return None
 
@@ -982,6 +1046,19 @@ def special(original: str, english: str, skip=()):
 
     if HELP.search(t) and len(original.split()) <= 10:
         return None if "help" in skip else ("py", "help", {})
+    # ---- answers that only say what Ziddu does / does not keep (asked as such, never another figure instead) ----
+    if BANK_BALANCE.search(t) and "bank_balance" not in skip:
+        return ("py", "bank_balance", {})
+    if ACCOUNTS_SUMMARY.search(t) and "accounts_summary" not in skip:
+        return ("py", "accounts_summary", {})
+    if PROFIT.search(t) and "profit_info" not in skip and not re.search(r"\b(dish|dishes|items?)\b", t, re.I):
+        return ("py", "profit_info", {"cond": tf[0] if tf else None})
+    if ACCOUNT_STATUS.search(original) and "account_status" not in skip:
+        return ("py", "account_status", {})
+    if PROFILE_STATUS.search(original) and "profile_status" not in skip:
+        return ("py", "profile_status", {})
+    if VENDOR_ID.search(original) and "vendor_id" not in skip:
+        return ("py", "vendor_id", {})
     # ---- the vendor's own menu / posts: dishes without photo or stock, saves, ideas ----
     others = any(rx.search(t) for rx in (SALES, STAFF, REVIEWS, JOBS, APPLICANTS, OFFERS, PLAN))
     if not others and not POSTS.search(t):
@@ -1038,6 +1115,17 @@ def special(original: str, english: str, skip=()):
         return ("py", "staff_salaries", {})
 
     atf = _time_filter(tt, "a.attendance_date")
+    # one day's attendance: "who came today", "இன்று யார் வந்து இருக்கிறான்", "how many staff today coming our shop",
+    # "today attendance", "inniku yaaru vanthurukanga" -> who came / on leave / not marked, from the attendance table
+    one_day = not atf or atf[0].startswith("DATE(")
+    # the words as typed / spoken (the English copy turns "vandhuchu" = money came in, into "came"), never money
+    if one_day and ATTENDANCE_DAY.search(original) and not ABSENT.search(t) and "attendance_day" not in skip \
+            and not re.search(r"\b(cash|upi|card|gpay|phonepe|paytm|money|amount|payments?|bills?|sales|kaasu|panam|rs|"
+                              r"rupees?|orders?|online)\b|பணம்|ரூபாய்|கட்டண|விற்பனை", t, re.I) \
+            and not ATTENDANCE_PERIOD.search(t) and not (LEAVE.search(t) and not PRESENT_WORD.search(t)):
+        day = (atf[0].replace("DATE(a.attendance_date)", "x.attendance_date") if atf
+               else "x.attendance_date = CURDATE()")
+        return ("py", "attendance_day", {"cond": day, "mode": "present" if PRESENT_WORD.search(t) else "summary"})
     if ABSENT.search(t):
         day = atf[0].replace("a.attendance_date", "x.attendance_date") if atf and atf[0].startswith("DATE(") \
             else "x.attendance_date = CURDATE()"
@@ -1217,9 +1305,11 @@ HANDLER_OWNER = {
     "help": ALL_ROLES, "not_available": ALL_ROLES,
     "salary": {"accounting"}, "staff_salaries": {"accounting"}, "staff_list": {"hr"},
     "compare": {"sales"}, "top_dishes": {"sales"}, "online_orders": {"sales"},
-    "dish_price": {"secretary"}, "dish_exists": {"secretary"}, "dish_description": {"secretary"}, "avg_price": {"secretary"}, "activity": {"admin"}, "no_attendance": {"hr"}, "post_shares": {"admin"}, "offer_shares": {"admin"}, "share_split": {"admin"}, "plan_list": {"admin"}, "plan_left": {"admin"},
+    "dish_price": {"secretary"}, "dish_exists": {"secretary"}, "dish_description": {"secretary"}, "avg_price": {"secretary"}, "activity": {"admin"}, "no_attendance": {"hr"}, "attendance_day": {"hr"}, "post_shares": {"admin"}, "offer_shares": {"admin"}, "share_split": {"admin"}, "plan_list": {"admin"}, "plan_left": {"admin"},
     "missing_dishes": {"secretary"}, "tips": {"secretary"}, "post_saves": {"secretary"}, "repeat_customers": {"sales"},
     "staff_paid_total": {"accounting"},
+    "bank_balance": {"accounting"}, "accounts_summary": {"accounting"}, "profit_info": {"accounting"},
+    "account_status": {"admin"}, "profile_status": {"admin"}, "vendor_id": {"admin"},
     "registered": {"admin"}, "my_plan": {"admin"}, "paid_to_ziddu": {"accounting"}, "method_total": {"accounting"},
     "salary_due": {"accounting"}, "salary_paid": {"accounting"}, "salary_filter": {"accounting"}, "bill_detail": {"sales", "accounting"}, "cancelled_orders": {"sales", "accounting"},
     "guest_count": {"sales"}, "top_revenue": {"sales"}, "compare_periods": {"sales"}, "peak_hours": {"sales"},
@@ -1228,7 +1318,7 @@ HANDLER_OWNER = {
     # staff_person: decided by the question (salary -> accounting, otherwise hr), see owner()
 }
 PROFILE_OWNER = {"address": "secretary", "timings": "secretary", "name": "secretary", "category": "secretary",
-                 "status": "admin"}
+                 "status": "admin", "details": "secretary"}
 SALARY_WORDS = _rx(r"\b(salary|salaries|sambalam|wages?|pay|paid|payment|tharom|kudukkurom)\b|சம்பள")
 ACCOUNTING_TABLES = {"vendor_payments", "staff_salary_payments", "vendor_employee_payment_history",
                      "vendor_subscription_payment_history"}
@@ -1430,7 +1520,7 @@ def match(original: str, english: str, skip=()):
             return ("SELECT job_role, salary, COALESCE(salary_type, 'unknown') AS salary_type, job_type, created_at AS posted_on FROM hiring_posts WHERE is_jobavailable = 0 "
                     "ORDER BY created_at DESC LIMIT 50")
         if re.search(r"\b(open|openings?|available|active|current|vacanc\w*|thirandh\w*)\b|திறந்த|காலி", t, re.I):
-            return ("SELECT job_role, salary, COALESCE(salary_type, 'unknown') AS salary_type, vacancies AS open_vacancies, job_type FROM hiring_posts WHERE is_jobavailable = 1 "
+            return ("SELECT job_role, salary, COALESCE(salary_type, 'unknown') AS salary_type, vacancies AS open_vacancies, job_type, created_at AS posted_on FROM hiring_posts WHERE is_jobavailable = 1 "
                     "ORDER BY created_at DESC LIMIT 50")
         return ("SELECT job_role, salary, COALESCE(salary_type, 'unknown') AS salary_type, vacancies, job_type, is_jobavailable FROM hiring_posts "
                 "ORDER BY is_jobavailable DESC, created_at DESC LIMIT 50")

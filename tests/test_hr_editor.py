@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import sys
 import tempfile
 
 os.environ["SLM_DB_NAME"] = os.environ["SLM_HR_EDIT_DB"] = os.environ["SLM_TEST_DB"] = "ziddu_test"
 os.environ["SLM_NAMES_FILE"] = os.path.join(tempfile.gettempdir(), "slm_hr_test_names.json")
+os.environ["SLM_UNRECOGNIZED_LOG"] = os.path.join(tempfile.gettempdir(), "slm_unrecognized_test.jsonl")   # never the real log
 os.environ["SLM_HR_LOG"] = os.path.join(tempfile.gettempdir(), "slm_hr_test_changes.log")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -80,6 +82,10 @@ def staff_count(vendor: int) -> int:
 def main() -> None:
     before = checksums()
     reset_test_db.main()
+    # test copy only: one open post per role for vendor 2 (the tests say "cook" and expect one match; newer live posts are not removed from ziddu_db)
+    db("ziddu_test").execute("DELETE h FROM hiring_posts h JOIN hiring_posts o ON o.vendor_id=h.vendor_id AND LOWER(o.job_role)=LOWER(h.job_role) "
+                             "AND o.is_jobavailable=1 AND o.id<h.id WHERE h.vendor_id=2 AND h.is_jobavailable=1 "
+                             "AND NOT EXISTS (SELECT 1 FROM applicants a WHERE a.hiring_post_id=h.id)")
     open(os.environ["SLM_HR_LOG"], "w").close()
     tomorrow = dt.date.today() + dt.timedelta(days=1)
     start_staff = staff_count(2)
@@ -501,6 +507,102 @@ def main() -> None:
     chat(o, "yes")
     check(one("SELECT COUNT(*) n FROM offers WHERE vendor_id=2 AND offer_type='fixed' AND offer_target_type IS NULL")["n"] >= 1,
           "fixed offer saved")
+
+    # "candidate apply pannlam": no name in it -> ask the name (never "Apply"); "okey panniralam" -> shortlist / interview
+    ph = "9123400077"
+    for cmd in ("candidate apply pannlam", "candidate add pannanum", "pudhu candidate add pannu"):
+        cx = Secretary(2, "hr")
+        a = chat(cx, cmd)
+        check("Candidate-oda peyar enna?" in a and "Apply" not in a, f"'{cmd}' asks the candidate's name first", a)
+        cx.hr.cancel()
+    n_app = one("SELECT COUNT(*) n FROM applicants")["n"]
+    ca = Secretary(2, "hr")
+    a = chat(ca, "candidate apply pannlam", "Ravikumar")
+    check("Ravikumar" in a and "1." in a, "name taken from the answer, then the job", a)
+    a = chat(ca, "1", ph)
+    check(ca.awaiting_confirm and "Ravikumar" in a and "Apply" not in a, "confirm shows Ravikumar, not Apply", a)
+    a = chat(ca, "yes")
+    check(one("SELECT COUNT(*) n FROM applicants")["n"] == n_app + 1 and not one("SELECT id FROM employees WHERE name='Apply'"),
+          "candidate Ravikumar added (no 'Apply' row)", a)
+    a = chat(ca, "okey panniralam")
+    check("Super! 'Ravikumar'-ah Shortlist pannava, illa neradiya Interview schedule pannava?" in a, "'okey panniralam' -> shortlist or interview", a)
+    a = chat(ca, "shortlist pannu")
+    check(ca.awaiting_confirm and "Ravikumar" in a, "'shortlist pannu' goes on for Ravikumar", a)
+    chat(ca, "yes")
+    check(one("SELECT a.selection_status st FROM applicants a JOIN employees e ON e.id=a.employee_id WHERE e.phone_number=%s", ph)["st"]
+          == "shortlisted", "Ravikumar shortlisted")
+    a = chat(ca, "okey panniralam")
+    check("Super!" not in a, "'okey panniralam' later (no candidate just added) does not ask again", a)
+
+    # live job posts: only this vendor's open posts, with salary, vacancies and date
+    lj = Secretary(2, "hr")
+    open_n = one("SELECT COUNT(*) n FROM hiring_posts WHERE vendor_id=2 AND is_jobavailable=1")["n"]
+    for q in ("post live aggrichu pakkurthu", "live posts", "job posts enna irukku", "live job post kaattu", "open jobs"):
+        a = chat(lj, q)
+        check(f"({open_n})" in a and ("per venum" in a or "needed" in a) and re.search(r"\d{1,2} \w{3} 20\d\d", a)
+              and not lj.switch_to and not lj.awaiting_confirm,
+              f"'{q}' lists the {open_n} live job posts", a)
+
+    # several in one message: questions answered together (another manager's too); changes one after another
+    mq = Secretary(2, "sales")
+    a = chat(mq, "inniku sales evlo apram top selling dish ethu?")
+    check(a.startswith("1. inniku sales evlo") and "\n\n2. top selling dish ethu" in a and "vithathu" in a and not mq.switch_to,
+          "two Sales questions in one message: both answered, numbered", a)
+    a = chat(mq, "inniku sales evlo and pending bills evlo")
+    check("2. pending bills evlo" in a and "[Accounting]" in a and "pending bills" in a.lower() and not mq.switch_to,
+          "Sales + Accounting question: the Accounting part answered by Accounting", a)
+    sq = Secretary(2, "secretary")
+    a = chat(sq, "biryani price enna and active offers enna?")
+    check("1. biryani price enna" in a and "2. active offers enna" in a and "Rs." in a, "menu price + offers in one message", a)
+    a = chat(sq, "Chicken Biryani ku poster and video podu")
+    check("1. Chicken Biryani" not in a, "'poster and video' stays one request", a)
+    sq._cancel_all()
+
+    ch = Secretary(2, "hr")
+    a = chat(ch, "job post podu and candidate add pannu")
+    check("role" in a.lower() and 'candidate add pannu' in a and ch.hr.pending, "chained: the job post starts, the candidate waits in the queue", a)
+    a = chat(ch, "Helper", "9000 maasam", "1", "full time")
+    check(ch.awaiting_confirm and "Helper" in a, "chained: job post Yes / No", a)
+    a = chat(ch, "yes")
+    check(one("SELECT COUNT(*) n FROM hiring_posts WHERE vendor_id=2 AND job_role='Helper' AND is_jobavailable=1")["n"] >= 1
+          and "Adutha task: candidate add pannu" in a and "Candidate-oda peyar enna?" in a,
+          "chained: after Yes the candidate step starts by itself", a)
+    a = chat(ch, "no")
+    check(not ch.hr.pending and not getattr(ch, "_action_queue", []), "chained: 'no' ends the candidate step", a)
+    ch2 = Secretary(2, "hr")
+    chat(ch2, "job post podu and candidate add pannu")
+    a = chat(ch2, "no")
+    check("Adutha task" not in a and not ch2._action_queue and not ch2.hr.pending, "chained: 'no' to the first change drops the rest", a)
+
+    # "naa new employess add pannum": one clear question, then candidate (1) or job post (2)
+    ne = Secretary(2, "hr")
+    for q in ("naa new employess add pannum", "new employee add pannanum", "new employe add pannu"):
+        a = chat(ne, q)
+        check("Pudhu candidate add pannava, illa pudhu job post podava? (1. Candidate add pannu / 2. Job post podu)" in a
+              and "9876543210" not in a, f"'{q}': candidate or job post?", a)
+        ne.hr.cancel()
+    a = chat(ne, "new employee add pannanum", "1")
+    check("Candidate-oda peyar enna?" in a, "choice 1 -> candidate name", a)
+    ne.hr.cancel()
+    a = chat(ne, "new employee add pannanum", "2")
+    check("role" in a.lower() and ne.hr.pending, "choice 2 -> job post role", a)
+    ne.hr.cancel()
+
+    # every applicant at once, never "endha job ku?"
+    al = Secretary(2, "hr")
+    n_all = one("SELECT COUNT(*) n FROM applicants WHERE vendor_id=2")["n"]
+    for q in ("ellaryum kattu", "ellarayum kattu", "10aplications kattu", "10 applications kattu", "10 appliants details kudu",
+              "all applicants", "applicants list"):
+        a = chat(al, q)
+        check(f"applicants ({n_all})" in a and "endha job" not in a and "which job" not in a.lower() and not al.hr.pending,
+              f"'{q}' lists all {n_all} applicants", a)
+
+    # a help question while a number is awaited: the step is dropped, HR's guide is shown
+    hp = Secretary(2, "hr")
+    for q in ("vera ennalam onkitta kekalam nee ennalam pannuvaa", "what can i ask", "help"):
+        chat(hp, "candidate add pannu", "Ravi")
+        a = chat(hp, q)
+        check("List la irukura number" not in a and "Hiring" in a and not hp.hr.pending, f"'{q}' while picking a job: HR guide", a)
 
     # log
     log = open(os.environ["SLM_HR_LOG"], encoding="utf-8").read()

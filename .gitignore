@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+
+# secrets - never commit (Cloudflare / API keys live in .env files)
+.env
+.env.*
+*.pem
+*.key
+
+# runtime logs: real chat history, errors, test output
+logs/
+
+# model weights: too big for GitHub (100 MB limit) - rebuild with training/finetune_ziddu_tanglish.py
+*.gguf
+*.safetensors
+training/outputs/

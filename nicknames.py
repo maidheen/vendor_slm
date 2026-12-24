@@ -104,6 +104,69 @@ ASKS_MY_NAME = re.compile(rf"\s*(?:(?:{POSS}|{YOUK}|un|unga)\s+(?:peru|peyar|per
 _NOT_A_NAME = re.compile(r"\s*(no|nope|illa|vendaam|venam|venda|cancel|skip|ok|okay|sari|hi|hello|thanks?|thank you|nandri|enna|what|\?)\s*[.!?]*\s*", re.I)
 
 
+_CALL_PRE = r"(?:hey|hi|hello|hai|oi|oye|dei|dey|da|di|yo|ey|ae)"
+_CALL_POST = (r"(?:irukiya|irrukiya|irukkiya|irukiyaa|irukkiyaa|irrukkiya|iruka|irukka|irukkaa|irukeengala|irukkingala|"
+              r"irukinga|irukkinga|irukingala|there|you\s+there|are\s+you\s+there|r\s+u\s+there|u\s+there|online|available|"
+              r"free\s*ah|free\s*a|kekkudha|kekudha|da|di|dei|bro|machan|pa|ma|ji|sir|please|pls|"
+              r"இருக்கியா|இருக்கீங்களா|இருக்கிறாயா)")
+
+
+def is_check_in(text: str, nick: str | None) -> bool:
+    """The vendor calls the assistant by its saved name: "bro", "hey bro", "bro irrukiya", "Lov are you there?"."""
+    if not nick or not text:
+        return False
+    t = re.sub(r"[?!.,~]+", " ", text).strip()
+    name = re.escape(nick.strip())
+    return bool(re.fullmatch(rf"(?:{_CALL_PRE}\s+)?{name}(?:\s+{_CALL_POST})*", t, re.I)
+                or re.fullmatch(rf"(?:{_CALL_POST}\s+)+{name}", t, re.I))      # "irukiya bro"
+
+
+# "are you there", "டேய் இருக்கிறாயா", "உயிருடன் இருக்கிறாயா", "dei irukkiya": a check-in without the nickname
+# ("irukka?" alone is left out: after a dish it means "is it available?")
+_HEY = r"(?:hey|hi|hello|hai|oi|oye|dei|dey|da|di|yo|bro|machan|anna|akka|sir|madam|ji)"
+_THERE = (r"(?:are\s+you\s+there|r\s+u\s+there|are\s+u\s+there|you\s+there|u\s+there|still\s+there|are\s+you\s+(?:still\s+)?"
+          r"(?:alive|awake|online|available|listening|working)|you\s+alive|anybody\s+there|anyone\s+there|hello\s+there|"
+          r"irukiya|irukkiya|irrukiya|irrukkiya|irukiyaa|irukkiyaa|irukeengala|irukkingala|irukingala|irukeenga|"
+          r"uyiroda\s+irukk?iya|uyirodu\s+irukk?iya|uyiroda\s+irukeengala|kekkudha|kekudha|online\s*(?:ah|a)?)")
+_TA_HEY = r"(?:டேய்|டே|ஏய்|ஹலோ|ஹாய்|அண்ணா|அக்கா|சார்)"
+_TA_THERE = r"(?:(?:உயிருடன்|உயிரோட|உயிரோடு|அங்க|அங்கே)\s*)?(?:இருக்கிறாயா|இருக்கியா|இருக்கீங்களா|இருக்கிறீர்களா|இருக்கீங்களா|இருக்கேளா)"
+CHECK_IN = re.compile(rf"\s*(?:(?:{_HEY}|{_TA_HEY})[\s,!]*)*(?:{_THERE}|{_TA_THERE})(?:[\s,]+(?:{_HEY}|{_TA_HEY}|da|di|pa|ma))*"
+                      r"\s*[?!.]*\s*", re.I)
+
+# "what is your name, HR name, sales manager name ...", "ella agent name sollu", "all 5 managers names":
+# the names of all five assistants (never a sales / HR figure because a role word is in it)
+_ROLE_WORDS = {
+    "secretary": r"\b(?:personal\s+)?secretary\b|செயலாளர்",
+    "hr": r"\bhr\b|\bhuman\s+resources?\b|மனிதவள|எச்\s*ஆர்",
+    "sales": r"\bsales?\s*(?:manager|agent|assistant)?\b|விற்பனை\s*மேலாளர்",
+    "accounting": r"\baccount(?:s|ing|ant)?\s*(?:manager|agent)?\b|கணக்கு",
+    "admin": r"\badmin(?:istrator)?\s*(?:manager|agent)?\b|நிர்வாக",
+}
+_NAME_WORD = re.compile(r"\b(names?|nick\s*names?|nicknames?|peru|peyar|per|perunga)\b|பெயர்|பேர்|பேரு", re.I)
+_ALL_AGENTS = re.compile(r"\b(all|ella|ellaa|ellam|ellaam|every|each|5|five|anju|other|mathavanga|mattha)\b.{0,25}"
+                         r"\b(agents?|managers?|assistants?|tabs?|bots?|helpers?)\b|"
+                         r"\b(agents?|managers?|assistants?)\s+(ellar\w*|ella|ellaa|all)\b|"
+                         r"(எல்லா|ஐந்து|5)\s*(ஏஜென்ட்|மேலாளர்|உதவியாளர்)", re.I)
+
+
+def asks_all_names(text: str) -> bool:
+    """True when the names of all the assistants are asked (all agents, or two or more roles by name)."""
+    t = text or ""
+    if not _NAME_WORD.search(t):
+        return False
+    if _ALL_AGENTS.search(t):
+        return True
+    roles = {r for r, rx in _ROLE_WORDS.items() if re.search(rx, t, re.I)}
+    if re.search(r"\b(your|un|unga|onoda|unnoda|ungaloda)\b|உன்|உங்க", t, re.I):
+        roles.add("_you")
+    return len(roles) >= 2 and len(re.findall(r"\b(names?|peru|peyar)\b|பெயர்", t, re.I)) >= 2
+
+
+def all_names(vendor_id) -> dict:
+    """{role: saved name or None} for the five assistants."""
+    return {r: get(vendor_id, r) for r in ("secretary", "hr", "sales", "accounting", "admin")}
+
+
 def bare_name(text: str) -> str | None:
     """The reply to "what name would you like?": just the name ("lov", "mr.x")."""
     t = text.strip().strip(".!\"'")

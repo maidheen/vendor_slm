@@ -814,9 +814,92 @@ def method_total(cur, lang: str, method: str, cond: str | None, label: str) -> s
 def paid_to_ziddu(cur, lang: str) -> str:
     (a,), = _rows(cur, "SELECT COALESCE(SUM(amount_paise), 0) / 100 FROM vendor_payments WHERE status = 'paid'")
     (b,), = _rows(cur, "SELECT COALESCE(SUM(amount_paise), 0) / 100 FROM vendor_subscription_payment_history WHERE status = 'paid'")
+    (n,), = _rows(cur, "SELECT COUNT(*) FROM vendor_subscription_payment_history WHERE status = 'paid'")
+    if not n:
+        return _t(lang, f"No subscription payments to Ziddu are recorded: 0 payments, total paid Rs.0. (Staff payments through Ziddu: Rs.{_money(a)}.)",
+                  f"Ziddu-க்கு சந்தா கட்டணம் எதுவும் பதிவில் இல்லை: 0 கட்டணங்கள், மொத்தம் ரூ.0. (Ziddu மூலம் ஊழியர்களுக்கு: ரூ.{_money(a)}.)",
+                  f"Ziddu ku subscription payment edhuvum record la illa: 0 payments, motham Rs.0. (Ziddu moolama staff ku: Rs.{_money(a)}.)")
     return _t(lang, f"Paid through Ziddu so far - staff payments: Rs.{_money(a)}, subscription: Rs.{_money(b)}.",
               f"Ziddu மூலம் இதுவரை கொடுத்தது - ஊழியர்களுக்கு: ரூ.{_money(a)}, சந்தா: ரூ.{_money(b)}.",
               f"Ziddu moolama idhuvara kuduthadhu - staff ku: Rs.{_money(a)}, subscription ku: Rs.{_money(b)}.")
+
+
+def bank_balance(lang: str) -> str:
+    """No bank account is connected to Ziddu: say so (never another figure in its place)."""
+    return _t(lang, "Your live bank balance is not connected to Ziddu, so I cannot see it. Please check your bank app. "
+                    "From Ziddu I can tell you paid and pending bills, cash / UPI collections and salary dues.",
+              "உங்கள் வங்கி இருப்பு Ziddu-வுடன் இணைக்கப்படவில்லை, அதனால் பார்க்க முடியாது. உங்கள் வங்கி app-ல் பாருங்கள். "
+              "Ziddu-வில் இருந்து கட்டிய / நிலுவை பில்கள், ரொக்கம் / UPI வசூல், சம்பள பாக்கி சொல்ல முடியும்.",
+              "Unga bank balance Ziddu oda connect aagala, adhanaala enakku theriyadhu. Unga bank app la paarunga. "
+              "Ziddu la irundhu paid / pending bills, cash / UPI vasool, salary baaki solla mudiyum.")
+
+
+def accounts_summary(cur, lang: str) -> str:
+    """Paid bills, pending bills and payments to Ziddu (subscription), in a few lines."""
+    (pn, ps), = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status IN ('paid', 'success')")
+    (un, us), = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status = 'pending'")
+    (sn, ss), = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(amount_paise), 0) / 100 FROM vendor_subscription_payment_history "
+                           "WHERE status = 'paid'")
+    sub = _t(lang, f"{sn} payments, Rs.{_money(ss)}" if sn else "no payments yet",
+             f"{sn} கட்டணங்கள், ரூ.{_money(ss)}" if sn else "இன்னும் கட்டணம் இல்லை",
+             f"{sn} payments, Rs.{_money(ss)}" if sn else "innum payment edhuvum illa")
+    return _t(lang, f"Accounts summary:\n- Paid bills: {pn}, Rs.{_money(ps)}\n- Pending bills: {un}, Rs.{_money(us)}\n"
+                    f"- Subscription paid to Ziddu: {sub}",
+              f"கணக்கு சுருக்கம்:\n- கட்டிய பில்கள்: {pn}, ரூ.{_money(ps)}\n- நிலுவை பில்கள்: {un}, ரூ.{_money(us)}\n"
+              f"- Ziddu சந்தா கட்டியது: {sub}",
+              f"Accounts summary:\n- Paid bills: {pn}, Rs.{_money(ps)}\n- Pending bills: {un}, Rs.{_money(us)}\n"
+              f"- Ziddu subscription ku kattinadhu: {sub}")
+
+
+def profit_info(cur, lang: str, cond: str | None, label: str) -> str:
+    """Net profit needs expenses, which Ziddu does not record: say so, and show what was collected."""
+    where = "payment_status IN ('paid', 'success')" + (f" AND {cond}" if cond else "")
+    (n, s), = _rows(cur, f"SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE {where}")
+    return _t(lang, f"Net profit needs your expenses (rent, groceries, gas ...), and Ziddu does not record expenses, so I "
+                    f"cannot work out profit. What I can show - {label}: {n} paid bills, Rs.{_money(s)} collected.",
+              f"நிகர லாபம் கணக்கிட செலவுகள் (வாடகை, மளிகை, கேஸ் ...) தேவை; Ziddu செலவுகளைப் பதிவு செய்வதில்லை, அதனால் லாபம் "
+              f"சொல்ல முடியாது. சொல்ல முடிந்தது - {label}: {n} கட்டிய பில்கள், ரூ.{_money(s)} வசூல்.",
+              f"Net laabam kanakka selavu (vaadagai, maligai, gas ...) venum, aana Ziddu selavu record pannala, adhanaala "
+              f"laabam solla mudiyadhu. Solla mudinjadhu - {label}: {n} paid bills, Rs.{_money(s)} vasool.")
+
+
+def account_status(cur, lang: str) -> str:
+    """'account status' / 'status enna': verification + the subscription plan."""
+    rows = _rows(cur, "SELECT status FROM vendors LIMIT 1")
+    st = (rows[0][0] if rows else None) or "-"
+    verified = str(st).lower() == "verified"
+    head = _t(lang, f"Account status: {'verified' if verified else st}.",
+              f"கணக்கு நிலை: {'சரிபார்க்கப்பட்டது' if verified else st}.",
+              f"Account status: {'verified aagiduchu' if verified else st}.")
+    return head + "\n" + _t(lang, "Plan: ", "திட்டம்: ", "Plan: ") + my_plan(cur, lang)
+
+
+def profile_status(lang: str, profile: dict | None) -> str:
+    """What is set / missing in the shop profile (values themselves are not shown: no logo or e-mail data here)."""
+    p = profile or {}
+    addr = p.get("address")
+    try:
+        addr = (json.loads(addr) or {}).get("text") if isinstance(addr, str) and addr.strip().startswith("{") else addr
+    except ValueError:
+        pass
+    fields = [("Shop name", "கடை பெயர்", "Kadai peyar", bool((p.get("business_name") or "").strip())),
+              ("E-mail", "மின்னஞ்சல்", "E-mail", bool((p.get("email") or "").strip())),
+              ("Logo", "லோகோ", "Logo", bool((p.get("logo_url") or "").strip())),
+              ("Address", "முகவரி", "Address", bool(str(addr or "").strip())),
+              ("Verification", "சரிபார்ப்பு", "Verification", str(p.get("status") or "").lower() == "verified")]
+    li = {"en": 0, "ta": 1, "tanglish": 2}.get(lang, 0)
+    ok = _t(lang, "set", "உள்ளது", "irukku")
+    no = _t(lang, "missing", "இல்லை", "illa")
+    lines = [f"- {f[li]}: {ok if f[3] else no}" for f in fields]
+    missing = [f[li] for f in fields if not f[3]]
+    done = sum(1 for f in fields if f[3])
+    head = _t(lang, f"Profile: {done} of {len(fields)} details complete.", f"சுயவிவரம்: {len(fields)}-இல் {done} விவரங்கள் முழுமை.",
+              f"Profile: {len(fields)} la {done} details complete.")
+    tail = (_t(lang, "\nTo update: " + ", ".join(missing) + " (in the Ziddu Vendor App > Profile).",
+               "\nபுதுப்பிக்க: " + ", ".join(missing) + " (Ziddu Vendor App > Profile).",
+               "\nUpdate pannunga: " + ", ".join(missing) + " (Ziddu Vendor App > Profile la).") if missing else
+            _t(lang, "\nEverything is filled in.", "\nஎல்லாம் நிரப்பப்பட்டுள்ளது.", "\nEllam fill pannirukku."))
+    return head + "\n" + "\n".join(lines) + tail
 
 
 def salary_summary(cur, lang: str) -> str:
@@ -833,6 +916,54 @@ def salary_summary(cur, lang: str) -> str:
               "\n(நாள் மற்றும் வார சம்பளம் வேலை நாட்களைப் பொறுத்தது, அதனால் விகிதமாகக் காட்டப்படுகிறது.)",
               "\n(Daily / weekly salary vela panna naal poruthu, adhanaala rate ah kaatren.)")
     return head + "\n" + "\n".join(lines) + (note if any(t in ("daily", "weekly") for t, _, _ in rows) else "")
+
+
+def attendance_day(cur, lang: str, cond: str, label: str, mode: str = "present") -> str:
+    """One day's attendance from the attendance table, for this vendor's staff only:
+    who came (marked, not on leave), who is on leave, who is not marked yet - with the counts.
+    mode "present" ("who came today", "how many staff came") leads with who came; "summary" ("today attendance")
+    gives the whole picture. When nothing is marked that day, says so, and when attendance was last marked."""
+    rows = _rows(cur, "SELECT s.id, COALESCE(e.name, s.role, CONCAT('Staff #', s.id)), s.role FROM staff s "
+                      "LEFT JOIN employees e ON e.id = s.employee_id ORDER BY 2, 3, 1")
+    if not rows:
+        return _t(lang, "You have no staff yet.", "உங்களிடம் இன்னும் ஊழியர்கள் இல்லை.", "Unga kitta innum staff yaarum illa.")
+    from collections import Counter
+    same = Counter(r[1] for r in rows)                  # two "Arun"s: "Arun (Manager)", "Arun (Biryani master)"
+    staff = [(sid, f"{n} ({role})" if same[n] > 1 and role and role != n else n) for sid, n, role in rows]
+    marks = {sid: (leave, reason, check_in) for sid, leave, reason, check_in in _rows(
+        cur, f"SELECT x.staff_id, MAX(x.is_leave), MAX(x.leave_reason), MIN(x.check_in) FROM attendance x WHERE {cond} "
+             f"GROUP BY x.staff_id")}
+    names = dict(staff)
+    came = [names[s] for s in names if s in marks and not marks[s][0]]
+    leave = [(names[s], marks[s][1]) for s in names if s in marks and marks[s][0]]
+    unmarked = [names[s] for s in names if s not in marks]
+    total = len(names)
+    if not came and not leave:                      # nothing marked that day
+        last = _rows(cur, "SELECT MAX(x.attendance_date) FROM attendance x WHERE x.attendance_date <= CURDATE()")[0][0]
+        tail = ""
+        if last:
+            n_last = _rows(cur, f"SELECT COUNT(DISTINCT x.staff_id) FROM attendance x WHERE x.attendance_date = '{last}' "
+                                f"AND x.is_leave = 0")[0][0]
+            d = last.strftime("%d %b %Y")
+            tail = _t(lang, f" It was last marked on {d}: {n_last} of {total} came that day.",
+                      f" கடைசியாக {d} அன்று பதிவு செய்யப்பட்டது: அன்று {total}-இல் {n_last} பேர் வந்தனர்.",
+                      f" Kadaisiya {d} la podappattadhu: andha naal {total} la {n_last} per vandhanga.")
+        return f"{label}: " + _t(lang, f"attendance is not marked yet for any of your {total} staff, so I cannot say who came.",
+                                 f"உங்கள் {total} ஊழியர்களுக்கும் வருகை இன்னும் பதிவு செய்யப்படவில்லை, அதனால் யார் வந்தார்கள் என்று சொல்ல முடியாது.",
+                                 f"unga {total} staff kum attendance innum podala, adhanaala yaaru vandhanga nu solla mudiyala.") + tail
+    lines = [f"{label}: " + _t(lang, f"{len(came)} of {total} staff came", f"{total} ஊழியர்களில் {len(came)} பேர் வந்துள்ளனர்",
+                               f"{total} staff la {len(came)} per vandhirukkanga") +
+             (": " + ", ".join(came) if came else "") + "."]
+    if leave:
+        lines.append(_t(lang, f"On leave ({len(leave)}): ", f"விடுப்பில் ({len(leave)}): ", f"Leave la ({len(leave)}): ") +
+                     ", ".join(n + (f" ({r})" if r else "") for n, r in leave) + ".")
+    if unmarked:
+        lines.append(_t(lang, f"Not marked yet ({len(unmarked)}): ", f"இன்னும் பதிவு இல்லை ({len(unmarked)}): ",
+                        f"Innum podala ({len(unmarked)}): ") + ", ".join(unmarked) + ".")
+    if came and not any(marks[s][2] for s in names if s in marks and not marks[s][0]):
+        lines.append(_t(lang, "(Marked present without a check-in time.)", "(நுழைவு நேரம் இல்லாமல் வருகை பதிவு.)",
+                        "(Check-in time illama present nu podappattadhu.)"))
+    return "\n".join(lines)
 
 
 def no_attendance(cur, lang: str, cond: str, label: str) -> str | None:

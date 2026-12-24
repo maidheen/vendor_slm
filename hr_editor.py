@@ -265,6 +265,17 @@ _NOT_NAME = re.compile(r"^(naa|naan|nee|avan|aval|avanga|unga|enga|inniku\w*|inn
                        r"cook|chef|waiter|cashier|manager|cleaner|helper|master|biryani|parotta|tea|oru|rendu|yaar\w*|"
                        r"pannu\w*|set|add|hire|reject|shortlist|layoff|vai|podu|irukk\w*|irruk\w*|the|a|an|to|for|ku+|ah|va|per)$", re.I)
 _SUFFIX = r"(?:kk?u+|ukk?u+|ah|aa|va|ai|oda|ta|kitta)"
+# "help", "what can i ask", "vera ennalam onkitta kekalam nee ennalam pannuvaa": what this tab can do
+HELP_Q = re.compile(r"\b(help|what can (i|you) (ask|do)|what all can i ask|what do you do|kek\w*lam\w*|kekk?a\s+mudiyum\w*|"
+                    r"enn?a\s*(ellam|lam|nalam|nnalam)\s+(kek\w*|pann\w*|theriyum)|ennalam\s+(kek\w*|pann\w*)|ennenna\s+pann\w*|"
+                    r"enna\s+(ellam\s+)?panna\s+mudiyum)\b|என்ன கேட்கலாம்|உதவி", re.I)
+# "okey panniralam", "sari pannu": go on with the next step (after a candidate was added)
+LETS_DO = re.compile(r"(?:(?:okey|okay|ok|k|sari|seri|super)\s*,?\s*)?(?:panniralam|panniralaam|pannalam|pannalaam|pannlam|pannu|"
+                     r"pannunga|seiyalam|go ahead|let'?s do it|do it)?\s*[.!]*", re.I)
+# words of a "add a candidate" command that are never the candidate's name ("candidate apply pannlam" has no name)
+CANDIDATE_FILLER = re.compile(r"(pudhu|puthu|puthiya|pudhiya|new|number|phone|mobile|aala|aal|job|jobs|velai|please|plz|candidate\w*|"
+                              r"[ck]and[a-z]{2,7}|applicant\w*|appl[iy]\w*|add\w*|pann\w*|panl\w*|seiy?\w*|sei|venum|vendum|"
+                              r"enakku|oruthar|oruthara|oruvar|okey|okay|ok|sari|ippo|ipo|konjam|seru\w*|serth\w*|serkk\w*)", re.I)
 
 
 def guess_name(text: str) -> str | None:
@@ -405,6 +416,15 @@ class HrEditor:
 
     def start(self, text: str, lang: str) -> str | None:
         """A new HR change asked in the text, or None (then the normal answers take over)."""
+        recent, self._recent_candidate = getattr(self, "_recent_candidate", None), None
+        if recent and LETS_DO.fullmatch(text.strip()):         # "okey panniralam" right after adding a candidate
+            self._recent_candidate = recent
+            return _t(lang, f"Super! Shall I shortlist '{recent}', or schedule the interview directly?",
+                      f"சரி! '{recent}'-ஐ shortlist செய்யவா, இல்லை நேரடியாக interview குறிக்கவா?",
+                      f"Super! '{recent}'-ah Shortlist pannava, illa neradiya Interview schedule pannava?")
+        if recent and (SHORTLIST.search(text) or INTERVIEW.search(text) or REJECT.search(text) or HIRE.search(text)) \
+                and not _name_in(text, [a["name"] for a in self._applicants()]) and not guess_name(text) and len(text.split()) <= 4:
+            text = f"{recent} ah {text}"                       # "shortlist pannu" / "interview": the candidate just added
         if RESULT.search(text) and not any(rx.search(text) for rx in (SHORTLIST, REJECT, HIRE, LAYOFF, CANDIDATE)) \
                 and not _name_in(text, [a["name"] for a in self._applicants()]):
             return self.results_text(lang)
@@ -451,14 +471,23 @@ class HrEditor:
         if phone and (ADD.search(text) or HIRE.search(text)):
             return self._start_add(phone.group(1), text, lang)
         if ADD.search(text) and not JOB.search(text) and not INTERVIEW.search(text):
+            named = [w for w in re.findall(r"[^\W\d_]{3,}", text)
+                     if not _NOT_NAME.match(w) and not CANDIDATE_FILLER.fullmatch(w)
+                     and not re.fullmatch(r"(naa|naan|nan|employ\w*|emplo\w*|staff\w*|workers?|aal\w*|people|person\w*|members?|someone|"
+                                          r"oruthar\w*|oruvar|want|need|venum|vendum)", w, re.I)]
+            if not named:
+                # "naa new employess add pannum": a candidate, or a job post to find people? (one clear question)
+                self.pending = Pending(action="add_choice", waiting="choose")
+                return self._add_choice_text(lang)
+            # a name: staff by phone number, or (if it is a dish) the Personal Secretary tab
             return _t(lang, "To add someone as staff I need their phone number (they must have a Ziddu account), for example "
-                            "\"9876543210 add as cook salary 12000 monthly\". To add a dish, use the Personal Secretary tab.",
+                            "\"9876543210 add as cook salary 12000 monthly\". For a new candidate say \"candidate add pannu\". "
+                            "To add a dish, use the Personal Secretary tab.",
                       "ஒருவரை ஊழியராக சேர்க்க அவர்களின் phone number வேண்டும் (Ziddu கணக்கு இருக்க வேண்டும்), உதாரணம்: "
                       "\"9876543210 ah cook ah add pannu salary 12000 maasam\". Dish சேர்க்க Personal Secretary tab.",
                       "Staff ah add panna avangaloda phone number venum (avangaluku Ziddu account irukkanum), udharanam: "
-                      "\"9876543210 ah cook ah add pannu salary 12000 maasam\". Dish add panna Personal Secretary tab ku poonga.\n"
-                      "Pudhu candidate ah add panna: \"Mani 9876543210 waiter job ku candidate ah add pannu\".\n"
-                      "Pudhu aalunga thedanum na: \"job post podanum\".")
+                      "\"9876543210 ah cook ah add pannu salary 12000 maasam\". Pudhu candidate na: \"candidate add pannu\". "
+                      "Dish add panna Personal Secretary tab ku poonga.")
         reading = bool(SHOW.search(text)) and not DO.search(text)
         if JOB.search(text) and JOB_NEW.search(text) and not CLOSE.search(text) and not PHONE.search(text) and not reading \
                 and not any(rx.search(text) for rx in (INTERVIEW, HIRE, LAYOFF, SHORTLIST, REJECT, CANDIDATE)):
@@ -854,6 +883,22 @@ class HrEditor:
                                                    "amount": amount, "kind": kind})
         return self._advance(lang)
 
+    @staticmethod
+    def _add_choice_text(lang: str) -> str:
+        return _t(lang, "Shall I add a new candidate, or put up a new job post? (1. Add candidate / 2. Post a job)",
+                  "புதிய விண்ணப்பதாரரைச் சேர்க்கவா, இல்லை புதிய வேலைப் பதிவு போடவா? (1. Candidate சேர் / 2. Job post போடு)",
+                  "Pudhu candidate add pannava, illa pudhu job post podava? (1. Candidate add pannu / 2. Job post podu)")
+
+    def _reply_add_choice(self, text: str, lang: str) -> str:
+        t = text.strip().lower()
+        if re.fullmatch(r"\s*(1|one|onnu|first|mudhal\w*)\.?\s*", t) or (CANDIDATE.search(t) and not JOB.search(t)):
+            self.pending = None
+            return self._start_candidate("candidate", None, lang)
+        if re.fullmatch(r"\s*(2|two|rendu|second|irandaam\w*)\.?\s*", t) or JOB.search(t):
+            self.pending = None
+            return self._start_job_create("job post", lang)
+        return self._add_choice_text(lang)
+
     def _start_candidate(self, text: str, phone: str | None, lang: str) -> str:
         """A new candidate (applicant) for one of the vendor's open job posts; a new Ziddu employee account when the phone is new."""
         jobs = [j for j in self._jobs() if j["is_jobavailable"]]
@@ -867,8 +912,7 @@ class HrEditor:
                 return self._start_cmany(many, named[:1] if len(named) == 1 else jobs, lang)
         name = next((w.title() for w in re.findall(r"[^\W\d_]{3,}", text)
                      if not _NOT_NAME.match(w) and not CANDIDATE.match(w) and _norm(w) not in roles
-                     and not re.fullmatch(r"(pudhu|puthu|puthiya|pudhiya|new|number|phone|mobile|aala|aal|job|jobs|velai|"
-                                          r"please|plz|candidate\w*|enakku|oruthar|oruthara|oruvar)", w, re.I)), None)
+                     and not CANDIDATE_FILLER.fullmatch(w)), None)
         self.pending = Pending(action="candidate", data={"text": text, "phone": phone, "name": name})
         if len(named) == 1:
             self.pending.data["job"] = named[0]
@@ -1275,6 +1319,13 @@ class HrEditor:
         p = self.pending
         if p is None:
             return ""
+        if HELP_Q.search(text) and len(text.split()) <= 12:
+            # "vera ennalam kekalam, nee ennalam pannuva" while a number was awaited: drop the step, show what HR can do
+            self.pending = None
+            import qa_handlers as H                         # lazy: only for this answer
+            return H.help_text(lang, "hr") + "\n\n" + self.help_text(lang)
+        if p.waiting == "choose":
+            return self._reply_add_choice(text, lang)
         if self.is_correction(text):
             fixed = self._apply_correction(text, lang)
             if fixed:
@@ -1534,7 +1585,7 @@ class HrEditor:
         if p.action == "candidate":
             if not d.get("name") and not d.get("phone"):
                 p.waiting = "name"
-                return _t(lang, "What is the candidate's name?", "விண்ணப்பதாரரின் பெயர் என்ன?", "Candidate peru enna?")
+                return _t(lang, "What is the candidate's name?", "விண்ணப்பதாரரின் பெயர் என்ன?", "Candidate-oda peyar enna?")
             if not d.get("job"):
                 p.waiting, p.options = "pick", d["jobs"]
                 who = d.get("name") or _t(lang, "the candidate", "விண்ணப்பதாரர்", "candidate")
@@ -1561,7 +1612,7 @@ class HrEditor:
                           f"{d['emp']['name']} ({d['phone']}) already {d['job']['job_role']} job ku apply pannirukkaanga.")
             if not d.get("name"):
                 p.waiting = "name"
-                return _t(lang, "What is the candidate's name?", "விண்ணப்பதாரரின் பெயர் என்ன?", "Candidate peru enna?")
+                return _t(lang, "What is the candidate's name?", "விண்ணப்பதாரரின் பெயர் என்ன?", "Candidate-oda peyar enna?")
             if d.get("interview"):
                 ask = self._ask_when(d["name"], lang)
                 if ask:
@@ -1820,6 +1871,7 @@ class HrEditor:
                 "job_close": ("job post closed", "வேலைப் பதிவு மூடப்பட்டது", "job post close aagiduchu"),
                 "job_open": ("job post opened", "வேலைப் பதிவு திறக்கப்பட்டது", "job post open aagiduchu")}[p.action][{EN: 0, TA: 1, TG: 2}[lang]]
         msg = _t(lang, f"Done. {who}: {done}.", f"முடிந்தது. {who}: {done}.", f"Mudinjuduchu. {who}: {done}.")
+        self._recent_candidate = who if p.action == "candidate" else None      # "okey panniralam" next: shortlist / interview
         if self.last_message:
             msg += "\n" + _t(lang, f"You can send {self.last_message['to']} the details on WhatsApp with the button below.",
                               f"கீழே உள்ள button மூலம் {self.last_message['to']} க்கு WhatsApp-ல் விவரம் அனுப்பலாம்.",

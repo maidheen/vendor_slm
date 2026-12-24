@@ -73,6 +73,10 @@ def main() -> None:
             cur.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON `{C.DB_NAME}`.`menu_items` TO {w}")
             cur.execute(f"GRANT SELECT, INSERT ON `{C.DB_NAME}`.`menu_categories` TO {w}")
             cur.execute(f"GRANT SELECT, INSERT ON `{C.DB_NAME}`.`offers` TO {w}")     # a new offer (Personal Secretary)
+            # offer posters / videos (media_bridge.py): the shop's branding, read only
+            cur.execute(f"GRANT SELECT (`id`, `user_id`, `business_name`, `email`, `logo_url`, `address`) "
+                        f"ON `{C.DB_NAME}`.`vendors` TO {w}")
+            cur.execute(f"GRANT SELECT (`id`, `phone_number`) ON `{C.DB_NAME}`.`users` TO {w}")
             if C.HR_EDIT_DB == C.DB_NAME:        # HR changes from the HR tab on this database
                 grant_hr(cur, C.DB_NAME, host)
         cur.execute("FLUSH PRIVILEGES")

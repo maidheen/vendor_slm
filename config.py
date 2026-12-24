@@ -1,6 +1,24 @@
 """Central configuration for the Vendor SLM (Personal Secretary)."""
 import os
 
+
+def _load_shared_photo_keys(path: str) -> None:
+    """The offer-video bridge makes the HD dish photo itself (shared pipeline, D:\\SLM\\app\\hd_food_photos.py), so it
+    needs the same Cloudflare keys as the Poster service. Only CLOUDFLARE_* / HD_* / AI_* keys are taken from the
+    Poster service's .env (never its database settings), and a value already set in the environment wins."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                key, sep, val = line.strip().partition("=")
+                key = key.strip()
+                if sep and key.startswith(("CLOUDFLARE_", "HD_", "AI_FOOD_", "POLLINATIONS_")) and key not in os.environ:
+                    os.environ[key] = val.strip().strip('"').strip("'")
+    except OSError:
+        pass
+
+
+_load_shared_photo_keys(os.path.join(os.getenv("POSTER_SERVICE_DIR", r"D:\SLM"), ".env"))
+
 # --- Database -------------------------------------------------------------
 DB_HOST = os.getenv("SLM_DB_HOST", "localhost")
 DB_PORT = int(os.getenv("SLM_DB_PORT", "3306"))
@@ -31,9 +49,40 @@ HR_DB_PASSWORD = os.getenv("SLM_HR_DB_PASSWORD", "vendor_slm_hr_pw")
 SLM_API_KEY = os.getenv("SLM_API_KEY", "ziddu_slm_secret_key")
 SESSION_IDLE_S = 2 * 3600     # a (vendor, role) conversation is forgotten after 2 hours without questions
 
+# --- Media microservices (Personal Secretary only) ----------------------------
+# Poster Generator SLM and Offer Video SLM run as separate services; media_bridge.py talks to them.
+POSTER_SERVICE_URL = os.getenv("POSTER_SERVICE_URL", "http://127.0.0.1:5000")
+VIDEO_SERVICE_URL = os.getenv("VIDEO_SERVICE_URL", "http://127.0.0.1:5050")
+POSTER_SERVICE_API_KEY = os.getenv("POSTER_SERVICE_API_KEY", "")     # only if the poster service sets RESTAURANT_SLM_API_KEY
+POSTER_TIMEOUT_S = 30
+VIDEO_TIMEOUT_S = int(os.getenv("VIDEO_TIMEOUT_S", "600"))   # a cinematic render takes 2-6 minutes
+# Each Ziddu vendor gets its own account in the Video Service. Its password is derived from this secret
+# (HMAC), so it never has to be stored. CHANGE THIS before going live.
+VIDEO_SERVICE_SECRET = os.getenv("VIDEO_SERVICE_SECRET", "ziddu_video_bridge_secret")
+VIDEO_VENDOR_EMAIL = os.getenv("VIDEO_VENDOR_EMAIL", "ziddu_vendor_{vendor_id}@ziddu.app")
+# Videos are streamed to the chat / Vendor App through this server (/media/video/...), signed with
+# VIDEO_SERVICE_SECRET. Set this to the address the app reaches this server on.
+SLM_PUBLIC_URL = os.getenv("SLM_PUBLIC_URL", f"http://127.0.0.1:{os.getenv('SLM_PORT', '8000')}")
+# web.py starts these two services itself (as child processes) when their port is not already in use,
+# and stops them when it exits. Set SLM_MANAGE_SERVICES=0 to switch that off.
+MANAGE_SERVICES = os.getenv("SLM_MANAGE_SERVICES", "1").lower() not in ("0", "false", "no", "off")
+POSTER_SERVICE_DIR = os.getenv("POSTER_SERVICE_DIR", r"D:\SLM")
+POSTER_SERVICE_CMD = ["run_server.py"]
+VIDEO_SERVICE_DIR = os.getenv("VIDEO_SERVICE_DIR",
+                              r"D:\agent\restaurant_cinimatic_ads_handover\restaurant_cinimatic_ads")
+VIDEO_SERVICE_CMD = ["app.py"]
+SERVICE_START_TIMEOUT_S = int(os.getenv("SLM_SERVICE_START_TIMEOUT_S", "90"))
+MEDIA_ROLES = {"secretary"}            # only the Personal Secretary makes posters / videos
+
 # --- Model (Ollama) -------------------------------------------------------
 OLLAMA_URL = os.getenv("SLM_OLLAMA_URL", "http://localhost:11434")
-MODEL = os.getenv("SLM_MODEL", "qwen3:1.7b")
+# ziddu-tanglish = the LoRA fine-tune (training/Modelfile.gguf -> ziddu-vendor-q4_k_m.gguf, Qwen2.5-1.5B), the primary
+# model for Tanglish understanding, SQL and worded replies. web.py builds it from Modelfile.gguf (the glossary-only
+# training/Modelfile only when the fine-tune is not there); if it still cannot be used, BASE_MODEL answers instead.
+MODEL = os.getenv("SLM_MODEL", "ziddu-tanglish")            # understands the owner's Tamil / Tanglish
+BASE_MODEL = os.getenv("SLM_BASE_MODEL", "qwen3:1.7b")
+# SQL, the relevance check and the worded answers: the fine-tune too (SLM_SQL_MODEL=qwen3:1.7b to go back)
+SQL_MODEL = os.getenv("SLM_SQL_MODEL", MODEL)
 
 # --- Limits ---------------------------------------------------------------
 MAX_ROWS = 200           # max rows fetched / listed

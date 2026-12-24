@@ -2,6 +2,8 @@
 
     python web.py --dev      ->  test page at http://localhost:8000 (vendor ID + 5 tabs, no login)
     python web.py            ->  API only (the test page is switched off)
+    Both also start the Poster (port 5000) and Video (port 5050) services if they are not running yet, wait
+    until they are healthy, and stop them again on exit (services.py; SLM_MANAGE_SERVICES=0 switches it off).
 
 API for the Vendor App (the app has already logged the vendor in):
 
@@ -18,12 +20,18 @@ API for the Vendor App (the app has already logged the vendor in):
          While a step-by-step change is being filled in (dish, offer, job post, candidate, hire, leave, ...):
          "form_data": {"form_type": "job_post", "fields": {...}, "step": "salary", "completed": false}
          ("completed" is true when every field is filled and the Yes / No is asked)
+         After an offer poster / video was made (Personal Secretary, also after a hand-over to it):
+         "media": {"type": "poster" | "video", "url": "<full url>"}
+         (a poster url is on the Poster service; a video url is GET /media/video/<vendor_id>/<file>?sig=... on THIS
+          server, which streams it from the Video service - playable in a plain <video> tag, no login needed;
+          "source_url" is the Video service's own link)
 
 One conversation is kept per (vendor_id, role), so the 5 managers never mingle.
 """
 import hmac
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -32,6 +40,8 @@ from pathlib import Path
 
 import config as C
 import language as L
+import voice_stt
+import voice_tts
 from secretary import NAME, Secretary
 
 HOST, PORT = "127.0.0.1", int(os.getenv("SLM_PORT", "8000"))
@@ -102,6 +112,67 @@ def _whatsapp_fields(out: dict, whatsapp: list[dict]) -> None:
             out["whatsapp_list"] = items         # several candidates: one button each
 
 
+_health = {"at": 0.0, "report": None}
+_health_lock = threading.Lock()
+
+
+def health_report(max_age_s: float = 5.0) -> dict:
+    """GET /api/health: the 5 manager agents + Poster Engine + Video Engine behind this one URL (cached 5 s).
+    The agents answer from ziddu_db, so they are ready when the database is reachable; the local model (Ollama)
+    is only a fallback for unusual questions and is reported, but does not make anything "down"."""
+    import requests
+    import services
+    with _health_lock:
+        if _health["report"] and time.time() - _health["at"] < max_age_s:
+            return _health["report"]
+        try:
+            from secretary import connect
+            conn = connect()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT 1")
+                db_ok = True
+            finally:
+                conn.close()
+        except Exception:
+            db_ok = False
+        try:
+            model_ok = requests.get(f"{C.OLLAMA_URL}/api/tags", timeout=2).status_code == 200
+        except requests.RequestException:
+            model_ok = False
+        svc = services.status()
+        agents = [{"id": r, "name": L.TAB_NAMES[r], "online": db_ok} for r in C.ROLES]
+        engines = {"poster": {"name": "Poster Engine", **svc["poster"]}, "video": {"name": "Video Engine", **svc["video"]}}
+        report = {
+            "ok": db_ok and all(e["online"] for e in engines.values()),
+            "agents": agents,
+            "agents_online": sum(a["online"] for a in agents),
+            "engines": engines,
+            "database": db_ok,
+            "model": {"name": "Ollama (fallback)", "online": model_ok},
+            "speech": {"name": "Speech to text (faster-whisper)", **voice_stt.status()},
+            "url": C.SLM_PUBLIC_URL,
+            "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        _health.update(at=time.time(), report=report)
+        return report
+
+
+def refresh_poster(req: dict) -> dict:
+    """POST /api/poster/refresh {vendor_id, dish, offer_text?, discount?, language?, format?, lang?}
+    -> {ok, text, media{type, url, refresh}} : the same poster in a new colour / layout."""
+    import media_bridge as MB
+    try:
+        vendor_id = int(req.get("vendor_id"))
+    except (TypeError, ValueError):
+        raise ValueError("vendor_id must be a number.")
+    if not str(req.get("dish") or "").strip():
+        raise ValueError("dish is required.")
+    lang = req.get("lang") if req.get("lang") in (MB.EN, MB.TA, MB.TANGLISH) else None
+    res = MB.bridge().refresh_poster(vendor_id, req, lang)
+    return {"ok": res["ok"], "text": res["text"], "media": res.get("media"), "reason": res.get("reason")}
+
+
 def answer(source: str, vendor_id: int, role: str, question: str) -> dict:
     s = get_secretary(source, vendor_id, role)
     with s["lock"]:                              # one question at a time per conversation
@@ -110,28 +181,42 @@ def answer(source: str, vendor_id: int, role: str, question: str) -> dict:
         whatsapp = s["sec"].take_whatsapp_all()
         target = getattr(s["sec"], "switch_to", None)
         form = s["sec"].form_data
+        media = s["sec"].take_media()
+        media_items = s["sec"].take_media_items() if hasattr(s["sec"], "take_media_items") else []
         lang = getattr(s["sec"], "last_lang", L.EN)
     log_chat(source, vendor_id, role, question, s["sec"], reply)
     out = {"answer": reply, "role": role, "confirm": confirm}
+    if media:                                    # an offer poster / video made by the Personal Secretary
+        out["media"] = media
+    if len(media_items) > 1:                     # "poster and video": every item (out["media"] stays the first)
+        out["media_items"] = media_items
     if form:                                     # a step-by-step change is being filled in: the app can show it as a form
         out["form_data"] = form
     _whatsapp_fields(out, whatsapp)
     if target and target in C.ROLES and target != role:
         # the question belongs to another manager of the SAME vendor: ask it there, so the vendor need not repeat it
         t = get_secretary(source, vendor_id, target)
+        # a "yes" to a suggestion made here ("offer poster podalama?") asks the other manager that request
+        asked = getattr(s["sec"], "switch_question", None)
         with t["lock"]:
-            b_reply = t["sec"].ask(question)
+            b_reply = t["sec"].ask(asked or question, lang=getattr(s["sec"], "switch_lang", None) if asked else None)
             b_confirm = t["sec"].awaiting_confirm
             b_whatsapp = t["sec"].take_whatsapp_all()
             b_form = t["sec"].form_data
-        log_chat(source, vendor_id, target, question, t["sec"], b_reply)
+            b_media = t["sec"].take_media()
+            b_items = t["sec"].take_media_items() if hasattr(t["sec"], "take_media_items") else []
+        log_chat(source, vendor_id, target, asked or question, t["sec"], b_reply)
         lang = lang if lang in (L.EN, L.TA, L.TANGLISH) else L.EN
-        out["answer"] = L.msg("handoff", lang, there=L.ROLE_NAMES[target][lang])
+        out["answer"] = reply if asked else L.msg("handoff", lang, there=L.ROLE_NAMES[target][lang])
         out.update(switch_to=target, handoff_greeting=L.msg(f"greeting_{target}", lang),
                    handoff_answer=b_reply, handoff_confirm=b_confirm)
         _whatsapp_fields(out, b_whatsapp)
         if b_form:
             out["form_data"] = b_form
+        if b_media:
+            out["media"] = b_media
+        if len(b_items) > 1:
+            out["media_items"] = b_items
     return out
 
 
@@ -155,6 +240,31 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Request too large.")
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def _audio_body(self) -> tuple[bytes, str | None]:
+        """The audio of a /api/stt request and the language hint (?lang=ta|en, a 'lang' form field or X-Lang)."""
+        from urllib.parse import parse_qs, urlparse
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        if n <= 0:
+            raise ValueError("No audio received.")
+        if n > voice_stt.MAX_BYTES:
+            raise ValueError("The recording is too long.")
+        body = self.rfile.read(n)
+        lang = (parse_qs(urlparse(self.path).query).get("lang") or [self.headers.get("X-Lang", "")])[0].lower()[:2] or None
+        ctype = self.headers.get("Content-Type", "")
+        if ctype.lower().startswith("multipart/form-data"):
+            from email.parser import BytesParser
+            from email.policy import HTTP
+            msg = BytesParser(policy=HTTP).parsebytes(f"Content-Type: {ctype}\r\n\r\n".encode() + body)
+            audio = None
+            for part in msg.iter_parts():
+                name = part.get_param("name", header="content-disposition")
+                if name == "lang":
+                    lang = (part.get_content() or "").strip().lower()[:2] or lang
+                elif name == "audio" or (audio is None and part.get_filename()):
+                    audio = part.get_payload(decode=True)
+            body = audio or b""
+        return body, (lang if lang in ("ta", "en") else None)
+
     # ---------------------------------------------------------- GET
     def do_GET(self):
         if self.path == "/":
@@ -175,9 +285,79 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"vendor_id": vid, "vendor_name": sec.vendor_name})
             except (ValueError, TypeError):
                 return self._send(404, {"error": "No vendor found with that ID."})
+        if self.path.startswith("/media/video/"):
+            return self._video()
+        if self.path.startswith("/media/poster?"):
+            return self._poster_download()
         if self.path == "/health":
             return self._send(200, {"ok": True})
+        if self.path == "/api/health":
+            return self._send(200, health_report())
         self._send(404, {"error": "Not found"})
+
+    # ---------------------------------------------------------- offer videos (signed link, works with and without --dev)
+    def _video(self):
+        """GET /media/video/<vendor_id>/<file>?sig=...  -> the video, streamed from the Video Service (Range supported)."""
+        import requests
+        from urllib.parse import parse_qs, urlparse
+        import media_bridge as MB
+        u = urlparse(self.path)
+        parts = u.path.split("/")                     # ['', 'media', 'video', vid, file]
+        sig = parse_qs(u.query).get("sig", [""])[0]
+        if len(parts) != 5 or not parts[3].isdigit() or not MB.check_video_sig(int(parts[3]), parts[4], sig):
+            return self._send(403, {"error": "Invalid or missing video link."})
+        try:
+            r = MB.bridge().open_video(int(parts[3]), parts[4], self.headers.get("Range"))
+        except Exception:
+            return self._send(503, {"error": "The Video generator service is offline right now."})
+        try:
+            if r.status_code not in (200, 206):
+                return self._send(404 if r.status_code == 404 else 502, {"error": "Video not available."})
+            self.send_response(r.status_code)
+            for h in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"):
+                if r.headers.get(h):
+                    self.send_header(h, r.headers[h])
+            if not r.headers.get("Accept-Ranges"):
+                self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "private, max-age=3600")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            try:
+                for chunk in r.iter_content(64 * 1024):
+                    if chunk:
+                        self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError, requests.RequestException):
+                pass                                  # the player stopped / seeked: normal
+        finally:
+            r.close()
+
+    def _poster_download(self):
+        """GET /media/poster?url=<poster url>&name=<file name> -> the poster as a download. The poster lives on the
+        Poster service (another origin), where a browser ignores the download attribute. Only that service's
+        own static files are fetched: never any other address."""
+        import requests
+        from urllib.parse import parse_qs, urlparse
+        q = parse_qs(urlparse(self.path).query)
+        url = q.get("url", [""])[0]
+        base, u = urlparse(C.POSTER_SERVICE_URL), urlparse(url)
+        if (u.scheme, u.netloc) != (base.scheme, base.netloc) or not u.path.startswith(("/output/", "/static/")) \
+                or ".." in u.path:
+            return self._send(403, {"error": "Only posters from the Poster service can be downloaded here."})
+        name = re.sub(r"[^A-Za-z0-9_.-]", "_", q.get("name", ["offer_poster.jpg"])[0])[:80] or "offer_poster.jpg"
+        try:
+            r = requests.get(url, timeout=30)
+        except requests.RequestException:
+            return self._send(503, {"error": "The Poster generator service is offline right now."})
+        ctype = r.headers.get("Content-Type", "")
+        if r.status_code != 200 or not ctype.startswith("image/"):
+            return self._send(404, {"error": "Poster not available."})
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(r.content)))
+        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(r.content)
 
     # ---------------------------------------------------------- POST
     def do_POST(self):
@@ -198,6 +378,63 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"ok": True})
                 vendor_id, role, question = parse_request(req)
                 return self._send(200, answer("dev", vendor_id, role, question))
+
+            if self.path == "/api/poster/refresh":
+                # same dish + offer, a fresh Studio design. The API key, or the local dev chat page.
+                key = self.headers.get("X-API-Key", "")
+                if not (DEV or hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode())):
+                    return self._send(401, {"error": "Invalid or missing X-API-Key."})
+                return self._send(200, refresh_poster(self._json()))
+
+            if self.path == "/api/stt/normalize":
+                # text heard by the browser's own speech recognition -> the same cleanup as faster-whisper output
+                key = self.headers.get("X-API-Key", "")
+                if not (DEV or hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode())):
+                    return self._send(401, {"error": "Invalid or missing X-API-Key."})
+                req = self._json()
+                text = str(req.get("text") or "")[:2000].strip()
+                lang = "ta" if str(req.get("lang") or "").startswith("ta") else "en"
+                try:
+                    return self._send(200, {"text": voice_stt.normalize(text, lang)})
+                except Exception:
+                    return self._send(200, {"text": text})
+
+            if self.path.split("?")[0] == "/api/stt":
+                # recorded mic audio (webm / ogg / wav; raw body or multipart field "audio") -> {"text": ...}
+                key = self.headers.get("X-API-Key", "")
+                if not (DEV or hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode())):
+                    return self._send(401, {"error": "Invalid or missing X-API-Key."})
+                audio, lang = self._audio_body()
+                try:
+                    return self._send(200, voice_stt.transcribe(audio, lang))
+                except RuntimeError:
+                    return self._send(503, {"error": "The speech model is not ready yet. Please try again in a moment.",
+                                            "speech": voice_stt.status()})
+
+            if self.path == "/api/tts":
+                # a reply read aloud (MP3, neural voice). The API key, or the local dev chat page.
+                key = self.headers.get("X-API-Key", "")
+                if not (DEV or hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode())):
+                    return self._send(401, {"error": "Invalid or missing X-API-Key."})
+                req = self._json()
+                lang = req.get("lang") if req.get("lang") in (L.EN, L.TA, L.TANGLISH) else None
+                voice, spoken, browser_lang = voice_tts.plan(str(req.get("text") or ""), lang)
+                if not spoken:
+                    return self._send(400, {"error": "Nothing to say."})
+                try:
+                    audio = voice_tts.synthesize(voice, spoken)
+                except Exception:
+                    # offline / service refused: the page speaks it with the browser voice instead
+                    return self._send(503, {"error": "Voice service unavailable.", "text": spoken, "lang": browser_lang})
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(audio)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Voice", voice)
+                self.end_headers()
+                self.wfile.write(audio)
+                return
 
             return self._send(404, {"error": "Not found"})
         except ValueError as e:
@@ -222,7 +459,60 @@ if __name__ == "__main__":
         print("WARNING: SLM_API_KEY is the default value. Set your own before going live.")
     if DEV:
         print("*** DEV MODE: test page with vendor ID + 5 manager tabs, no login. For local testing only. ***")
+    import signal
+
+    import services
+    # a clean start every time: stale servers on this port (and the Poster / Video ports, which are restarted
+    # below) are stopped first, so an old copy can never keep answering. SLM_FREE_PORTS=0 switches it off.
+    if os.getenv("SLM_FREE_PORTS", "1") != "0":
+        # the Poster / Video ports only for the main server (8000): a second copy on another port (tests) shares them
+        ports = [PORT] + (services.media_ports() if C.MANAGE_SERVICES and PORT == 8000 else [])
+        print(f"Clearing ports {', '.join(map(str, ports))}...")
+        stopped = services.free_ports(ports)
+        print(f"  {len(stopped)} stale process(es) stopped." if stopped else "  All free.")
+        left = services.listening(PORT)
+        if left:                         # never start the media services for a server that cannot get its port
+            print(f"ERROR: port {PORT} is still used by process {', '.join(map(str, left))} and could not be stopped.\n"
+                  f"Close that window (or run: taskkill /F /PID {left[0]}) and start web.py again.")
+            sys.exit(1)
+    # the database first: the agents cannot answer without it (XAMPP's mysqld, started if port 3306 is closed)
+    if os.getenv("SLM_START_MYSQL", "1") != "0":
+        print("Database:")
+        services.ensure_mysql()
+    # the local SLM (Ollama) behind the agents' fallback for questions the rules do not know
+    if os.getenv("SLM_START_OLLAMA", "1") != "0":
+        print("Local model:")
+        services.ensure_ollama()
+    # the Poster / Video services: started here as child processes if they are not running yet,
+    # and stopped again when this server stops (Ctrl+C, window closed, crash)
+    if C.MANAGE_SERVICES:
+        print("Media services:")
+        services.start_all()
+    for sig in ("SIGTERM", "SIGBREAK"):
+        if hasattr(signal, sig):
+            signal.signal(getattr(signal, sig), lambda *a: sys.exit(0))      # -> atexit stops the children
     print(f"{NAME} API: POST http://localhost:{PORT}/api/ask  (X-API-Key header)")
     if DEV:
         print(f"Test page: http://localhost:{PORT}")
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    voice_stt.preload()                  # the mic's speech model, loaded in the background (downloaded the first time)
+    ThreadingHTTPServer.allow_reuse_address = os.name != "nt"     # Windows: SO_REUSEADDR lets a 2nd server share the port
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    # "localhost" is tried as IPv6 (::1) first on Windows: with only 127.0.0.1 listening, every request to
+    # http://localhost:8000 waited ~2 s for that to fail. Also listen on ::1 - the IPv6 loopback, this computer only.
+    if HOST == "127.0.0.1":
+        try:
+            import socket as _socket
+
+            class _Loopback6(ThreadingHTTPServer):
+                address_family = _socket.AF_INET6
+            server6 = _Loopback6(("::1", PORT), Handler)
+            threading.Thread(target=server6.serve_forever, name="http-ipv6", daemon=True).start()
+        except OSError:
+            pass                         # no IPv6 here: 127.0.0.1 still works
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping...")
+    finally:
+        server.server_close()
+        services.stop_all()

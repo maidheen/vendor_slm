@@ -1,0 +1,373 @@
+"""Tanglish / voice-to-text normalizer: everyday shop-talk words -> the canonical words the rules understand.
+
+    "inniku galla evlo aachu"          -> "inniku sales how much aachu"
+    "kadai la ethana aalu irukanga"    -> "kadai la ethana staff irukanga"
+    "sambalam evlo pending"            -> "salary how much pending"
+    "biriyani ku thallupadi poster podu" -> "biryani ku discount poster podu"
+
+It only ever works on a COPY of the question: the original text stays as typed for language detection and for
+dish names (a vendor's menu spelling, e.g. "Chicken biriyani", is never rewritten).
+
+normalize(text)                  every mapping (the canonical form, for anything that wants it)
+normalize(text, for_routing=True) only the mappings the rest of the pipeline does not already understand
+                                 ("evlo", "thooku", "puthu" ... are matched natively, and dish spellings are left
+                                 to the menu's own spelling-tolerant matcher)
+"""
+from __future__ import annotations
+
+import re
+
+# canonical term -> colloquial / voice-to-text forms (whole words, case-insensitive)
+GROUPS: dict[str, tuple[str, ...]] = {
+    # money / sales
+    "sales": ("kalla", "kallaa", "galla", "gallaa", "galaa", "gala", "kaasu", "kasu", "vasool", "vasul", "vasoolu",
+              "varumanam", "varumaanam", "vyabaram", "viyabaram", "yavaaram", "yavaram"),
+    "sold": ("vikka", "vikkudhu", "vikkuthu", "vithathu", "vithadhu", "vithudhu", "vithuchu", "vitthathu"),
+    # staff / HR
+    "staff": ("aalu", "aalunga", "aal", "aatkal", "aatkalu", "paiyan", "paiyanga", "pasanga", "velaikkaranga",
+              "velaikaaranga", "velaiaalu", "workeru", "workerunga", "stafu", "staffu"),
+    "salary": ("sambalam", "sambhalam", "sambalamu", "kooli", "kuli", "koolee", "salaryu", "salari", "sallary"),
+    "leave": ("leaveu", "leevu", "leev", "leavu"),
+    "absent": ("varala", "varalai", "varalaye"),
+    # menu / offers
+    "food": ("saapadu", "sapadu", "saappadu", "saapaadu"),
+    "tiffin": ("tifin", "tiffen", "tifan"),
+    "discount": ("thallupadi", "thalupadi", "thallubadi", "tallupadi", "dhallupadi", "kazhivu"),
+    "remove": ("thooku", "thookku", "thookidu", "etthu", "eduthudu", "eduthudunga"),
+    "new": ("pudu", "puthu", "pudhu", "puthusa", "pudhusa"),
+    # voice-to-text dish spellings
+    "biryani": ("briyani", "biriyani", "biriani", "byriani", "biryaani", "beriyani", "briani"),
+    "pani poori": ("panipuri", "paanipuri", "panipoori", "paani poori", "pani puri", "paanipoori"),
+    "masala dosa": ("masal dosa", "masaal dosa", "masala dose", "masal dose", "masaladosa"),
+    # questions
+    "how much": ("evlo", "evvalavu", "yevlo", "evalavu", "evvalo", "evalo", "yevalavu", "evlov"),
+}
+
+# "velaikku irukanga" / "velaikku vandhanga": the people at work (velaikku alone also means "for work")
+_STAFF_PHRASE = re.compile(r"\bvelaik?ku\s+(irukk?anga|irukkaanga|irukaanga|vandhanga|vanthanga|varanga|varaanga)\b", re.I)
+# "10% kurai" / "50 rs kurai": kurai is a discount only after an amount ("kurainjathu" / "kammi" stay)
+_KURAI = re.compile(r"(\d+\s*(?:%|percent|rs\.?|rupees?|roopa\w*)?)\s*kurai(?:chi|chu|ppu|pu)?\b", re.I)
+
+# understood natively by intents / language / menu_editor / media_bridge: not rewritten on the routing copy
+_NATIVE = {"how much", "remove", "new", "tiffin", "absent", "biryani", "pani poori", "masala dosa", "food", "sold"}
+
+_FORMS = sorted(((form, canon) for canon, forms in GROUPS.items() for form in forms), key=lambda fc: -len(fc[0]))
+
+
+def _compile(pairs):
+    alt = "|".join(re.escape(f).replace(r"\ ", r"\s+") for f, _ in pairs)
+    return re.compile(rf"(?<![\w-])({alt})(?![\w-])", re.I), {f.lower(): c for f, c in pairs}
+
+
+# "kaasu" is money in general ("evlo kaasu tharanum" = salary owed, "adhigam kaasu kudutha dish" = earnings by dish):
+# the rules already read it by context, so the routing copy keeps it
+_ROUTE_SKIP = {"kaasu", "kasu"}
+
+_ALL_RX, _ALL_MAP = _compile(_FORMS)
+_ROUTE_RX, _ROUTE_MAP = _compile([fc for fc in _FORMS if fc[1] not in _NATIVE and fc[0] not in _ROUTE_SKIP])
+
+
+def normalize(text: str, for_routing: bool = False) -> str:
+    """The question with colloquial / misheard words replaced by canonical ones. Tamil script is left alone."""
+    t = text or ""
+    if not t.strip() or re.search(r"[\u0B80-\u0BFF]", t):
+        return t
+    t = _STAFF_PHRASE.sub(lambda m: "staff " + m.group(1), t)
+    t = _KURAI.sub(lambda m: m.group(1) + " discount", t)
+    rx, table = (_ROUTE_RX, _ROUTE_MAP) if for_routing else (_ALL_RX, _ALL_MAP)
+    t = rx.sub(lambda m: table.get(re.sub(r"\s+", " ", m.group(1).lower()), m.group(1)), t)
+    return re.sub(r"\s{2,}", " ", t).strip()
+
+
+# ---------------------------------------------------------------- spoken Tanglish / Tamil: sound-alike recovery
+# Whisper hears the same question with small vowel / consonant shifts ("yattana pedu birukavu" for "ethana peru
+# irukanga"). phonetic() brings them back to the form the rules know, BEFORE anything else reads the question.
+# Only fixed phrases and the assistant's own keywords are touched: dish names and people's names are left alone.
+_W = r"(?<![\w-])"          # word start (Latin)
+_E = r"(?![\w-])"           # word end
+_PHONETIC_LATIN: list[tuple[re.Pattern, str]] = [(re.compile(p, re.I), r) for p, r in [
+    # "how many": yattana / ethna / eththana -> ethana
+    (_W + r"(?:yattana|yaththana|yathana|yatthana|yettana|ettana|ethna|ethtana|eththana|ethanai|eththanai|enthana)" + _E, "ethana"),
+    # "people" after a count word: pedu / peyru / beru -> peru
+    (r"(?<=\bethana\s)(?:pedu|peyru|pearu|beru|peeru|peru|per)" + _E, "peru"),
+    (r"(?<=\bevlo\s)(?:pedu|peyru|pearu|beru|peeru)" + _E, "peru"),
+    # "are there (people)": birukavu / irukagaa / irukaanga -> irukanga
+    (_W + r"(?:birukavu|birukanga|irukagaa|irukaga|irukagha|irukkaga|irukkanga|irukaanga|irukkaanga|irukangaa|"
+          r"irukangal|irukkangal|irukangala|iruganga|irukkangale)" + _E, "irukanga"),
+    # ... and "irukku" when it is about people ("ethana peru irukku", "ethana staff irukku")
+    (r"(?<=\bethana\s)((?:peru|per|staff|aalu|members?|people)\s+)irukk?u" + _E, r"\1irukanga"),
+    # "how many people are there" with no other subject = the staff ("ethana peru irukanga" -> "ethana staff irukanga")
+    (r"^(?!.*\b(?:applicants?|candidates?|customers?|followers?|visitors?|members?|reviews?|walk-?ins?|apply|"
+     r"vandhanga|vanthanga|varala|leave|absent)\b)(.*?)\b(ethana|evlo)\s+(?:peru|per)\s+(irukanga)\b", r"\1\2 staff \3"),
+    # "today": inikkum / inikku / innikum / ennaiku -> inniku
+    (_W + r"(?:inikkum|inikku|inikum|iniku|innikum|innikkum|innikku|innaikum|ennaiku|ennaikku|inaikum)" + _E, "inniku"),
+    # "who are you": ni yari / nee yru / nii yaaru -> nee yaaru
+    (r"^\s*(?:ni|nee|nii|nie)\s+(?:yari|yru|yaru|yaari|yaaru|yaar|yarru|yaru\s+nee)\s*([?.!]*)\s*$", r"nee yaaru\1"),
+    # "with us": namagite / namma kitta / enga kitte -> enga kitta
+    (_W + r"(?:namagite|namakitte|namakitta|namagitta|nammakitta|namma\s+kitta|namma\s+kitte|namakku\s+kitta|"
+          r"enga\s+kitte|engakitta|engakitte|enkitta)" + _E, "enga kitta"),
+    # "who is absent today": innu yarum vanthu varugira / innu yaaru varala -> inniku yaaru varala
+    (_W + r"(?:innu|inu|ennu|enna|inniku|innaiku|inaiku|inniki|innaikku|today)\s+(?:yaaru|yarum|yaarum|yaru|yaar|yaare|who)\s+"
+          r"(?:vanthu\s+|vandhu\s+)?(?:varala|varalai|varale|varla|varalaya|varugira|varugirathu|varuga|varalla|varalae|vara\s+illa)" + _E,
+     "inniku yaaru varala"),
+]]
+_PHONETIC_TAMIL: list[tuple[re.Pattern, str]] = [(re.compile(p), r) for p, r in [
+    # "how many people are there": எத்தனை பேரு இருக்காங்க / எத்தனை பேர்யிருக்காங்க -> எத்தனை ஊழியர்கள்
+    (r"(?:எத்தனை|எத்தினை|யத்தனை|எத்தன)\s*(?:பேரு|பேரி|பேர்|பேர)\s*(?:(?:ய்)?\s*இருக்காங்க\S*|யிருக்காங்க\S*|இருக்கிறார்கள்|இருக்காங்கள்|உள்ளனர்)",   # "are there" is required
+     "எத்தனை ஊழியர்கள்"),
+    # "who are you": நீ யாரு / நியாரு / மியாரு (the whole question) -> நீ யார்
+    (r"^\s*(?:(?:நீ|நி|நீங்க|மி)\s*யாரு|நியாரு|மியாரு|நீயாரு|நியார்)\s*([?.!]*)\s*$", r"நீ யார்\1"),
+    # "who is absent today": இன்றுக்கு யார் வரலை / இன்று யாரும் வரலேன் / எனக்கு யார வரவல்லை -> இன்று யார் வரவில்லை
+    (r"(?:இன்றுக்கு|இன்னிக்கு|இன்னைக்கு|இனிக்கு|இன்று|எனக்கு)\s*(?:யாரும்|யாரை|யாரு|யார்|யார)\s*"
+     r"(?:வந்து\s*)?(?:வரவில்லை|வரவல்லை|வரவில்ல|வரலேன்|வரல்ல|வரலை|வரலே|வரல)\S*", "இன்று யார் வரவில்லை"),
+    # "with us": நம்ம கிட்ட / நமக்கிட்ட / எங்க கிட்ட -> எங்களிடம்
+    (r"(?:நம்ம|நமக்|நம|எங்க)\s*கிட்ட(?:யே)?", "எங்களிடம்"),
+]]
+# the assistant's keywords: a spoken word one sound away from one of these is read as it ("attendence" ->
+# "attendance", "sambalm" -> "sambalam"). Short words, names and dishes never change (length / first letter / ratio).
+VOCAB = sorted({
+    "irukanga", "irukku", "kaattu", "kaatunga", "sollunga", "sollu", "ethana", "yaaru", "varala", "varalai",
+    "attendance", "salary", "sambalam", "applicants", "applicant", "interview", "leave", "staff", "sales", "maasam",
+    "inniku", "naalaiku", "nethu", "pending", "bills", "expenses", "expense", "profit", "balance", "reviews", "rating",
+    "customers", "orders", "payment", "payments", "subscription", "address", "timing", "offers", "offer", "poster",
+    "video", "dishes", "menu", "price", "vilai", "category", "available", "kadai", "vikka", "vithathu", "vyabaram",
+    "evlo", "enna", "eppo", "engae", "yenga", "vandhanga", "vanthanga", "pannunga", "podunga", "hiring", "vacancy",
+    "vacancies", "candidates", "candidate", "shortlist", "employees", "account", "accounts", "bank", "summary",
+    "walk-ins", "visits", "shares", "views", "followers", "profile", "logo", "today", "yesterday", "month", "week",
+})
+# everyday words that sit one sound away from a keyword above and mean something else: never changed
+# ("vaikka" = to keep / name, not "vikka" = sold; "review" = one review, not "reviews")
+_KEEP = {
+    "review", "rating", "ratings", "order", "bill", "dish", "share", "view", "visit", "follower", "applicant", "offer",
+    "vaikka", "vaika", "vaikkalaam", "vaikalaam", "vaikanum", "vaikkanum", "vachu", "vechu", "irukka", "irukkum",
+    "irunthu", "irundhu", "irukkaanga", "pannu", "panna", "pannanum", "pannala", "podala", "kudukala", "sollala",
+    "pona", "ponga", "poren", "pora", "poranga", "vandhu", "vanthu", "vara", "varum", "varuvanga", "vandha", "vantha",
+    "enakku", "unakku", "ungalukku", "ennoda", "unnoda", "kadaisi", "first", "latest", "last", "total", "motham",
+    "sollu", "kelu", "theriyum", "theriyala", "mudiyum", "mudiyala", "venum", "venaam", "seri", "sariya", "romba",
+    "konjam", "naalu", "anju", "ellam", "ellaa", "ellarum", "yaarum", "yaaru", "edhu", "ethu", "enga", "inga",
+    "angae", "ingae", "staffs", "sale", "price", "prices", "salaries", "leaves", "expense", "hire", "hired",
+}
+_VOCAB_SET = set(VOCAB)
+_LATIN_WORD = re.compile(r"(?<![\w-])[A-Za-z]{5,}(?![\w-])")
+
+
+def _fuzzy_word(m: re.Match) -> str:
+    w = m.group(0)
+    low = w.lower()
+    if low in _VOCAB_SET or low in _KEEP or low in _ALL_MAP or w[0].isupper() and m.start() > 0:   # known / a Name
+        return w
+    import difflib
+    close = [c for c in difflib.get_close_matches(low, VOCAB, n=2, cutoff=0.84) if c[0] == low[0]]
+    return close[0] if len(close) == 1 or (close and difflib.SequenceMatcher(None, low, close[0]).ratio() >= 0.9) else w
+
+
+def phonetic(text: str, fuzzy: bool = True) -> str:
+    """Spoken-question sound-alikes -> the words the rules understand:
+        "yattana pedu irukanga" -> "ethana peru irukanga"     "ni yari" -> "nee yaaru"
+        "innu yarum vanthu varugira" -> "inniku yaaru varala"  "namagite" -> "enga kitta"
+        "எத்தனை பேரு இருக்காங்க" -> "எத்தனை ஊழியர்கள்"           "நியாரு" -> "நீ யார்"
+    fuzzy: also fix a keyword one sound away ("attendence" -> "attendance"). Never changes the language of a
+    question, and leaves anything it does not recognise as it was."""
+    t = text or ""
+    if not t.strip():
+        return t
+    for rx, rep in _PHONETIC_TAMIL:
+        t = rx.sub(rep, t)
+    for rx, rep in _PHONETIC_LATIN:
+        t = rx.sub(rep, t)
+    if fuzzy:
+        t = _LATIN_WORD.sub(_fuzzy_word, t)
+    return re.sub(r"[ \t]{2,}", " ", t).strip()
+
+
+# ---------------------------------------------------------------- Tamil-script speech -> Tanglish
+# Whisper (language="ta") writes spoken Tanglish in Tamil script, English words included:
+#   "எனக்கு ஆஃபர் போஸ்ட் கிரியேட் பண்ணு"  ->  "enakku offer poster create pannu"
+# English words written in Tamil script -> the English word (these decide that a sentence is Tanglish)
+TA_LOANWORDS: dict[str, str] = {
+    "ஆஃபர்": "offer", "ஆபர்": "offer", "ஆஃப்பர்": "offer", "ஆப்பர்": "offer", "ஆஃபர்ஸ்": "offers", "ஆப்ஃபர்": "offer",
+    "போஸ்டர்": "poster", "போஸ்டர்ஸ்": "posters", "போஸ்ட்": "post", "போஸ்டு": "post", "போஸ்ட்ஸ்": "posts",
+    "பேனர்": "banner", "வீடியோ": "video", "விடியோ": "video", "வீடியோஸ்": "videos", "ரீல்ஸ்": "reels", "ரீல்": "reel",
+    "கிரியேட்": "create", "க்ரியேட்": "create", "கிரியேட்டு": "create", "மேக்": "make", "ஜெனரேட்": "generate",
+    "சேல்ஸ்": "sales", "சேல்": "sale", "சேல்சு": "sales", "ஸ்டாஃப்": "staff", "ஸ்டாப்": "staff", "ஸ்டாஃப்ஸ்": "staff",
+    "ஸ்டாஃபு": "staff", "லிஸ்ட்": "list", "லிஸ்டு": "list", "டிஷ்": "dish", "டிஷ்ஷு": "dish", "மெனு": "menu",
+    "ப்ரைஸ்": "price", "பிரைஸ்": "price", "ரேட்": "rate", "ரேட்டு": "rate", "சேலரி": "salary", "சாலரி": "salary",
+    "லீவ்": "leave", "லீவு": "leave", "டிஸ்கவுண்ட்": "discount", "டிஸ்கவுன்ட்": "discount",
+    "ஆர்டர்": "order", "ஆர்டர்ஸ்": "orders", "ஆர்டரு": "order", "பேமெண்ட்": "payment", "பேமென்ட்": "payment",
+    "ஜாப்": "job", "ஜாபு": "job", "டோட்டல்": "total", "ரிப்போர்ட்": "report", "அக்கவுண்ட்": "account",
+    "அக்கவுன்ட்": "account", "பேங்க்": "bank", "பேலன்ஸ்": "balance", "ப்ராஃபிட்": "profit", "ப்ராபிட்": "profit",
+    "டுடே": "today", "ஷோ": "show", "கேண்டிடேட்": "candidate", "கேண்டிடேட்ஸ்": "candidates",
+    "இன்டர்வியூ": "interview", "இண்டர்வியூ": "interview", "அட்டெண்டன்ஸ்": "attendance", "அட்டென்டன்ஸ்": "attendance",
+    "ஆட்": "add", "டெலீட்": "delete", "டிலீட்": "delete", "ரிமூவ்": "remove", "அப்டேட்": "update",
+    "ஸ்டாக்": "stock", "ப்ரொஃபைல்": "profile", "ப்ரொபைல்": "profile", "லோகோ": "logo", "ப்ளீஸ்": "please",
+    "ஓகே": "ok", "பர்சென்ட்": "percent", "பெர்சென்ட்": "percent", "பர்சண்ட்": "percent",
+    "எக்ஸ்பென்ஸ்": "expense", "எக்ஸ்பென்சஸ்": "expenses", "கஸ்டமர்": "customer",
+    "கஸ்டமர்ஸ்": "customers", "ரிவ்யூ": "review", "ரிவ்யூஸ்": "reviews", "ரேட்டிங்": "rating", "டாப்": "top",
+    "பெஸ்ட்": "best", "செல்லிங்": "selling", "வீக்": "week", "மந்த்": "month", "இயர்": "year", "நியூ": "new",
+    "ஷாப்": "shop", "அட்ரஸ்": "address", "டைம்": "time", "ஹெல்ப்": "help", "இங்கிலீஷ்": "english",
+    # dishes
+    "பிரியாணி": "biryani", "பிரியாணிக்கு": "biryani ku", "பிரியானி": "biryani", "பிரியானை": "biryani",
+    "பிரியாணை": "biryani", "பிரியானைக்கு": "biryani ku", "பிரியாணைக்கு": "biryani ku", "பிரியானிக்கு": "biryani ku", "சிக்கன்": "chicken", "மட்டன்": "mutton", "தோசை": "dosa",
+    "தோசா": "dosa", "மசாலா": "masala", "இட்லி": "idli", "பரோட்டா": "parotta", "புரோட்டா": "parotta", "வடை": "vada",
+    "பூரி": "poori", "பானிபூரி": "pani poori", "ஃப்ரைட்": "fried", "ரைஸ்": "rice", "நூடுல்ஸ்": "noodles", "ஜூஸ்": "juice",
+    "டீ": "tea", "காபி": "coffee", "பிஷ்": "fish", "ஃபிஷ்": "fish", "எக்": "egg", "பனீர்": "paneer",
+}
+# everyday Tamil words -> the usual Tanglish spelling (only used once a sentence is known to be Tanglish)
+TA_COMMON: dict[str, str] = {
+    "பண்ணு": "pannu", "பண்ணுங்க": "pannunga", "பண்ணனும்": "pannanum", "பண்ணி": "panni", "பண்ண": "panna",
+    "போடு": "podu", "போடுங்க": "podunga", "போடணும்": "podanum", "போட": "poda", "எனக்கு": "enakku", "எனக்": "enakku",
+    "இன்னிக்கு": "inniku", "இன்னைக்கு": "inniku", "இனிக்கு": "inniku", "இனைக்கு": "inniku", "இன்று": "inniku", "இன்னிக்": "inniku", "நாளைக்கு": "naalaiku",
+    "எவ்வளவு": "evlo", "எவ்ளோ": "evlo", "எவ்ளவு": "evlo", "என்ன": "enna", "எத்தனை": "ethana", "எது": "ethu",
+    "யாரு": "yaaru", "யார்": "yaaru", "காட்டு": "kaattu", "காட்டுங்க": "kaattunga", "சொல்லு": "sollu",
+    "சொல்லுங்க": "sollunga", "ஒரு": "oru", "வேணும்": "venum", "வேண்டும்": "venum", "வேணாம்": "venaam",
+    "வேண்டாம்": "venaam", "மாசம்": "maasam", "போன": "pona", "பொன": "pona", "இருக்கு": "irukku", "இருக்கா": "irukka",
+    "ஆச்சு": "aachu", "கொடு": "kudu", "குடு": "kudu", "குடுங்க": "kudunga", "தா": "tha", "நான்": "naan", "நா": "naa",
+    "இப்போ": "ippo", "இப்ப": "ippo", "அதுக்கு": "adhukku", "இதுக்கு": "idhukku", "அது": "adhu", "இது": "idhu",
+    "மட்டும்": "mattum", "எல்லாம்": "ellam", "எல்லா": "ella", "சரி": "seri", "ஆமா": "aama", "இல்ல": "illa",
+    "இல்லை": "illa", "பத்து": "10", "இருபது": "20", "ஐம்பது": "50", "நூறு": "100", "ரெண்டு": "rendu", "ரெண்டும்": "rendum",
+    "சம்பளம்": "salary", "லாபம்": "profit", "தமிழ்": "tamil", "சதவீதம்": "percent", "ரூபாய்": "rupees",
+    "ரூபா": "rupees", "க்கு": "ku", "கு": "ku", "ல": "la", "பேரு": "peru", "பெயர்": "peyar", "புது": "pudhu", "புதுசா": "pudhusa",
+}
+_TA_SUFFIXES = (("க்கு", " ku"), ("ுக்கு", "u ku"), ("கு", " ku"), ("ல", " la"), ("லே", " la"), ("ோட", " oda"),
+                ("ஓட", " oda"), ("ஸ", ""))
+_TA_WORD = re.compile(r"[\u0B80-\u0BFF]+")
+
+_TA_CONS = {"க": "k", "ங": "ng", "ச": "s", "ஞ": "nj", "ட": "d", "ண": "n", "த": "th", "ந": "n", "ப": "p", "ம": "m",
+            "ய": "y", "ர": "r", "ல": "l", "வ": "v", "ழ": "zh", "ள": "l", "ற": "r", "ன": "n", "ஜ": "j", "ஷ": "sh",
+            "ஸ": "s", "ஹ": "h"}
+_TA_SIGN = {"ா": "aa", "ி": "i", "ீ": "ee", "ு": "u", "ூ": "oo", "ெ": "e", "ே": "e", "ை": "ai", "ொ": "o", "ோ": "o",
+            "ௌ": "au", "்": ""}
+_TA_VOWEL = {"அ": "a", "ஆ": "aa", "இ": "i", "ஈ": "ee", "உ": "u", "ஊ": "oo", "எ": "e", "ஏ": "e", "ஐ": "ai", "ஒ": "o",
+             "ஓ": "o", "ஔ": "au"}
+
+
+def _romanize(word: str) -> str:
+    """A Tamil-script word in Latin letters, the way it is usually typed in Tanglish ("பார்த்து" -> "paarthu")."""
+    out, i = [], 0
+    while i < len(word):
+        ch = word[i]
+        nxt = word[i + 1] if i + 1 < len(word) else ""
+        if ch == "ஃ":                                   # ஃப = f, ஃ alone ~ h
+            out.append("f" if nxt == "ப" else "h")
+            i += 2 if nxt == "ப" else 1
+            if nxt == "ப" and i < len(word) and word[i] in _TA_SIGN:
+                out.append(_TA_SIGN[word[i]]); i += 1
+            elif nxt == "ப":
+                out.append("a")
+            continue
+        if ch in _TA_CONS:
+            out.append(_TA_CONS[ch])
+            if nxt in _TA_SIGN:
+                out.append(_TA_SIGN[nxt]); i += 2
+            else:
+                out.append("a"); i += 1
+            continue
+        out.append(_TA_VOWEL.get(ch, ch if ch not in "\u0BCD" else ""))
+        i += 1
+    s = "".join(out)
+    return s.replace("dd", "tt").replace("rr", "tr")
+
+
+def _ta_word(word: str) -> str | None:
+    """A dictionary word, or a dictionary word + a case ending ("பிரியாணிக்கு" -> "biryani ku"); None if unknown."""
+    hit = TA_LOANWORDS.get(word) or TA_COMMON.get(word)
+    if hit:
+        return hit
+    for suf, latin in _TA_SUFFIXES:
+        if word.endswith(suf) and len(word) > len(suf) + 1:
+            stem = word[: -len(suf)]
+            base = TA_LOANWORDS.get(stem) or TA_LOANWORDS.get(stem + "்") or TA_COMMON.get(stem)
+            if base:
+                return base + latin
+    return None
+
+
+# Whisper often mishears the media words themselves on Tamil speech: known mishearings, then sound shapes
+TA_MISHEARD: dict[str, str] = {
+    "காப்பிற்கு": "offer", "காப்பிற்குப்": "offer", "ஆப்பிற்கு": "offer", "ஆப்பிற்குப்": "offer",
+    "ஆஃபிற்கு": "offer", "ஆஃபருக்கு": "offer", "ஆஃபருக்குப்": "offer",
+    "அவ்வார்": "offer", "அவ்வர்": "offer", "ஆவர்": "offer", "ஆத்திற்கு": "offer", "ஆப்ருக்கு": "offer",
+    "ஒப்பர்": "offer", "ஓவர்": "offer", "ஆப்பரு": "offer",
+    "கோஷ்ட்டு": "poster", "போஷ்ட்டு": "poster", "கோஸ்ட்": "poster", "போஷ்டர்": "poster", "கோஸ்டர்": "poster",
+    "போஸ்ட்டர்": "poster", "போஷ்ட்": "poster", "போஷ்ட்ர": "poster", "போஸ்ட்ர": "poster", "போஷ்டர": "poster", "போஸ்ட்டு": "poster", "பாஸ்டர்": "poster",
+    "விடியோ": "video", "வீடியோவ": "video", "பீடியோ": "video", "வீரியோ": "video",
+    "கிரியேட்டு": "create", "கிரியே": "create", "க்ரியேட்டு": "create", "கிரியேடு": "create", "கிரியா": "create",
+}
+# the sound of a romanized word ("avvaar", "koshttu", "viidiyo", "kiriyet") -> the English media word
+_PHONETIC = (
+    (re.compile(r"(?:a|aa|o|oo)(?:v{1,2}|f{1,2}|p{1,2}|hp|fp)(?:a|aa|e)?r(?:u)?"), "offer"),
+    (re.compile(r"(?:p|k|b|g)(?:o|oo|aa)(?:s|sh)(?:t|d){1,2}(?:a|e|u)?(?:r|ar|er|ra)?u?"), "poster"),
+    (re.compile(r"(?:v|b|w|p)(?:i|ee)(?:d|t|r){1,2}(?:i)?y?o{1,2}(?:v?a)?"), "video"),
+    (re.compile(r"k(?:i|u)?r(?:i|ee)?y(?:e|ae|a)(?:t|d){0,2}(?:u)?"), "create"),
+)
+# words that make a sound-alike believable: a media request has an action, a second media word or a number
+_MEDIA_CONTEXT = {"offer", "poster", "video", "create", "discount", "pannu", "pannunga", "podu", "podunga", "venum",
+                  "reels", "banner", "make", "generate", "post", "percent", "biryani ku"}
+
+
+def _phonetic(word: str) -> str | None:
+    word = re.sub(r"(?<=கு)ப்$", "", word)                 # "காப்பிற்குப் போடு": the joining ப் of the next word
+    hit = TA_MISHEARD.get(word)
+    if hit:
+        return hit
+    for suf in ("க்கு", "கு"):                              # "அவ்வாருக்கு" -> offer
+        if word.endswith(suf) and TA_MISHEARD.get(word[: -len(suf)]):
+            return TA_MISHEARD[word[: -len(suf)]]
+    rom = _romanize(word)
+    for rx, eng in _PHONETIC:
+        if rx.fullmatch(rom) or rx.fullmatch(re.sub(r"(?:u?kku|ku)$", "", rom)):
+            return eng
+    return None
+
+
+def _media_guesses(text: str) -> dict[str, str]:
+    """Misheard media words in a sentence {tamil word: english}, but only when the sentence reads as a media request:
+    at least two media / action words in all (a sound-alike alone could be an ordinary Tamil word)."""
+    words = _TA_WORD.findall(text or "")
+    known = [(_ta_word(w) or "") for w in words]
+    guesses = {w: g for w, k in zip(words, known) if not k for g in [_phonetic(w)] if g}
+    context = sum(1 for k in known if k in _MEDIA_CONTEXT) + len(guesses) + bool(re.search(r"\d", text or ""))
+    return guesses if guesses and context >= 2 else {}
+
+
+def has_ta_loanword(text: str) -> bool:
+    """True when Tamil-script text contains English words written in Tamil script ("ஆஃபர்", "சேல்ஸ்" ...)."""
+    for w in _TA_WORD.findall(text or ""):
+        if w in TA_LOANWORDS or any(w.endswith(s) and (w[: -len(s)] in TA_LOANWORDS or w[: -len(s)] + "்" in TA_LOANWORDS)
+                                    for s, _ in _TA_SUFFIXES if len(w) > len(s) + 1):
+            return True
+    return bool(_media_guesses(text))
+
+
+def from_tamil_script(text: str) -> str:
+    """Tanglish spoken / written in Tamil script -> Latin Tanglish:
+        "எனக்கு ஆஃபர் போஸ்ட் கிரியேட் பண்ணு" -> "enakku offer poster create pannu"
+        "இன்னிக்கு சேல்ஸ் எவ்வளவு"           -> "inniku sales evlo"
+    Only when the sentence has an English word in Tamil script: plain Tamil ("இன்று விற்பனை எவ்வளவு") is returned as
+    it is, because the assistant reads (and answers) pure Tamil natively."""
+    # Whisper sometimes writes the "f" sound with the Arabic letter ف inside a Tamil word ("ஆفர்" = ஆஃபர்)
+    t = re.sub(r"ف", "ஃப", text or "")
+    if not _TA_WORD.search(t) or not has_ta_loanword(t):
+        return text or ""
+    guesses = _media_guesses(t)
+    out = _TA_WORD.sub(lambda m: _ta_word(m.group(0)) or guesses.get(m.group(0)) or _romanize(m.group(0)), t)
+    # "offer post" / "post create pannu" spoken for a poster -> "poster"; a job post stays "job post"
+    if not re.search(r"\b(job|jobs|vela|velai|hiring|vacancy)\b", out, re.I):
+        out = re.sub(r"\b(offer|discount|dish|biryani|dosa|video)(\s+)post\b", r"\1\2poster", out, flags=re.I)
+        out = re.sub(r"\bpost(\s+(?:create|make|podu|pannu|venum|ready))", r"poster\1", out, flags=re.I)
+    else:
+        out = re.sub(r"\bposter\b(?=\s+(?:podu|pannu|create|venum))", "post", out, flags=re.I) \
+            if re.search(r"\b(job|jobs)\s+poster\b", out, re.I) else out
+    out = re.sub(r"(\d)\s*percent\b", r"\1%", out)
+    return re.sub(r"\s{2,}", " ", out).strip()
+
+
+def terms(text: str) -> set[str]:
+    """The canonical terms a question mentions: {"sales", "how much"} for "inniku galla evlo aachu"."""
+    t = text or ""
+    found = {_ALL_MAP[re.sub(r"\s+", " ", m.group(1).lower())] for m in _ALL_RX.finditer(t)}
+    if _STAFF_PHRASE.search(t):
+        found.add("staff")
+    if _KURAI.search(t):
+        found.add("discount")
+    return found

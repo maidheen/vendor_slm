@@ -10,6 +10,7 @@ and must never contain an error or stack trace.
 from __future__ import annotations
 import os, tempfile
 os.environ["SLM_NAMES_FILE"] = os.path.join(tempfile.gettempdir(), "slm_test_names.json")   # never the real names file
+os.environ["SLM_UNRECOGNIZED_LOG"] = os.path.join(tempfile.gettempdir(), "slm_unrecognized_test.jsonl")   # never the real log
 
 import json
 import re
@@ -628,8 +629,8 @@ def scenarios():
     yield 1, "hr", [("innikuu ethunai peru vanthurakangaa", has("staff yaarum illa", "no staff")), ("how many staff today present", has("no staff")),
                     ("namma kitta evlo staff irukangaa", num(0)), ("staff eppdi hire pannurathu", has("job post")),
                     ("how to hire staffs", has("job post")), ("naa onkitta enna qustionslam kekaa mudiyum", has("kekkalam")),
-                    ("new staff add pannu", every("phone number", "job post")), ("neththu evlo per vanthanga", has("staff yaarum illa"))]
-    yield 2, "hr", [("innikuu ethunai peru vanthurakangaa", every("attendance podala", "7 staff")), ("how many staff today present", has("not marked")),
+                    ("new staff add pannu", every("Pudhu candidate add pannava", "job post podava")), ("neththu evlo per vanthanga", has("staff yaarum illa"))]
+    yield 2, "hr", [("innikuu ethunai peru vanthurakangaa", every("attendance innum podala", "7 staff")), ("how many staff today present", has("not marked")),
                     ("eppadi job post podurathu", has("job post podunga")), ("december 2 evlo per vandhurukanga", has("Tawfeeq")),
                     ("staff ah remove pannu", has("remove panna mudiyaadhu"))]
     yield 2, "hr", [("hey naa onukuu oru name vaikka pora", has("Enna peru")), ("lov", has("Ini en peru Lov")),
@@ -768,6 +769,77 @@ def scenarios():
     yield 20, "hr", [("staff count sollu", num(0)), ("avngaa names enna", listed(0))]
     d20 = one("SELECT COUNT(*) FROM menu_items WHERE vendor_id=20")
     yield 20, "secretary", [("evlo dishes irukku", num(d20)), ("list kaattu", listed(d20))]
+    # ---- live test: who came today (present), not the staff total; check-ins; the names of all 5 assistants ----
+    today_marked = one("SELECT COUNT(*) FROM attendance WHERE vendor_id=2 AND attendance_date=CURDATE()")
+    last_day = one("SELECT MAX(attendance_date) FROM attendance WHERE vendor_id=2 AND attendance_date<=CURDATE()")
+    last_n = one("SELECT COUNT(DISTINCT staff_id) FROM attendance WHERE vendor_id=2 AND is_leave=0 AND attendance_date=%s", last_day)
+    came = (lambda a: (("not marked" in a or "பதிவு செய்யப்படவில்லை" in a or "podala" in a) and f"{last_n} " in a,
+                       f"today not marked + last day {last_day}: {last_n} came")) if not today_marked else has("came", "வந்துள்ளனர்", "vandhirukkanga")
+    yield 2, "hr", [(q, came) for q in (
+        "இன்று யார் வந்து இருக்கிறான்?", "இன்று யார் வந்திருக்கிறார்கள்", "how many staff today coming our shop",
+        "today attendance", "inniku yaaru vanthurukanga", "who came today")]
+    d4 = one("SELECT COUNT(DISTINCT staff_id) FROM attendance WHERE vendor_id=2 AND is_leave=0 AND attendance_date='2026-12-04'")
+    yield 2, "hr", [("december 4 attendance", has(f"{d4} of {staff} staff came")),
+                    ("dec 4 la yaaru vandhanga", has(f"{staff} staff la {d4} per vandhirukkanga")),
+                    ("who is absent today", has("absent", "not marked")),            # the absent question is unchanged
+                    ("staff evlo peru", num(staff))]                                # and the staff count too
+    checkin = has("right here", "இங்கேதான் இருக்கேன்", "ingae dhaan irukken")
+    for role in ("secretary", "hr", "sales", "accounting", "admin"):
+        yield 2, role, [("டேய் இருக்கிறாயா?", checkin), ("உயிருடன் இருக்கிறாயா", checkin), ("are you there", checkin),
+                        ("dei irukkiya", checkin)]
+    all5 = lambda a: (all(n in a for n in ("Personal Secretary", "HR Manager", "Sales Manager", "Accounting", "Admin Manager"))
+                      and "sold" not in a and "top selling" not in a.lower(), "the 5 assistants' names, not sales figures")
+    yield 2, "sales", [("what is your name HR name and sales manager name account manager name admin manager name", all5)]
+    yield 2, "secretary", [("ella agent name sollu", all5), ("all agents names", all5)]
+    yield 2, "hr", [("ella manager peru enna", all5), ("unga name enna", has("HR Manager"))]   # own name: unchanged
+    yield 2, "sales", [("top selling dishes", has("sold"))]                             # "sales" questions still work
+    # ---- live test: what customers like most = top-selling dishes, answered in the Sales tab ----
+    yield 2, "sales", [(q, has("top selling dishes", "adhigam vithadhu")) for q in (
+        "which items do customers like the most", "which items do customers like the most lately", "popular items",
+        "customer favorite items", "customers favourite dishes", "most liked dishes", "customers ku romba pidicha dish")]
+    yield 2, "secretary", [("which items do customers like the most", goes_to("sales"))]
+    # ---- voice input: Whisper's sound-alikes reach the same answer as the typed question ----
+    staff_n = num(staff)
+    yield 2, "hr", [(q, staff_n) for q in (
+        "yattana pedu irukanga", "ethna peru birukavu", "ethana peru irukagaa", "ethana peru irukku",
+        "namagite ethana peru irukanga", "namma kitta ethana staff irukku", "enga kitta ethana staff irukanga",
+        "எத்தனை பேரு இருக்காங்க", "எத்தனை பேர்யிருக்காங்க")]
+    absent = has("varala", "absent", "attendance", "வரவில்லை", "வருகை")
+    yield 2, "hr", [(q, absent) for q in (
+        "innu yarum vanthu varugira", "innu yaaru varala", "inniku yaaru varala",
+        "இன்றுக்கு யார் வரலை", "இன்று யாரும் வரலேன்", "எனக்கு யார வரவல்லை")]
+    yield 2, "secretary", [(q, has("Personal Secretary", "தனிப்பட்ட செயலாளர்")) for q in (
+        "ni yari", "nee yru", "nee yaaru", "நியாரு", "மியாரு", "நீ யாரு")]
+    yield 2, "sales", [("inniku saeles evlo", has("sales", "bills")), ("reviws evlo irukku", num(reviews))]
+    yield 2, "accounting", [("pendng bills evlo", has("pending bills"))]
+    yield 2, "hr", [("attendence kaattu", has("attendance")), ("aplicants evlo", num(apps))]
+    yield 2, "admin", [("subscripton enna", has("ubscription"))]
+    # ---- live test: a flow keeps the language it was started in; mid-flow name fixes; noise words (always "no") ----
+    en_price = lambda name: has(f"What is the price of {name} (in rupees)?")
+    yield 2, "secretary", [
+        ("I want to add a new dish", has("Which dish would you like to add?")),
+        ("mushroom biryani", en_price("Mushroom Biryani")),                 # no English word in it: still English
+        ("120", has("Which category should Mushroom Biryani go in?")),
+        ("no", has("No changes have been made"))]
+    yield 2, "secretary", [
+        ("I want to add a new dish", has("Which dish would you like to add?")),
+        ("maasam biryani", en_price("Maasam Biryani")),                     # "maasam" looks Tanglish: still English
+        ("not maasam biryani it's mashroom biryani", has("Got it, updated to Mushroom Biryani. What is the price of Mushroom Biryani")),
+        ("120", has("Which category should Mushroom Biryani go in?")),
+        ("no", has("No changes have been made"))]
+    yield 2, "secretary", [
+        ("naa pudhu dish add pannanum", has("Enna dish add pannanum")),
+        ("maasam biryani", has("Maasam Biryani oda vilai")),
+        ("illa maasam biryani illa mushroom biryani", has("'Mushroom Biryani' nu maathitten", "Mushroom Biryani oda vilai")),
+        ("no", has("change um pannala"))]
+    yield 2, "secretary", [
+        ("add a new dish", has("Which dish would you like to add?")),
+        ("stay", has("Which dish would you like to add?")), ("wait", has("Which dish would you like to add?")),
+        ("hello", has("Which dish would you like to add?")), ("no", has("No changes have been made"))]
+    yield 2, "secretary", [
+        ("இன்று காப்பிற்குப் போடு", has("எந்த உணவுக்கு ஆஃபர் வேண்டும்")),        # Whisper's "காப்பிற்கு" = offer
+        ("stay", has("எந்த உணவுக்கு")),
+        ("no", has("ரத்து செய்யப்பட்டது"))]
 
 
 def failure_tests():
@@ -786,7 +858,7 @@ def failure_tests():
         for q_, check in MENU_FLOWS:
             out.append((f"Ollama down: menu: {q_}", m.ask(q_), check))
         out.append(("Ollama down: question is not an add", m.ask("new dishes enna irukku"),
-                    lambda a: ("peyar enna" not in a, "started an add for a question")))
+                    lambda a: ("peyar sollunga" not in a.lower(), "started an add for a question")))
         out.append(("menu unchanged after cancelled flows", str(one("SELECT COUNT(*) FROM menu_items WHERE vendor_id=2")),
                     lambda a: (a == str(before), "the menu changed")))
     finally:
@@ -819,6 +891,166 @@ def failure_tests():
     return out
 
 
+def warm_tests():
+    """Conversational quality: warm, insight-first replies with one next step - every figure from ziddu_db."""
+    import inspect
+    out = []
+
+    def lacks(good, *bad):
+        return lambda a: (good.lower() in a.lower() and not any(b.lower() in a.lower() for b in bad), f"needs {good!r}, never {bad}")
+    paid_n = one("SELECT COUNT(*) FROM bills WHERE vendor_id = 2 AND payment_status IN ('paid', 'success')")
+    paid_s = float(one("SELECT COALESCE(SUM(total_price), 0) FROM bills WHERE vendor_id = 2 AND payment_status IN ('paid', 'success')"))
+    pend_n = one("SELECT COUNT(*) FROM bills WHERE vendor_id = 2 AND payment_status = 'pending'")
+    pend_s = float(one("SELECT COALESCE(SUM(total_price), 0) FROM bills WHERE vendor_id = 2 AND payment_status = 'pending'"))
+    staff_n = one("SELECT COUNT(*) FROM staff WHERE vendor_id = 2")
+    today_n = one("SELECT COUNT(*) FROM bills WHERE vendor_id = 2 AND payment_status IN ('paid', 'success') AND DATE(created_at) = CURDATE()")
+    name = one("SELECT business_name FROM vendors WHERE id = 2")
+
+    def warm(lang, *figures, ask=True):
+        """the exact figures, the right language, and (ask) a closing question = one next step, 2-6 sentences"""
+        def c(a):
+            miss = [f for f in figures if round(float(f), 2) not in nums(a)]
+            if miss:
+                return False, f"missing figures {miss}"
+            if L.detect(a) != lang:
+                return False, f"wrong language {L.detect(a)}"
+            if ask and not a.rstrip().endswith("?"):
+                return False, "no next-step question at the end"
+            n = len(re.findall(r"[.!?](?:\s|$)", a.split("\n")[-1] if "\n" in a else a))
+            return (n <= 6), f"too long for a voice reply ({n} sentences)"
+        return c
+
+    def grounded(*allowed):
+        """no number in the reply that is not a ziddu_db figure (or derived from one: average, percentage, date)"""
+        ok_set = {round(float(x), 2) for x in allowed}
+        def c(a):
+            extra = [n for n in nums(a) if round(n, 2) not in ok_set]
+            return not extra, f"numbers not from the data {extra}"
+        return c
+
+    def both(*cs):
+        def c(a):
+            for f in cs:
+                ok, why = f(a)
+                if not ok:
+                    return ok, why
+            return True, ""
+        return c
+
+    s = Secretary(2, "sales")
+    a = s.ask("inniku sales evlo")
+    if today_n == 0:
+        out.append(("[warm sales] 0 today -> overall total, top dish, poster idea", a,
+                    both(warm(L.TANGLISH, 0, paid_n, paid_s), has("offer poster"), has("Top-selling dish"),
+                         grounded(0, paid_n, paid_s, 50, 1))))
+    else:
+        out.append(("[warm sales] today has sales -> compared with yesterday", a, both(has("Nethu"), has("offer poster"))))
+    r = s.ask("aama")
+    sw = (s.switch_to, s.switch_question)
+    out.append(("[warm sales] 'aama' -> handed to the Personal Secretary to make the poster", r,
+                lambda a: (sw == ("secretary", "offer poster create pannu") and "Personal Secretary" in a, f"switch={sw}")))
+    s.ask("today sales")
+    r = s.ask("no")
+    sw_no = s.switch_to
+    out.append(("[warm sales] 'no' after the suggestion -> a kind reply, nothing done", r,
+                both(has("No problem"), lambda a: (sw_no is None, "should not switch"))))
+    out.append(("[warm sales] English total sales: average + top dish", Secretary(2, "sales").ask("total sales"),
+                warm(L.EN, paid_n, paid_s)))
+    out.append(("[warm sales] Tamil: warm reply stays Tamil", Secretary(2, "sales").ask("இன்று விற்பனை எவ்வளவு"),
+                both(warm(L.TA, paid_n, paid_s) if today_n == 0 else has("நேற்று"), has("போஸ்டர்"))))
+    out.append(("[warm sales] a narrow question (UPI) is answered alone", Secretary(2, "sales").ask("UPI la evlo kaasu vandhuchu"),
+                lacks("", "offer poster")))
+    h = Secretary(2, "hr")
+    out.append(("[warm hr] staff count -> today's attendance + leave offer", h.ask("ethana staff irukanga"),
+                both(warm(L.TANGLISH, staff_n), has("attendance"), has("leave mark pannava"))))
+    out.append(("[warm hr] 'yes' -> the leave flow starts (nothing saved)", h.ask("yes"), has("Yaaru leave")))
+    out.append(("[warm hr] cancel the leave flow", h.ask("cancel"), has("maaththala", "nothing")))
+    h2 = Secretary(2, "hr")
+    h2.ask("how many staff")
+    out.append(("[warm hr] 'tamil la sollu' re-renders the warm reply in Tamil", h2.ask("tamil la sollu"),
+                both(warm(L.TA, staff_n), has("விடுப்ப"))))
+    ac = Secretary(2, "accounting")
+    out.append(("[warm accounting] pending -> collected so far + list offer", ac.ask("pending amount evlo varanum"),
+                both(warm(L.TANGLISH, pend_n, pend_s, paid_n, paid_s), grounded(pend_n, pend_s, paid_n, paid_s))))
+    out.append(("[warm accounting] 'aama' -> the pending bills list", ac.ask("aama"), listed(pend_n, "Bill")))
+    out.append(("[warm accounting] summary -> share collected", Secretary(2, "accounting").ask("accounts summary"),
+                both(warm(L.EN, paid_n, paid_s, pend_n, pend_s), has("%"))))
+    ad = Secretary(2, "admin")
+    out.append(("[warm admin] profile -> shop name, verified, what makes it 100%", ad.ask("profile status"),
+                both(has(name), has("100%"), has("Verified", "verified"))))
+    out.append(("[warm admin] 'my profile' is the profile check", Secretary(2, "admin").ask("my profile"), has("Profile:")))
+    ad.ask("shop verified ah")
+    out.append(("[warm admin] verified -> 'yes' runs the profile check", ad.ask("yes"), has("Profile:")))
+    se = Secretary(2, "secretary")
+    out.append(("[warm secretary] shop details card + poster offer", se.ask("shop details"),
+                both(has(name), has("Category"), has("offer poster"), lambda a: (a.rstrip().endswith("?"), "no question"))))
+    out.append(("[warm secretary] 'yes' -> the guided offer poster starts", se.ask("yes"), has("Which dish", "Endha dish")))
+    out.append(("[warm secretary] cancel the poster", se.ask("cancel"), has("cancel")))
+    out.append(("[warm secretary] active offers -> poster idea", Secretary(2, "secretary").ask("active offers"), has("offer poster")))
+    out.append(("[warm admin] 'en kadai details' -> Personal Secretary, not HR", Secretary(2, "admin").ask("en kadai details"),
+                goes_to("secretary")))
+    m = Secretary(2, "sales").ask("inniku sales evlo, nethu sales evlo")
+    out.append(("[warm] a multi-question reply stays short (no suggestions)", m, lacks("", "offer poster")))
+    src = inspect.getsource(S.Secretary._answer)
+    out.append(("[warm model] Ollama persona: warm, 2-4 voice sentences, no invented numbers", src,
+                lambda a: (all(w in a for w in ("warm and trusted business partner", "2 to 4 short sentences",
+                                                "never write a number that is not in it", "read aloud")), "prompt not updated")))
+    return out
+
+
+def model_setup_tests():
+    """The custom Ollama model + the fine-tuning files, and the rules that no longer depend on the model's guess."""
+    import config as C
+    out = []
+    tr = Path(__file__).resolve().parents[1] / "training"
+    rows = [json.loads(l) for l in (tr / "ziddu_tanglish_train.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    keys_ok = all(set(r) == {"instruction", "input", "output"} for r in rows)
+    roles = {r["output"] for r in rows if r["instruction"].startswith("You are the Ziddu vendor assistant")}
+    para = sum(1 for r in rows if r["instruction"].startswith("Translate"))
+    out.append(("[training] dataset: 1200+ Alpaca rows, all 5 roles, 500+ paraphrases",
+                f"{len(rows)} rows, keys_ok={keys_ok}, roles={sorted(roles)}, translate={para}",
+                lambda a: (len(rows) >= 1200 and keys_ok and roles == set(C.ROLES) and para >= 500, a)))
+    mf = (tr / "Modelfile").read_text(encoding="utf-8")
+    out.append(("[training] local Modelfile: qwen3 base + glossary in every prompt", mf[:80],
+                lambda a: ("FROM qwen3:1.7b" in mf and "kalla, galla = cash collection" in mf and "<|im_start|>system" in mf, "Modelfile")))
+    ft = (tr / "finetune_ziddu_tanglish.py").read_text(encoding="utf-8")
+    out.append(("[training] Colab script: Unsloth 4-bit LoRA -> q4_k_m GGUF + Modelfile.gguf", ft[:60],
+                lambda a: (all(w in ft for w in ("FastLanguageModel", "load_in_4bit=True", "get_peft_model", "q4_k_m",
+                                                  "Modelfile.gguf", "ziddu_tanglish_train.jsonl")), "script")))
+    import services
+    mf_used = services._modelfile()
+    out.append(("[model] the fine-tuned ziddu-tanglish answers everything: Tanglish, SQL, replies",
+                f"MODEL={C.MODEL} SQL_MODEL={C.SQL_MODEL} BASE={C.BASE_MODEL} built_from={mf_used and mf_used.name}",
+                lambda a: (C.MODEL == "ziddu-tanglish" and C.SQL_MODEL == C.MODEL
+                           and "model=C.MODEL" in Path(S.__file__).read_text(encoding="utf-8"), a)))
+    if (tr / "Modelfile.gguf").is_file():
+        out.append(("[model] services prefers training/Modelfile.gguf (never the glossary Modelfile over it)",
+                    f"{mf_used} family={services._model_family(C.MODEL)}",
+                    lambda a: (mf_used is not None and mf_used.name == "Modelfile.gguf" and "family=qwen2" in a, a)))
+    paid = "vendor_id = 2 AND payment_status IN ('paid', 'success')"
+    month_n = one(f"SELECT COUNT(*) FROM bills WHERE {paid} AND created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')")
+    last_n = one(f"SELECT COUNT(*) FROM bills WHERE {paid} AND created_at >= DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m-01') "
+                 f"AND created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01')")
+    s = Secretary(2, "sales")
+    S_model = S.model_online
+    S.model_online = lambda: False                     # the rules alone must answer these
+    try:
+        out.append(("[rules] 'intha maasam evlo vithathu' = this month's sales (stays in Sales)",
+                    s.ask("intha maasam evlo vithathu"), lambda a: (a.startswith("Indha maasam") and f"{month_n} bills" in a, a[:60])))
+        out.append(("[rules] 'pona maasam evlo vithathu' = last month's sales", s.ask("pona maasam evlo vithathu"),
+                    lambda a: (a.startswith("Pona maasam") and f"{last_n} bills" in a, a[:60])))
+        out.append(("[rules] follow-up 'inniku evlo vithathu' stays in Sales", s.ask("inniku evlo vithathu"),
+                    lambda a: (a.startswith("Inniku") and s.switch_to is None, a[:60])))
+        out.append(("[rules] a dish named = that dish, not the total", s.ask("chicken biriyani evlo vithathu"),
+                    lambda a: ("Chicken biriyani" in a, a[:60])))
+        out.append(("[rules] Admin: my vendor id", Secretary(2, "admin").ask("my vendor id"),
+                    lambda a: (a.startswith("Your vendor ID is 2"), a)))
+        out.append(("[rules] Sales: my vendor id -> Admin", Secretary(2, "sales").ask("my vendor id"), goes_to("admin")))
+    finally:
+        S.model_online = S_model
+    return out
+
+
 def main():
     total = passed = 0
     t0 = time.time()
@@ -840,6 +1072,12 @@ def main():
             record(f"[{role}] {q}", s.ask(q), check)
     print("\n===== simulated failures =====")
     for label, answer, check in failure_tests():
+        record(label, answer, check)
+    print("\n===== custom model + training files, rule-only answers =====")
+    for label, answer, check in model_setup_tests():
+        record(label, answer, check)
+    print("\n===== warm, business-partner replies (figures from ziddu_db) =====")
+    for label, answer, check in warm_tests():
         record(label, answer, check)
     print("\n===== handoff to the right manager / new job post (always answered No) =====")
     for label, answer, check in handoff_job_tests():
@@ -909,8 +1147,10 @@ def handoff_job_tests():
     s.ask("no")
     # a new offer: asked step by step, form_data follows, then No
     s = Secretary(2, "secretary")
-    for q, rx, step in [("oru offer podu", r"percentage", "otype"), ("percentage", r"percent", "value"), ("10", r"dish|category", "target"),
-                        ("Veg Biryani", r"naal", "until"), ("7 naal", r"confirm.*Veg Biryani.*10%", "confirm")]:
+    # "oru offer podu" now asks dish -> poster / video / app offer (3) first; 3 opens the app offer with the dish filled in
+    for q, rx, step in [("oru offer podu", r"Endha dish", "dish"), ("Veg Biryani", r"Poster create pannava", "kind"),
+                        ("3", r"percentage", "otype"), ("percentage", r"percent", "value"),
+                        ("10", r"naal", "until"), ("7 naal", r"confirm.*Veg Biryani.*10%", "confirm")]:
         a = s.ask(q)
         f = s.form_data or {}
         out.append((f"[secretary offer] {q}", a + f" [step={f.get('step')}]",
@@ -923,7 +1163,7 @@ def handoff_job_tests():
     out.append(("[secretary offer] no -> nothing added", a + f" [form={s.form_data}]",
                 lambda a: ("podala" in a.lower() and a.endswith("[form=None]"), "cancel expected")))
     s = Secretary(2, "secretary")
-    a = s.ask("create an offer") + " / " + s.ask("fixed") + " / " + s.ask("50") + " / " + s.ask("all") + " / " + s.ask("30 Dec")
+    a = s.ask("create an offer") + " / " + s.ask("all") + " / " + s.ask("fixed") + " / " + s.ask("50") + " / " + s.ask("30 Dec")
     out.append(("[secretary offer] English, fixed, whole menu", a + f" [confirm={s.awaiting_confirm}]",
                 lambda a: ("Rs.50" in a and "whole menu" in a and a.endswith("[confirm=True]"), "fixed summary")))
     s.ask("no")
@@ -935,6 +1175,131 @@ def handoff_job_tests():
     a = s.ask("active offers enna")
     out.append(("[secretary] active offers is still a question", a + f" [form={s.form_data}]",
                 lambda a: (a.endswith("[form=None]") and "offer" in a.lower(), "no offer flow for a question")))
+
+    # the assistant called by the name the vendor gave it: a friendly check-in, never a refusal
+    import nicknames as _nn
+    s = Secretary(2, "secretary")
+    s.ask("un name bro")
+    for q in ["bro irrukiya", "hey bro", "Bro"]:
+        a = s.ask(q)
+        out.append((f"[nickname check-in] {q}", a, lambda a: (
+            a.startswith(("Irukken Bro!", "I'm right here!")) and "only help" not in a.lower(), "warm check-in expected")))
+    _nn.set_name(2, "secretary", None)
+    # "... at 600 poster and video": the price is not part of the dish name, and both media are asked for
+    import media_bridge as _mb
+    c = _mb.parse_media_command("mutton biriyani poster venum offer buy 1 get 1 at 600 poster and video create pannu")
+    out.append(("[media] 'at 600' stripped, poster and video", json.dumps(c), lambda a, c=c: (
+        c["dish"] == "Mutton Biriyani" and c["kind"] == "both" and c["offer_text"] == "BUY 1 GET 1", "dish / kind / offer")))
+    s = Secretary(2, "secretary")
+    s._last_error = {"kind": "video", "dish": "Mutton Biryani", "text": "x", "reason": "no_photo"}
+    a = s.ask("enna problem")
+    out.append(("[media] 'enna problem' explains the last failure", a, lambda a: (
+        "HD photo" in a and "only help" not in a.lower(), "the real reason expected")))
+
+    # menu edit, field-only reply: "price" -> asks the new price -> "600" -> confirmation (then No: nothing saved)
+    s = Secretary(2, "secretary")
+    a = s.ask("mutton biriyani price change pannu")
+    a2 = s.ask("price")
+    out.append(("[menu edit] 'price' alone asks for the new price", a2, lambda a: (
+        "pudhu price" in a.lower() and "Mutton Biryani" in a, "new-price question expected")))
+    a3 = s.ask("600") + f" [{s.awaiting_confirm}]"
+    out.append(("[menu edit] then '600' goes to the confirmation", a3, lambda a: (
+        "Rs.600" in a and a.endswith("[True]"), "confirmation with 600 expected")))
+    s.ask("no")
+    # the direct style still works: "price 600" straight to the confirmation
+    s = Secretary(2, "secretary")
+    s.ask("mutton biriyani price change pannu")
+    a = s.ask("price 600") + f" [{s.awaiting_confirm}]"
+    out.append(("[menu edit] 'price 600' goes straight to the confirmation", a, lambda a: (
+        "Rs.600" in a and a.endswith("[True]"), "confirmation expected")))
+    s.ask("no")
+
+    # generic "add a dish" talk is never the dish name: name -> price -> category (typo ok) -> Yes/No (then No)
+    s = Secretary(2, "secretary")
+    a = s.ask("na ippo menula oru dish add panna poran")
+    out.append(("[menu add] generic intent asks the dish name first", a, lambda a: (
+        "Enna dish add pannanum? Peyar sollunga." in a and "Ippo" not in a, "name question expected")))
+    a = s.ask("Pani Puri")
+    out.append(("[menu add] then the price", a, lambda a: ("Pani Puri" in a, "price question for Pani Puri")))
+    a = s.ask("70")
+    out.append(("[menu add] then the category", a, lambda a: ("Starters" in a, "category question")))
+    a = s.ask("stters") + f" [{s.awaiting_confirm}]"
+    out.append(("[menu add] 'stters' -> Starters, then Yes/No", a, lambda a: (
+        "Pani Puri" in a and "70" in a and "Starters" in a and a.endswith("[True]"), "confirmation expected")))
+    s.ask("no")
+    for q_, want in (("menula oru dish add pannanum", "Peyar sollunga"), ("oru dish add pannu", "Peyar sollunga"),
+                     ("puthusa oru dish add pannu", "Peyar sollunga"), ("add a dish", "tell me the name"),
+                     ("add new item", "tell me the name")):
+        s = Secretary(2, "secretary")
+        out.append((f"[menu add] '{q_}' asks the name", s.ask(q_), lambda a, w=want: (w in a, "name question")))
+        s.ask("cancel")
+    for q_ in ("naa ippo new dish add panna poran", "new dish add pannum", "na oru dish add panna poran",
+               "add new dish", "oru dish add pannu"):
+        s = Secretary(2, "secretary")
+        out.append((f"[menu add] '{q_}' asks the name", s.ask(q_), lambda a: (
+            "Peyar sollunga" in a or "tell me the name" in a, "name question")))
+        # the flow keeps the language it started in ("add new dish" -> English)
+        out.append((f"[menu add] '{q_}' then generic again asks the name again", s.ask("new dish add pannum"),
+                    lambda a: ("Enna dish add pannanum? Peyar sollunga." in a or "Please tell me the name." in a,
+                               "name question again")))
+        s.ask("cancel")
+    s = Secretary(2, "secretary")
+    s.ask("add new dish")
+    s.ask("Pani Puri")
+    out.append(("[menu add] generic phrase at the price step is not a price", s.ask("new dish add pannum"),
+                lambda a: ("Please tell me the name." in a, "name question (in the flow's English), not a price error")))
+    s.ask("cancel")
+    out.append(("[menu add] nothing saved", str(one("SELECT COUNT(*) FROM menu_items WHERE vendor_id=2 AND "
+                                                    "product_name IN ('Pani Puri', 'Ippo Menula Oru Dish Add Panna Poran')")),
+                lambda a: (a == "0", "no row expected")))
+
+    # "create an offer" then "fixed" (the old order: type first) is an app offer, never a dish named "Fixed"
+    s = Secretary(2, "secretary")
+    s.ask("create an offer")
+    a = s.ask("fixed")
+    out.append(("[offer] 'fixed' at the dish question starts a fixed app offer", a, lambda a: (
+        "rupees off" in a and "'Fixed'" not in a, "fixed-offer amount question")))
+    for q_ in ("30", "all"):
+        s.ask(q_)
+    a = s.ask("30 Dec") + f" [{s.awaiting_confirm}]"
+    out.append(("[offer] fixed offer on the whole menu reaches Yes / No", a, lambda a: (
+        "Rs.30" in a and a.endswith("[True]"), "confirmation expected")))
+    s.ask("no")
+
+    # shorthand identity questions get the intro, never a refusal
+    for q_ in ("nee yru", "ne yru", "yru nee", "un peru enna", "who r u"):
+        s = Secretary(2, "secretary")
+        out.append((f"[identity] '{q_}'", s.ask(q_), lambda a: (
+            "Personal Secretary" in a and "only help" not in a.lower(), "intro expected")))
+    s = Secretary(2, "secretary")
+    out.append(("[identity] 'nee yru' answered in Tanglish", s.ask("nee yru"),
+                lambda a: (a.startswith("Naan unga Personal Secretary"), "Tanglish intro")))
+
+    # "adhukey pannu" confirms the dish just worked on (then the offer is asked: no video is made here)
+    s = Secretary(2, "secretary")
+    s.last_dish = "Veg biriyani"
+    a = s.ask("video create pannu")
+    out.append(("[last dish] 'video create pannu' offers the last dish", a, lambda a: (
+        "Neenga kadaisiya 'Veg biriyani' pannirukkinga" in a, "suggestion expected")))
+    a = s.ask("adhukey pannu")
+    f = s.form_data or {}
+    out.append(("[last dish] 'adhukey pannu' takes it (never a dish named Adhukey)",
+                a + f" [{(f.get('fields') or {}).get('dish')}]",
+                lambda a: (a.endswith("[Veg biriyani]") and "Adhukey" not in a.split(" [")[0], "Veg biriyani expected")))
+    s.ask("cancel")
+
+    # "paravala logo venam" after a failure: made again (a missing logo never blocks; here: the service is mocked)
+    s = Secretary(2, "secretary")
+    s._last_error = {"kind": "video", "dish": "Veg biriyani", "text": "x", "reason": "missing_details:logo",
+                     "cmd": {"kind": "video", "dish": "Veg biriyani", "discount": 20.0, "offer_text": None,
+                             "language": None, "format": None}}
+    import media_bridge as _MB
+    from unittest import mock as _mock
+    ok = {"ok": True, "text": "Unga offer video ready", "media": {"type": "video", "url": "http://x/v.mp4"}, "reason": None}
+    with _mock.patch.object(_MB.MediaBridge, "create_offer_video", return_value=ok) as cv:
+        a = s.ask("paravala logo venam")
+    out.append(("[no logo] 'paravala logo venam' makes the video again", a + f" [{cv.call_count}]",
+                lambda a: ("video ready" in a and a.endswith("[1]"), "retry expected")))
 
     # staff leave: asked step by step, then No
     s = Secretary(2, "hr")

@@ -1,0 +1,4 @@
+WARNING: SLM_API_KEY is the default value. Set your own before going live.
+*** DEV MODE: test page with vendor ID + 5 manager tabs, no login. For local testing only. ***
+Personal Secretary API: POST http://localhost:8020/api/ask  (X-API-Key header)
+Test page: http://localhost:8020

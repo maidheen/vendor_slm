@@ -1,0 +1,1288 @@
+"""Answers that need a little Python on top of SQL (JSON in bills/offers, name matching,
+comparisons). Every function gets a cursor on the vendor's scoped connection (temporary
+tables that hold only that vendor's rows), the question text and the reply language
+('en' | 'ta' | 'tanglish'). Each returns the answer text, or None to let other rules try.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import re
+
+EN, TA, TG = "en", "ta", "tanglish"
+
+
+def _t(lang: str, en: str, ta: str, tg: str) -> str:
+    return {EN: en, TA: ta, TG: tg}[lang]
+
+
+def _money(v) -> str:
+    v = float(v or 0)
+    return f"{v:,.0f}" if v == int(v) else f"{v:,.2f}"
+
+
+def _rows(cur, sql, args=None):
+    if args:
+        cur.execute(sql, args)
+    else:
+        cur.execute(sql)          # no args: '%' in DATE_FORMAT must not be treated as a placeholder
+    return cur.fetchall()
+
+
+def _numbered(lines: list[str]) -> str:
+    return "\n".join(f"{i}. {l}" for i, l in enumerate(lines, 1))
+
+
+# ---------------------------------------------------------------- name matching
+def _best_name(text: str, names: list[str], min_len: int = 3) -> str | None:
+    """Longest name that appears in the text (exact words first, then close spelling)."""
+    t = " " + re.sub(r"[^\w஀-௿]+", " ", text.lower()) + " "
+    found = [n for n in names if n and len(n) >= min_len
+             and (f" {n.lower().strip()} " in t or f" {re.sub(r'[^a-z0-9஀-௿]+', ' ', n.lower()).strip() or '?'} " in t)]
+    if found:
+        return max(found, key=len)
+    words = [w for w in t.split() if w not in _NOT_DISH_WORDS]   # "price" must not match "Rice"
+    for n in sorted(names, key=len, reverse=True):
+        nl = n.lower().strip()
+        if len(nl) < 4:
+            continue
+        # every word of the name close to some word of the text ("biriyani" ~ "biryani")
+        if all(difflib.get_close_matches(p, words, n=1, cutoff=0.8) for p in nl.split()):
+            return n
+    return None
+
+
+# ---------------------------------------------------------------- sales
+def top_dishes(cur, text: str, lang: str, time_cond: str | None, label: str, limit: int = 5, least=False,
+               ctx: dict | None = None) -> str:
+    where = "payment_status IN ('paid', 'success')" + (f" AND {time_cond}" if time_cond else "")
+    bills = _rows(cur, f"SELECT products FROM bills WHERE {where}")
+    qty: dict[int, float] = {}
+    for (products,) in bills:
+        try:
+            for p in json.loads(products or "[]"):
+                qty[int(p.get("item_id"))] = qty.get(int(p.get("item_id")), 0) + float(p.get("quantity") or 0)
+        except (ValueError, TypeError, AttributeError):
+            continue
+    if not qty:
+        return _t(lang, f"{label}: no dishes sold yet.", f"{label}: இதுவரை உணவுகள் எதுவும் விற்கப்படவில்லை.",
+                  f"{label}: innum dishes edhuvum vikkala.")
+    names = {i: n for i, n in _rows(cur, "SELECT id, product_name FROM menu_items")}
+    ranked = sorted(qty.items(), key=lambda kv: kv[1], reverse=not least)[:limit]
+    if ctx is not None:   # for follow-ups ("athula biryani evlo vithadhu?")
+        ctx["cols"], ctx["rows"] = ["product_name", "sold"], [
+            (names.get(i, f"Item #{i}"), f"{q:g}") for i, q in sorted(qty.items(), key=lambda kv: kv[1], reverse=True)]
+    lines = [f"{names.get(i, _t(lang, f'Item #{i} (not in your current menu)', f'பொருள் #{i} (தற்போதைய மெனுவில் இல்லை)', f'Item #{i} (ippo menu la illa)'))} - {q:g} " +
+             _t(lang, "sold", "விற்பனை", "vithathu") for i, q in ranked]
+    head = _t(lang, f"{label}: {'least' if least else 'top'} selling dishes (from {len(bills)} paid bills):",
+              f"{label}: {'குறைவாக' if least else 'அதிகம்'} விற்ற உணவுகள் ({len(bills)} பில்களில் இருந்து):",
+              f"{label}: {'kammiya' if least else 'adhigam'} vithadhu ({len(bills)} bills la irundhu):")
+    return head + "\n" + _numbered(lines)
+
+
+def online_orders(cur, lang: str, time_cond: str | None, label: str, extra: str = "") -> str:
+    """Orders not taken at the counter (order_source <> 'counter', today that means QR orders)."""
+    where = "payment_status IN ('paid', 'success') AND order_source <> 'counter'" + extra
+    if time_cond:
+        where += f" AND {time_cond}"
+    (n, total), = _rows(cur, f"SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE {where}")
+    if not n:
+        return _t(lang, f"{label}: no online (QR) orders yet (0 orders, Rs.0).",
+                  f"{label}: ஆன்லைன் (QR) ஆர்டர்கள் இல்லை (0 ஆர்டர்கள், ரூ.0).",
+                  f"{label}: online (QR) orders edhuvum illa (0 orders, Rs.0).")
+    return _t(lang, f"{label}: {n} online (QR) order{'s' if n != 1 else ''}, total Rs.{_money(total)}.",
+              f"{label}: {n} ஆன்லைன் (QR) ஆர்டர்கள், மொத்தம் ரூ.{_money(total)}.",
+              f"{label}: {n} online (QR) orders vandhurukku, motham Rs.{_money(total)}.")
+
+
+_PAID = "payment_status IN ('paid', 'success')"
+
+
+def compare_periods(cur, lang: str, periods: list[tuple[str, str]]) -> str:
+    """'october vs november sales': both totals and the difference (second compared with first)."""
+    out, totals = [], []
+    for cond, label in periods:
+        (n, total), = _rows(cur, f"SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE {_PAID} AND {cond}")
+        totals.append(float(total))
+        out.append(_t(lang, f"{label}: {n} bills, Rs.{_money(total)}", f"{label}: {n} பில்கள், ரூ.{_money(total)}",
+                      f"{label}: {n} bills, Rs.{_money(total)}"))
+    hi = 0 if totals[0] >= totals[1] else 1
+    diff = abs(totals[0] - totals[1])
+    if not diff:
+        out.append(_t(lang, "Both are the same.", "இரண்டும் சமம்.", "Rendum onnu dhaan."))
+    else:
+        out.append(_t(lang, f"{periods[hi][1]} is higher by Rs.{_money(diff)}.", f"{periods[hi][1]} ரூ.{_money(diff)} அதிகம்.",
+                      f"{periods[hi][1]} dhaan Rs.{_money(diff)} adhigam."))
+    return "\n".join(out)
+
+
+def top_revenue(cur, lang: str, cond: str | None, label: str) -> str:
+    """Dishes by money earned (not by quantity)."""
+    amt: dict[int, float] = {}
+    for (products,) in _rows(cur, f"SELECT products FROM bills WHERE {_PAID} AND {cond or '1=1'}"):
+        try:
+            for p in json.loads(products or "[]"):
+                k = int(p.get("item_id") or 0)
+                amt[k] = amt.get(k, 0) + float(p.get("total_price") or float(p.get("quantity") or 0) * float(p.get("price") or 0))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    if not amt:
+        return _t(lang, f"{label}: no dishes sold yet.", f"{label}: விற்பனை இல்லை.", f"{label}: innum dishes edhuvum vikkala.")
+    names = {i: n for i, n in _rows(cur, "SELECT id, product_name FROM menu_items")}
+    top = sorted(amt.items(), key=lambda kv: -kv[1])[:5]
+    return _t(lang, f"{label} - dishes that earned the most:", f"{label} - அதிக வருமானம் தந்த உணவுகள்:", f"{label} - adhigam kaasu kudutha dishes:") \
+        + "\n" + _numbered([names.get(k, _t(lang, f"Item #{k} (not in your current menu)", f"பொருள் #{k} (தற்போதைய மெனுவில் இல்லை)",
+                                            f"Item #{k} (ippo menu la illa)")) + f" - Rs.{_money(v)}" for k, v in top])
+
+
+def bill_detail(cur, lang: str, bill: int) -> str:
+    rows = _rows(cur, "SELECT products, total_price, payment_status, payment_method, order_source, created_at FROM bills WHERE id = %s", (bill,))
+    if not rows:
+        return _t(lang, f"Bill {bill} was not found in your shop.", f"பில் {bill} உங்கள் கடையில் இல்லை.", f"Bill {bill} unga kadai la illa.")
+    products, total, status, method, source, at = rows[0]
+    names = {i: n for i, n in _rows(cur, "SELECT id, product_name FROM menu_items")}
+    lines = []
+    try:
+        for p in json.loads(products or "[]"):
+            k = int(p.get("item_id") or 0)
+            lines.append(f"{names.get(k, f'Item #{k}')} x {float(p.get('quantity') or 0):g}: Rs.{_money(p.get('total_price') or 0)}")
+    except (ValueError, TypeError, AttributeError):
+        lines = []
+    head = f"Bill {bill} - Rs.{_money(total)} - {status}" + (f" ({method})" if method else "") + f" - {source} - {at:%d %b %Y %I:%M %p}"
+    return head + ("\n" + _numbered(lines) if lines else "")
+
+
+def cancelled_orders(cur, lang: str, cond: str | None) -> str:
+    rows = _rows(cur, "SELECT payment_status, COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status NOT IN "
+                      f"('paid', 'success', 'pending') AND {cond or '1=1'} GROUP BY payment_status")
+    if not rows:
+        return _t(lang, "No cancelled or refunded bills are recorded.", "ரத்து செய்யப்பட்ட பில்கள் பதிவில் இல்லை.",
+                  "Cancel / refund aana bills edhuvum record la illa.")
+    return _numbered([f"{st}: {n} bills, Rs.{_money(t)}" for st, n, t in rows])
+
+
+def guest_count(cur, lang: str, cond: str | None, label: str) -> str:
+    (n, have, guests), = _rows(cur, f"SELECT COUNT(*), COUNT(guests), COALESCE(SUM(guests), 0) FROM bills WHERE {_PAID} AND {cond or '1=1'}")
+    if not have:
+        return _t(lang, f"{label}: the number of guests is not recorded on the bills. There are {n} paid bills.",
+                  f"{label}: பில்களில் விருந்தினர் எண்ணிக்கை பதிவாகவில்லை. {n} பில்கள் உள்ளன.",
+                  f"{label}: bills la guest count record aagala. {n} paid bills irukku.")
+    return _t(lang, f"{label}: {int(guests)} guests (recorded on {have} of {n} bills).", f"{label}: {int(guests)} விருந்தினர்கள் ({n} பில்களில் {have}).",
+              f"{label}: {int(guests)} guests ({n} bills la {have} la record aagirukku).")
+
+
+def peak_hours(cur, lang: str, cond: str | None, label: str) -> str:
+    rows = _rows(cur, f"SELECT HOUR(created_at), COUNT(*), SUM(total_price) FROM bills WHERE {_PAID} AND {cond or '1=1'} "
+                      "GROUP BY HOUR(created_at) ORDER BY 2 DESC, 3 DESC LIMIT 5")
+    if not rows:
+        return _t(lang, f"{label}: no sales yet.", f"{label}: விற்பனை இல்லை.", f"{label}: sales edhuvum illa.")
+
+    def hr(h):
+        return f"{(h % 12) or 12} {'AM' if h < 12 else 'PM'}"
+    return _t(lang, f"{label} - busiest times:", f"{label} - அதிக ஆர்டர் வரும் நேரம்:", f"{label} - adhigam orders vandha neram:") + "\n" + _numbered(
+        [f"{hr(int(h))} - {hr((int(h) + 1) % 24)}: {n} bills, Rs.{_money(s)}" for h, n, s in rows])
+
+
+def day_average(cur, lang: str, cond: str | None, label: str) -> str:
+    """Average per day that had sales (days without any bill are not counted, and it says so)."""
+    (days, n, total), = _rows(cur, f"SELECT COUNT(DISTINCT DATE(created_at)), COUNT(*), COALESCE(SUM(total_price), 0) FROM bills "
+                                   f"WHERE {_PAID} AND {cond or '1=1'}")
+    if not days:
+        return _t(lang, f"{label}: no sales yet.", f"{label}: விற்பனை இல்லை.", f"{label}: sales edhuvum illa.")
+    a, b = _money(round(float(total) / days, 2)), f"{n / days:.1f}"
+    return _t(lang, f"{label}: on average Rs.{a} and {b} bills per day (over the {days} days that had sales).",
+              f"{label}: ஒரு நாளுக்கு சராசரி ரூ.{a}, {b} பில்கள் (விற்பனை நடந்த {days} நாட்கள்).",
+              f"{label}: oru naalaiku average Rs.{a}, {b} bills (sales nadandha {days} naal vechu).")
+
+
+def source_orders(cur, lang: str, cond: str | None, counter: bool, label: str) -> str:
+    (n, total), = _rows(cur, f"SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE {_PAID} "
+                             f"AND order_source {'=' if counter else '<>'} 'counter' AND {cond or '1=1'}")
+    what = "counter" if counter else "QR"
+    return _t(lang, f"{label}: {n} {what} orders, total Rs.{_money(total)}.", f"{label}: {n} {what} ஆர்டர்கள், மொத்தம் ரூ.{_money(total)}.",
+              f"{label}: {n} {what} orders, motham Rs.{_money(total)}.")
+
+
+_SOLD_NOISE = {"sold", "sell", "selling", "sale", "sales", "order", "orders", "ordered", "did", "have", "has", "been", "was", "were", "i",
+               "we", "in", "on", "this", "last", "month", "week", "year", "yesterday", "nethu", "indha", "intha", "pona", "maasam", "masam",
+               "vaaram", "varusam", "aachu", "aagirukku", "irukka", "namma", "unga", "enga", "motham", "total", "count", "quantity", "ah",
+               "nu", "um", "bill", "bills", "naal", "days", "day", "came", "epdi", "eppadi", "do", "our", "from"}
+
+
+def dish_sold(cur, text: str, lang: str, cond: str | None, label: str, ctx: dict | None = None) -> str | None:
+    """'chicken gravy evlo vithurukku' -> quantity sold of that dish. None when no dish of the menu is named."""
+    import intents
+    import language as L
+    typed = intents.strip_time(text.split("||")[0])
+    if L.TAMIL_SCRIPT_RE.search(typed):
+        typed = L.tamil_to_english(typed)
+    words = [w for w in re.findall(r"[a-z0-9]+", typed.lower()) if w not in _NOT_DISH_WORDS and w not in _SOLD_NOISE
+             and not re.match(r"(vith|vikk|poch|poyi|vandh|vanth)", w)]
+    if not words or all(w.isdigit() for w in words):
+        return None
+    items = _rows(cur, "SELECT id, product_name, price FROM menu_items")
+
+    def parts(n):
+        return re.findall(r"[a-z0-9]+", (n or "").lower())
+    hit = [i for i in items if all(w in parts(i[1]) or (len(w) > 3 and difflib.get_close_matches(w, parts(i[1]), n=1, cutoff=0.8)) for w in words)]
+    hit = [i for i in hit if len(parts(i[1])) == len(words)] or hit
+    if not hit:
+        if len(words) <= 3 and re.search(r"\b(vithuruk\w*|vithuch\w*|vithath\w*|vithadh\w*|sold)\b", text.split("||")[0], re.I) \
+                and not set(words) & {"nalla", "edhavathu", "ethavathu", "konjam", "innum", "ippo", "anything", "adhigam", "romba", "kammi"}:
+            asked = " ".join(words)
+            return _t(lang, f"There is no dish named '{asked}' in your menu.", f"உங்கள் மெனுவில் '{asked}' என்ற உணவு இல்லை.",
+                      f"Unga menu la '{asked}' nu oru dish illa.")
+        return None
+    sold = {i[0]: [0.0, 0.0] for i in hit}
+    for (products,) in _rows(cur, f"SELECT products FROM bills WHERE {_PAID} AND {cond or '1=1'}"):
+        try:
+            for p in json.loads(products or "[]"):
+                k = int(p.get("item_id") or 0)
+                if k in sold:
+                    q = float(p.get("quantity") or 0)
+                    sold[k][0] += q
+                    sold[k][1] += float(p.get("total_price") or q * float(p.get("price") or 0))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    rows = sorted(((n, *sold[i]) for i, n, _ in hit), key=lambda r: -r[1])
+    if ctx is not None:
+        ctx["cols"], ctx["rows"] = ["product_name", "sold"], [(n, f"{q:g}") for n, q, _ in rows]
+
+    def say(n, q, amt):
+        return _t(lang, f"{n}: {q:g} sold, Rs.{_money(amt)}", f"{n}: {q:g} விற்பனை, ரூ.{_money(amt)}", f"{n}: {q:g} vithurukku, Rs.{_money(amt)}")
+    if len(rows) == 1:
+        return f"{label} - {say(*rows[0])}."
+    total = _t(lang, "Total", "மொத்தம்", "Motham")
+    return f"{label}:\n" + _numbered([say(*r) for r in rows]) + "\n" + say(total, sum(r[1] for r in rows), sum(r[2] for r in rows))
+
+
+def compare_months(cur, lang: str) -> str:
+    (tb, ts, lb, ls), = _rows(cur, (
+        "SELECT SUM(created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')), "
+        "COALESCE(SUM(CASE WHEN created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01') THEN total_price END), 0), "
+        "SUM(created_at >= DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m-01') AND created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01')), "
+        "COALESCE(SUM(CASE WHEN created_at >= DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m-01') "
+        "AND created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01') THEN total_price END), 0) "
+        "FROM bills WHERE payment_status IN ('paid', 'success')"))
+    tb, lb, ts, ls = int(tb or 0), int(lb or 0), float(ts or 0), float(ls or 0)
+    if ls > 0:
+        pct = (ts - ls) / ls * 100
+        trend = _t(lang, f"{'up' if pct >= 0 else 'down'} {abs(pct):.0f}%",
+                   f"{abs(pct):.0f}% {'அதிகம்' if pct >= 0 else 'குறைவு'}",
+                   f"{abs(pct):.0f}% {'adhigam' if pct >= 0 else 'kammi'}")
+    else:
+        trend = _t(lang, "no sales last month to compare", "ஒப்பிட கடந்த மாதம் விற்பனை இல்லை",
+                   "compare panna pona maasam sales illa")
+    return _t(lang,
+              f"This month: {tb} bills, Rs.{_money(ts)}\nLast month: {lb} bills, Rs.{_money(ls)}\nChange: {trend}",
+              f"இந்த மாதம்: {tb} பில்கள், ரூ.{_money(ts)}\nகடந்த மாதம்: {lb} பில்கள், ரூ.{_money(ls)}\nமாற்றம்: {trend}",
+              f"Indha maasam: {tb} bills, Rs.{_money(ts)}\nPona maasam: {lb} bills, Rs.{_money(ls)}\nMaatram: {trend}")
+
+
+# ---------------------------------------------------------------- menu
+_NOT_DISH_WORDS = {"price", "prices", "vilai", "rate", "cost", "evlo", "evalo", "enna", "what", "how", "much", "is",
+                   "the", "of", "a", "for", "sollu", "solunga", "tell", "me", "my", "en", "ennoda", "dish", "dishes",
+                   "item", "items", "menu", "la", "ku", "oda", "irukku", "iruku", "and", "show", "kaattu", "give",
+                   "today", "inniku", "food", "please", "pls", "hotel", "shop", "kadai", "vilaiyum", "per", "one",
+                   "peru", "out", "stock", "how", "many", "much", "ethana", "enthana", "staff", "sollunga", "kudu",
+                   "tha", "panni", "list", "all", "ella", "ellam", "eppo", "yaaru", "who", "irukkanga", "irukanga", "are", "there"}
+
+
+def dish_price(cur, text: str, lang: str, strict: bool = False, ctx: dict | None = None) -> str | None:
+    """'biryani price enna' -> every dish whose name has 'biryani' (spelling-tolerant), with prices.
+    strict: the question is clearly about a price (price / vilai word, no other topic), so an unknown dish
+    gets a clear 'not found' instead of letting other rules guess."""
+    items = _rows(cur, "SELECT product_name, price, is_available FROM menu_items ORDER BY id")
+    original = text.split("||")[0]
+    import language as L
+    if L.TAMIL_SCRIPT_RE.search(original):   # "மட்டன் பிரியாணி விலை" -> also "mutton biryani price"
+        original += " " + L.tamil_to_english(original)
+    name = _best_name(original, [i[0] for i in items])
+    if name:
+        rows = [i for i in items if i[0] == name]
+    else:
+        words = [w for w in re.findall(r"[a-z0-9]+", original.lower())
+                 if (len(w) >= 3 or w.isdigit()) and w not in _NOT_DISH_WORDS]
+        if not words:
+            return None
+        scored = []
+        for it in items:
+            parts = re.findall(r"[a-z0-9]+", (it[0] or "").lower())
+            hits = sum(1 for w in words if (w in parts if w.isdigit()
+                                            else difflib.get_close_matches(w, parts, n=1, cutoff=0.8)))
+            if hits:
+                scored.append((hits, it))
+        if not scored or not any(not w.isdigit() for w in words):
+            if strict:
+                asked = " ".join(w for w in words if not w.isdigit()) or " ".join(words)
+                return _t(lang, f"I could not find a dish named '{asked}' in your menu.",
+                          f"உங்கள் மெனுவில் '{asked}' என்ற உணவு இல்லை.",
+                          f"Unga menu la '{asked}' nu oru dish illa.")
+            return None
+        best = max(h for h, _ in scored)
+        rows = [it for h, it in scored if h == best]
+    if ctx is not None:   # for follow-ups ("athula costliest edhu?", "athu stock la irukka?")
+        ctx["cols"], ctx["rows"] = ["product_name", "price", "is_available"], [
+            (n, f"{float(p):g}", "1" if a else "0") for n, p, a in rows]
+        ctx["dish"] = rows[0][0] if len(rows) == 1 else None
+    lines = []
+    for n, p, avail in rows:
+        stock = "" if avail else _t(lang, " (out of stock)", " (ஸ்டாக் இல்லை)", " (stock illa)")
+        lines.append(f"{n}: Rs.{_money(p)}{stock}")
+    head = _t(lang, "Price:", "விலை:", "Vilai:") if len(lines) == 1 else \
+        _t(lang, f"Prices ({len(lines)} dishes):", f"விலைகள் ({len(lines)} உணவுகள்):", f"Vilai ({len(lines)} dishes):")
+    return head + "\n" + ("\n".join(lines) if len(lines) == 1 else _numbered(lines[:30]))
+
+
+def avg_price(cur, text: str, lang: str) -> str:
+    """Average dish price, for the whole menu or for the category that was named."""
+    cats = _rows(cur, "SELECT id, category_name FROM menu_categories")
+    name = _best_name(text.split("||")[0], [c[1] for c in cats])
+    ids = ",".join(str(int(c[0])) for c in cats if c[1] == name)
+    n, avg = _rows(cur, "SELECT COUNT(*), ROUND(AVG(price), 2) FROM menu_items"
+                   + (f" WHERE menu_category_id IN ({ids})" if ids else ""))[0]
+    if not n:
+        return _t(lang, "There are no dishes to calculate this from.", "கணக்கிட உணவுகள் இல்லை.", "Dishes edhuvum illa.")
+    w = f"{name} " if ids else ""
+    return _t(lang, f"The average {w}dish price is Rs.{_money(avg)} ({n} dishes).",
+              f"{w}உணவுகளின் சராசரி விலை ரூ.{_money(avg)} ({n} உணவுகள்).",
+              f"{w}dishes oda average vilai Rs.{_money(avg)} ({n} dishes vechu).")
+
+
+_HAVE_NOISE = _NOT_DISH_WORDS | {"irukka", "iruka", "irukkaa", "is", "there", "do", "we", "i", "have", "got", "available", "ah",
+                                 "namma", "unga", "enga", "any", "ethavathu", "edhavathu", "in", "our", "on", "kitta", "nu", "um",
+                                 "kidaikkuma", "ippo", "now", "still", "thaane", "thaan"}
+
+
+def dish_description(cur, text: str, lang: str) -> str | None:
+    items = _rows(cur, "SELECT product_name, description FROM menu_items ORDER BY id")
+    name = _best_name(text.split("||")[0], [i[0] for i in items])
+    if not name:
+        return None
+    desc = next((d for n, d in items if n == name and d and d.strip()), None)
+    if desc:
+        return f"{name}: {desc.strip()}"
+    return _t(lang, f"{name} has no description yet.", f"{name} உணவுக்கு இன்னும் விளக்கம் இல்லை.", f"{name} ku innum description podala.")
+
+
+_PRICE_NOISE = {"rs", "rupees", "rupee", "ruba", "kulla", "kullae", "ulla", "ulle", "within", "under", "below", "keela", "keezha",
+                "kila", "mela", "melae", "meela", "above", "over", "more", "less", "than", "greater", "kammi", "kammiya",
+                "adhigam", "athigam", "adhigama", "iruka", "irukura", "irukkura", "irukra", "ethu", "edhu", "which", "kku", "kum",
+                "dishs", "foods", "saapadu", "sapadu", "products", "with", "find", "get", "to"}
+
+
+def dish_exists(cur, text: str, lang: str, strict: bool, ctx: dict | None = None,
+                price: tuple | None = None, every: bool = False) -> str | None:
+    """'masala dosa irukka namma menu la' -> yes with price and stock, or a clear no. Every word must match."""
+    import language as L
+    original = text.split("||")[0]
+    if L.TAMIL_SCRIPT_RE.search(original):
+        original = L.tamil_to_english(original)
+    words = [w for w in re.findall(r"[a-z0-9]+", original.lower()) if w not in _HAVE_NOISE]
+    if price:
+        words = [w for w in words if not w.isdigit() and w not in _PRICE_NOISE]
+    if not words:
+        return None
+    items = _rows(cur, "SELECT product_name, price, is_available FROM menu_items ORDER BY id")
+
+    def fits(name):
+        parts = re.findall(r"[a-z0-9]+", (name or "").lower())
+        return all(w in parts or w + "s" in parts or (w.endswith("s") and w[:-1] in parts) or (len(w) > 3 and difflib.get_close_matches(w, parts, n=1, cutoff=0.8)) for w in words)
+    rows = [i for i in items if fits(i[0])]
+    rows = [i for i in rows if len(re.findall(r"[a-z0-9]+", i[0].lower())) == len(words)] or rows if not (every or price) else rows   # the exact dish first
+    asked = " ".join(words)
+    if price and not rows:                   # "starters la 100 rs kulla": the word is a category
+        cats = _rows(cur, "SELECT id, category_name FROM menu_categories")
+        cat = _best_name(original, [c[1] for c in cats])
+        if cat:
+            asked, ids = cat, ",".join(str(int(c[0])) for c in cats if c[1] == cat)
+            rows = _rows(cur, f"SELECT product_name, price, is_available FROM menu_items WHERE menu_category_id IN ({ids}) ORDER BY id")
+            if not rows:
+                return _t(lang, f"There are no dishes in the {cat} category.", f"{cat} வகையில் உணவுகள் இல்லை.",
+                          f"{cat} category la dishes edhuvum illa.")
+    if price and rows:                       # the price limit always applies as well
+        op, limit = price
+        rows = [i for i in rows if {"<": i[1] < limit, "<=": i[1] <= limit, ">": i[1] > limit}[op]]
+        if not rows:
+            return _t(lang, f"No '{asked}' dish in that price range.", f"அந்த விலையில் '{asked}' உணவு இல்லை.",
+                      f"Antha vilai la '{asked}' dish edhuvum illa.")
+    if not rows:
+        return _t(lang, f"No, there is no dish named '{asked}' in your menu.", f"இல்லை, உங்கள் மெனுவில் '{asked}' என்ற உணவு இல்லை.",
+                  f"Illa, unga menu la '{asked}' nu oru dish illa.") if strict else None
+    if ctx is not None:
+        ctx["cols"], ctx["rows"] = ["product_name", "price", "is_available"], [
+            (n, f"{float(p):g}", "1" if a else "0") for n, p, a in rows]
+        ctx["dish"] = rows[0][0] if len(rows) == 1 else None
+    out = _t(lang, " (out of stock)", " (ஸ்டாக்கில் இல்லை)", " (stock la illa)")
+    inn = _t(lang, " (in stock)", " (ஸ்டாக்கில் உள்ளது)", " (stock la irukku)") \
+        if re.search(r"stock|available", original, re.I) else ""
+    lines = [f"{n}: Rs.{_money(p)}" + (inn if a else out) for n, p, a in rows]
+    yes = _t(lang, "Yes, it is in your menu", "ஆம், மெனுவில் உள்ளது", "Aama, menu la irukku")
+    return f"{yes}: {lines[0]}" if len(rows) == 1 else f"{yes} ({len(rows)}):\n" + _numbered(lines)
+
+
+def category_dishes(cur, text: str, lang: str, ctx: dict | None = None) -> str | None:
+    cats = _rows(cur, "SELECT id, category_name FROM menu_categories")
+    typed = re.sub(r"\b(categor\w*|catgor\w*|catego\w*|katagir\w*)\b", "category", text.split("||")[0], flags=re.I)    # "drinks catgories"
+    name = _best_name(typed, [c[1] for c in cats]) or _best_name(text, [c[1] for c in cats])
+    if not name:
+        return None
+    ids = [c[0] for c in cats if c[1] == name]
+    rows = _rows(cur, "SELECT product_name, price FROM menu_items WHERE menu_category_id IN (" +
+                 ",".join(str(int(i)) for i in ids) + ") ORDER BY sort_order, id")
+    if not rows:
+        return _t(lang, f"There are no dishes in the {name} category.", f"{name} வகையில் உணவுகள் இல்லை.",
+                  f"{name} category la dishes edhuvum illa.")
+    if ctx is not None:
+        ctx["cols"], ctx["rows"] = ["product_name", "price"], [(n, f"{float(p):g}") for n, p in rows]
+    head = _t(lang, f"Dishes in {name} ({len(rows)}):", f"{name} வகை உணவுகள் ({len(rows)}):",
+              f"{name} category dishes ({len(rows)}):")
+    return head + "\n" + _numbered([f"{n} - Rs.{_money(p)}" for n, p in rows])
+
+
+# ---------------------------------------------------------------- staff / HR
+def _staff(cur):
+    return _rows(cur, "SELECT s.id, COALESCE(e.name, s.role) AS name, s.role, s.staff_type, s.salary_type, "
+                      "s.salary_amount FROM staff s LEFT JOIN employees e ON e.id = s.employee_id ORDER BY s.id")
+
+
+_TA_CONS = dict(zip("கஙசஜஞடணதநனபமயரறலளழவஷஸஹஃ", ["k", "n", "s", "s", "n", "t", "n", "t", "n", "n", "p", "m", "", "r", "r", "l", "l", "l", "v", "s", "s", "", ""]))
+_LA_CONS = {**{c: c for c in "klmnprstv"}, "g": "k", "q": "k", "c": "k", "j": "s", "z": "s", "x": "s", "d": "t", "b": "p", "f": "p", "w": "v"}
+
+
+def _sound(word: str) -> str:
+    """Consonant sounds only, the same for Tamil and English letters: 'ராஜா' = 'Raja' = 'rs'."""
+    w = word.lower().replace("ch", "s").replace("sh", "s").replace("th", "t")
+    out = "a" if w[:1] in "aeiouஅஆஇஈஉஊஎஏஐஒஓஔ" else ""
+    for ch in w:
+        c = _TA_CONS.get(ch, _LA_CONS.get(ch, ""))
+        if c and out[-1:] != c:
+            out += c
+    return out
+
+
+def _tamil_name(typed: str, names: list[str]) -> str | None:
+    """A staff name written in Tamil letters. Only words that are not in the Tamil word list are tried."""
+    import language as L
+    if not L.TAMIL_SCRIPT_RE.search(typed):
+        return None
+    left = [w for w in L.tamil_to_english(typed).split() if L.TAMIL_SCRIPT_RE.search(w)]
+    for w in left:
+        w = re.sub(r"(வுக்கு|வுடைய|வின்|ுக்கு|க்கு|ுடைய|ின்|வை|ை)[?.!,]*$", "", w.strip("?.!,"))
+        for n in names:
+            s = _sound(n.split()[0])
+            if len(s) >= 2 and _sound(w) == s:
+                return n
+    return None
+
+
+def staff_person(cur, text: str, lang: str, time_cond: str | None, label: str, ctx: dict | None = None,
+                 show_salary: bool = True) -> str | None:
+    staff = _staff(cur)
+    name = _best_name(text.split("||")[0], [s[1] for s in staff if s[1]])   # only what the vendor typed
+    name = name or _tamil_name(text.split("||")[0], [s[1] for s in staff if s[1] and s[1] != s[2]])
+    if not name:
+        return None
+    if ctx is not None:
+        ctx["person"] = name   # for follow-ups ("avaroda attendance?")
+    people = [s for s in staff if s[1] == name]
+    wants_att = re.search(r"attendance|present|came|vandh|vanth|days|naal|leave|absent|வருகை|நாள்|விடுப்பு", text, re.I)
+    out = []
+    for sid, n, role, stype, saltype, amount in people:
+        sal = f"Rs.{_money(amount)} {saltype or ''}".strip() if amount is not None else "-"
+        li = {EN: 0, TA: 1, TG: 2}[lang]
+        kind = STAFF_TYPE.get(stype, (stype,) * 3)[li]
+        if show_salary:
+            sal = (f"Rs.{_money(amount)} " + PAY.get(saltype, (saltype or "",) * 3)[li]).strip() \
+                if amount is not None else _t(lang, "salary not set", "சம்பளம் குறிக்கவில்லை", "salary set pannala")
+            line = _t(lang, f"{n} - {role or '-'} ({kind}), salary: {sal}",
+                      f"{n} - {role or '-'} ({kind}), சம்பளம்: {sal}",
+                      f"{n} - {role or '-'} ({kind}), salary: {sal}")
+        else:        # HR tab: no salary (that is Accounting's data)
+            line = f"{n} - {role or '-'} ({STAFF_TYPE.get(stype, (stype,) * 3)[{EN: 0, TA: 1, TG: 2}[lang]]})"
+            wants_att = True if not re.search(r"role|velai|job|details?|விவர", text, re.I) else wants_att
+        if wants_att:
+            cond = (time_cond or "a.attendance_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')").replace("%", "%%")
+            (present, leave, unpaid), = _rows(cur, f"SELECT COALESCE(SUM(a.is_leave = 0), 0), COALESCE(SUM(a.is_leave = 1), 0), "
+                                                   f"COALESCE(SUM(a.is_leave = 0 AND a.is_vendor_paid = 0), 0) "
+                                                   f"FROM attendance a WHERE a.staff_id = %s AND {cond}", (int(sid),))
+            line += "\n   " + _t(lang, f"{label}: present {int(present)} days, leave {int(leave)} days",
+                               f"{label}: வருகை {int(present)} நாட்கள், விடுப்பு {int(leave)} நாட்கள்",
+                               f"{label}: vandhadhu {int(present)} naal, leave {int(leave)} naal")
+            if show_salary:      # money owed is Accounting's data - not shown on the HR tab
+                line += _t(lang, f", not yet paid {int(unpaid)} days", f", சம்பளம் கொடுக்காதது {int(unpaid)} நாட்கள்",
+                           f", salary kudukkadhadhu {int(unpaid)} naal")
+        out.append(line)
+    note = checkin_note(cur, lang, f"a.staff_id IN ({','.join(str(int(p[0])) for p in people)}) AND "
+                        + (time_cond or "a.attendance_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')")) if wants_att else ""
+    if len(people) > 1:
+        head = _t(lang, f"There are {len(people)} staff named {name}:", f"{name} என்ற பெயரில் {len(people)} ஊழியர்கள்:",
+                  f"{name} nu {len(people)} staff irukkanga:")
+        return head + "\n" + _numbered(out) + note
+    return out[0] + note
+
+
+PAY = {"daily": ("per day", "நாளுக்கு", "naal ku"), "weekly": ("per week", "வாரத்துக்கு", "vaaram ku"),
+       "monthly": ("per month", "மாதத்துக்கு", "maasam ku")}
+STAFF_TYPE = {"own_staff": ("Own staff", "சொந்த ஊழியர்", "Own staff"), "ziddu": ("Ziddu staff", "Ziddu ஊழியர்", "Ziddu staff")}
+
+
+def staff_salary_list(cur, lang: str, ctx: dict | None = None) -> str:
+    """'staff name sollu and evlo salary tharom' -> one readable line per person + totals per pay type."""
+    staff = _staff(cur)
+    if not staff:
+        return _t(lang, "You have no staff.", "உங்களிடம் ஊழியர்கள் இல்லை.", "Unga kitta staff yaarum illa.")
+    li = {EN: 0, TA: 1, TG: 2}[lang]
+    lines = []
+    for sid, n, role, stype, saltype, amount in staff:
+        kind = STAFF_TYPE.get(stype, (stype,) * 3)[li]
+        if amount is None:
+            pay = _t(lang, "salary not set", "சம்பளம் குறிக்கவில்லை", "salary set pannala")
+        else:
+            pay = f"Rs.{_money(amount)} " + PAY.get(saltype, (saltype or "",) * 3)[li]
+        lines.append(f"{n} - {role or '-'} ({kind}) - {pay}")
+    if ctx is not None:   # follow-ups like "athula manager yaaru?"
+        ctx["cols"] = ["name", "role", "staff_type", "salary_type", "salary_amount"]
+        ctx["rows"] = [(n, role or "-", stype, saltype or "-", f"{float(a):g}" if a is not None else "-")
+                       for _, n, role, stype, saltype, a in staff]
+    head = _t(lang, f"Your staff and salaries ({len(staff)}):", f"உங்கள் ஊழியர்கள் மற்றும் சம்பளம் ({len(staff)}):",
+              f"Unga staff um salary um ({len(staff)}):")
+    return head + "\n" + _numbered(lines) + "\n\n" + salary_summary(cur, lang)
+
+
+def staff_list(cur, lang: str, ctx: dict | None = None) -> str:
+    """HR view: names, roles and staff type only. Salaries belong to the Accounting tab."""
+    staff = _staff(cur)
+    if not staff:
+        return _t(lang, "You have no staff.", "உங்களிடம் ஊழியர்கள் இல்லை.", "Unga kitta staff yaarum illa.")
+    li = {EN: 0, TA: 1, TG: 2}[lang]
+    lines = [f"{n} - {role or '-'} ({STAFF_TYPE.get(stype, (stype,) * 3)[li]})" for _, n, role, stype, _, _ in staff]
+    if ctx is not None:
+        ctx["cols"] = ["name", "role", "staff_type"]
+        ctx["rows"] = [(n, role or "-", stype) for _, n, role, stype, _, _ in staff]
+    head = _t(lang, f"Your staff ({len(staff)}):", f"உங்கள் ஊழியர்கள் ({len(staff)}):", f"Unga staff ({len(staff)}):")
+    return head + "\n" + _numbered(lines)
+
+
+_NAME = "COALESCE(e.name, s.role) AS name, COALESCE(s.role, '-') AS role"
+_FROM = "FROM staff s LEFT JOIN employees e ON e.id = s.employee_id"
+
+
+def _days(lang, n):
+    return _t(lang, f"{n} day" + ("" if n == 1 else "s"), f"{n} நாட்கள்", f"{n} naal")
+
+
+def staff_by(cur, lang: str, role: str = "", kind: str = "", ctx: dict | None = None) -> str:
+    """Staff of one role ("cook evlo per") or one type ("own staff yaaru")."""
+    rows = [(n, r or "-", st) for _, n, r, st, _, _ in _staff(cur)
+            if (not role or role in (r or "").lower()) and (not kind or st == kind)]
+    what = role.title() if role else STAFF_TYPE[kind][{EN: 0, TA: 1, TG: 2}[lang]]
+    if not rows:
+        return _t(lang, f"You have no staff in '{what}'.", f"'{what}' பிரிவில் ஊழியர்கள் இல்லை.", f"'{what}' la staff yaarum illa.")
+    if ctx is not None:
+        ctx["cols"], ctx["rows"] = ["name", "role", "staff_type"], rows
+    return f"{what} ({len(rows)}):\n" + _numbered([f"{n} - {r}" for n, r, _ in rows])
+
+
+def checkin_note(cur, lang: str, cond: str) -> str:
+    """The app stores a row per working day, often without a check-in time. Such a day counts as 'present' only because
+    no leave was marked, so the vendor is told. '' when every day has a check-in."""
+    (days, no_time), = _rows(cur, f"SELECT COUNT(*), COALESCE(SUM(a.check_in IS NULL), 0) FROM attendance a WHERE a.is_leave = 0 AND {cond}")
+    if not int(no_time):
+        return ""
+    return "\n\n" + _t(lang, f"Note: {int(no_time)} of these {int(days)} days have no check-in time. They are counted as present because no leave was marked.",
+                       f"குறிப்பு: இந்த {int(days)} நாட்களில் {int(no_time)} நாட்களுக்கு check-in நேரம் இல்லை. விடுப்பு போடாததால் வந்ததாக எண்ணப்பட்டது.",
+                       f"Note: indha {int(days)} naal la {int(no_time)} naal ku check-in time illa. Leave podaadhadhaala vandhadhu nu count panniruken.")
+
+
+def attendance_rank(cur, lang: str, cond: str | None, leave: bool, least: bool, label: str, kind: str = "") -> str:
+    """Who came / took leave most (or least), everyone in order."""
+    flag = 1 if leave else 0
+    rows = _rows(cur, f"SELECT {_NAME}, COALESCE(SUM(a.is_leave = {flag}), 0) AS d {_FROM} LEFT JOIN attendance a ON a.staff_id = s.id "
+                      f"AND {cond or '1=1'} " + (f"WHERE s.staff_type = '{kind}' " if kind in STAFF_TYPE else "")
+                      + f"GROUP BY s.id, e.name, s.role ORDER BY d {'ASC' if least else 'DESC'}, s.id")
+    if not rows:
+        return _t(lang, "You have no staff.", "உங்களிடம் ஊழியர்கள் இல்லை.", "Unga kitta staff yaarum illa.")
+    if not any(int(r[2]) for r in rows):
+        if leave:
+            return _t(lang, f"{label}: nobody took leave.", f"{label}: யாரும் விடுப்பு எடுக்கவில்லை.", f"{label}: yaarum leave edukkala.")
+        return _t(lang, f"{label}: no attendance recorded.", f"{label}: வருகை பதிவு இல்லை.", f"{label}: attendance edhuvum illa.")
+    if leave and not least:
+        rows = [r for r in rows if int(r[2])]
+    head = _t(lang, "leave days" if leave else "days present", "விடுப்பு" if leave else "வருகை", "leave" if leave else "vandhadhu")
+    return f"{label} - {head}:\n" + _numbered([f"{n} - {r}: {_days(lang, int(d))}" for n, r, d in rows]) \
+        + ("" if leave else checkin_note(cur, lang, cond or "1=1"))
+
+
+def never_came(cur, lang: str, cond: str, label: str) -> str:
+    """'indha maasam yaaru varala': nobody at all in that period, plus the days of the others."""
+    rows = _rows(cur, f"SELECT {_NAME}, COALESCE(SUM(a.is_leave = 0), 0) AS d {_FROM} LEFT JOIN attendance a ON a.staff_id = s.id "
+                      f"AND {cond} GROUP BY s.id, e.name, s.role ORDER BY d, s.id")
+    if not rows:
+        return _t(lang, "You have no staff.", "உங்களிடம் ஊழியர்கள் இல்லை.", "Unga kitta staff yaarum illa.")
+    none = [r for r in rows if not int(r[2])]
+    if not _rows(cur, f"SELECT COUNT(*) FROM attendance a WHERE {cond}")[0][0]:      # nothing marked: nobody can be called absent
+        return f"{label}: " + _t(lang, "no attendance is recorded for any of your staff, so I cannot say who was absent.",
+                                 "எந்த ஊழியருக்கும் வருகை பதிவு இல்லை, அதனால் யார் வரவில்லை என்று சொல்ல முடியாது.",
+                                 "endha staff kum attendance record illa, adhanaala yaaru varala nu solla mudiyala.")
+    if none:
+        return _t(lang, f"{label}, these staff did not come at all ({len(none)}):", f"{label}: ஒரு நாளும் வராதவர்கள் ({len(none)}):",
+                  f"{label}: oru naal kooda varaadhavanga ({len(none)}):") + "\n" + _numbered([f"{n} - {r}" for n, r, _ in none])
+    return _t(lang, f"{label}, everyone came at least one day. Days present, lowest first:",
+              f"{label}: எல்லோரும் ஒரு நாளாவது வந்தார்கள். வந்த நாட்கள்:",
+              f"{label}: ellarum oru naal aavadhu vandhurukkanga. Vandha naal (kammi mudhal):") + "\n" + _numbered(
+        [f"{n} - {r}: {_days(lang, int(d))}" for n, r, d in rows]) + checkin_note(cur, lang, cond)
+
+
+def late_staff(cur, lang: str, cond: str | None, label: str) -> str:
+    """'Late' itself is not stored; the check-in times are shown when there are any."""
+    rows = _rows(cur, f"SELECT COALESCE(e.name, s.role), a.attendance_date, a.check_in FROM attendance a JOIN staff s ON s.id = a.staff_id "
+                      f"LEFT JOIN employees e ON e.id = s.employee_id WHERE a.check_in IS NOT NULL AND {cond or '1=1'} "
+                      "ORDER BY a.attendance_date DESC, TIME(a.check_in) DESC LIMIT 30")
+    if not rows:
+        return _t(lang, f"{label}: no check-in times are recorded, so I cannot tell who was late.",
+                  f"{label}: வருகை நேரம் பதிவாகவில்லை, அதனால் யார் தாமதம் என்று சொல்ல முடியாது.",
+                  f"{label}: check-in time record aagala, adhanaala yaaru late nu solla mudiyadhu.")
+    return _t(lang, "Late arrivals are not marked separately. Latest check-in times:", "தாமதம் தனியாகப் பதிவாகவில்லை. வருகை நேரங்கள்:",
+              "Late nu thaniya record illa. Check-in times:") + "\n" + _numbered(
+        [f"{n} - {d:%d %b %Y} - {c:%I:%M %p}" for n, d, c in rows])
+
+
+def job_posts(cur, lang: str, role: str = "", shift: str = "", kind: str = "") -> str:
+    """'waiter vacancy evlo', 'night shift job irukka': only the matching job posts."""
+    rows = [r for r in _rows(cur, "SELECT job_role, vacancies, is_jobavailable, shift_timing, job_type, DATE(created_at) "
+                                  "FROM hiring_posts ORDER BY is_jobavailable DESC, created_at DESC")
+            if role in (r[0] or "").lower() and (not shift or r[3] == shift) and (not kind or r[4] == kind)]
+    what = " ".join(x for x in (role.title(), f"{shift} shift" if shift else "", kind.replace("_", " ")) if x)
+    if not rows:
+        return _t(lang, f"There are no {what} job posts.", f"{what} வேலைப் பதிவுகள் இல்லை.", f"{what} job post edhuvum illa.")
+    vac = sum(int(r[1] or 0) for r in rows if r[2])
+    lines = [f"{r[0]} - " + (_t(lang, f"open, {r[1]} vacancies", f"திறந்துள்ளது, {r[1]} காலியிடம்", f"open, {r[1]} vacancy")
+                             if r[2] else _t(lang, "closed", "மூடப்பட்டது", "closed")) + f" - {r[5]}" for r in rows]
+    return _t(lang, f"{what}: {vac} open vacancies. Job posts ({len(rows)}):", f"{what}: {vac} காலியிடங்கள். வேலைப் பதிவுகள் ({len(rows)}):",
+              f"{what}: ippo {vac} vacancy open. Job posts ({len(rows)}):") + "\n" + _numbered(lines)
+
+
+def job_applicants(cur, text: str, lang: str, cond: str | None = None, ctx: dict | None = None) -> str | None:
+    """'biryani master job ku evlo per apply pannanga' -> only that job role."""
+    import language as L
+    typed = text.split("||")[0]
+    typed += " " + L.tamil_to_english(typed) if L.TAMIL_SCRIPT_RE.search(typed) else ""
+    roles = [r[0] for r in _rows(cur, "SELECT DISTINCT job_role FROM hiring_posts")]
+    role = _best_name(typed, roles)
+    if not role:
+        return None
+    rows = _rows(cur, "SELECT COALESCE(e.name, '-'), h.job_role, a.selection_status, DATE(a.created_at) FROM applicants a "
+                      "JOIN hiring_posts h ON h.id = a.hiring_post_id LEFT JOIN employees e ON e.id = a.employee_id "
+                      "WHERE LOWER(TRIM(h.job_role)) = %s " + (f"AND {cond} ".replace("%", "%%") if cond else "")
+                      + "ORDER BY a.created_at DESC", (role.strip().lower(),))
+    if not rows:
+        return _t(lang, f"Nobody has applied for {role} yet (0).", f"{role} வேலைக்கு யாரும் விண்ணப்பிக்கவில்லை (0).",
+                  f"{role} job ku innum yaarum apply pannala (0).")
+    if ctx is not None:
+        ctx["cols"], ctx["rows"] = ["name", "job_role", "selection_status"], [(a, b, c) for a, b, c, _ in rows]
+    return _t(lang, f"Applications for {role} ({len(rows)}):", f"{role} விண்ணப்பங்கள் ({len(rows)}):",
+              f"{role} job ku vandha applications ({len(rows)}):") + "\n" + _numbered([f"{n} - {st} - {d}" for n, _, st, d in rows])
+
+
+def joined(cur, text: str, lang: str, latest: bool, ctx: dict | None = None) -> str | None:
+    """'Arun eppo join pannan' / 'latest ah join panna staff yaaru'."""
+    rows = _rows(cur, "SELECT COALESCE(e.name, s.role), COALESCE(s.role, '-'), p.joining_date, DATE(s.created_at) "
+                      f"{_FROM} LEFT JOIN applicants p ON p.id = s.applicant_id ORDER BY s.created_at DESC, s.id DESC")
+    name = _best_name(text.split("||")[0], [r[0] for r in rows if r[0]])
+    if name:
+        rows = [r for r in rows if r[0] == name]
+        if ctx is not None:
+            ctx["person"] = name
+    elif latest:
+        rows = rows[:5]
+    else:
+        return None
+    if not rows:
+        return None
+    lines = [f"{n} - {r}: " + (_t(lang, f"joined on {j}", f"சேர்ந்த தேதி {j}", f"join aana date {j}") if j else
+                               _t(lang, f"added to your staff on {c}", f"ஊழியராகச் சேர்த்த தேதி {c}", f"staff ah add panna date {c}"))
+             for n, r, j, c in rows]
+    return lines[0] if len(lines) == 1 else _numbered(lines)
+
+
+def _rate(lang, amount, saltype) -> str:
+    if amount is None:
+        return _t(lang, "salary not set", "சம்பளம் குறிக்கவில்லை", "salary set pannala")
+    return f"Rs.{_money(amount)} " + PAY.get(saltype, (saltype or "",) * 3)[{EN: 0, TA: 1, TG: 2}[lang]]
+
+
+def _named_staff(text: str, staff: list) -> str | None:
+    typed = text.split("||")[0]
+    names = [s[1] for s in staff if s[1] and s[1] != s[2]]
+    return _best_name(typed, names) or _tamil_name(typed, names)
+
+
+def salary_due(cur, text: str, lang: str, label: str, cond: str | None, days: bool, strong: bool, ctx: dict | None = None) -> str | None:
+    """Unpaid days per person. The amount is worked out only for daily pay (rate x days); for monthly / weekly pay the
+    deduction rule is not stored, so the rate is shown and no amount is invented."""
+    staff = _staff(cur)
+    name = _named_staff(text, staff)
+    if not name and (days or not strong):
+        return None                                        # the plain list of unpaid days / salaries answers this
+    if name:
+        staff = [s for s in staff if s[1] == name]
+        if ctx is not None:
+            ctx["person"] = name
+    lines, total, other = [], 0.0, False
+    for sid, n, role, stype, saltype, amount in staff:
+        c = (cond or "1=1").replace("%", "%%")
+        unpaid = int(_rows(cur, f"SELECT COUNT(*) FROM attendance a WHERE a.staff_id = %s AND a.is_leave = 0 AND a.is_vendor_paid = 0 AND {c}",
+                           (int(sid),))[0][0])
+        line = f"{n} - {role or '-'}: " + _t(lang, f"{unpaid} unpaid days", f"சம்பளம் கொடுக்காதது {unpaid} நாட்கள்", f"{unpaid} naal baaki")
+        if saltype == "daily" and amount is not None:
+            due = float(amount) * unpaid
+            total += due
+            line += f" x Rs.{_money(amount)} = Rs.{_money(due)}"
+        else:
+            other = other or unpaid > 0
+            line += f" ({_rate(lang, amount, saltype)})"
+        lines.append(line)
+    if not lines:
+        return _t(lang, "You have no staff.", "உங்களிடம் ஊழியர்கள் இல்லை.", "Unga kitta staff yaarum illa.")
+    out = f"{label}:\n" + _numbered(lines) if len(lines) > 1 else f"{label} - {lines[0]}"
+    if len(lines) > 1 and any(s[4] == "daily" for s in staff):
+        out += "\n" + _t(lang, f"Daily-pay staff total: Rs.{_money(total)}", f"நாள் சம்பள ஊழியர்கள் மொத்தம்: ரூ.{_money(total)}",
+                         f"Daily salary staff motham: Rs.{_money(total)}")
+    if other:
+        out += "\n" + _t(lang, "(For monthly / weekly pay only the days are recorded; the amount due is not stored.)",
+                         "(மாத / வார சம்பளத்துக்கு நாட்கள் மட்டுமே பதிவாகிறது; கொடுக்க வேண்டிய தொகை பதிவில் இல்லை.)",
+                         "(Maasa / vaara salary ku naal mattum dhaan record aagudhu; baaki amount record la illa.)")
+    ids = ",".join(str(int(s[0])) for s in staff)
+    return out + checkin_note(cur, lang, f"a.staff_id IN ({ids}) AND a.is_vendor_paid = 0 AND {cond or '1=1'}")
+
+
+def salary_paid(cur, text: str, lang: str, label: str, cond: str | None, ctx: dict | None = None) -> str:
+    """'pona maasam salary kuduthacha': the payments made through Ziddu in that period."""
+    staff = _staff(cur)
+    name = _named_staff(text, staff)
+    ids = [int(s[0]) for s in staff if not name or s[1] == name]
+    who = {int(s[0]): s[1] for s in staff}
+    rows = _rows(cur, "SELECT p.staff_id, p.amount_paise / 100, p.period, DATE(COALESCE(p.paid_at + INTERVAL 330 MINUTE, p.created_at)) FROM vendor_payments p "
+                      f"WHERE p.status = 'paid' AND p.purpose IN ('salary', 'attendance') AND {cond or '1=1'} "
+                      + (f"AND p.staff_id IN ({','.join(map(str, ids)) or '0'}) " if name else "") + "ORDER BY 4 DESC LIMIT 50")
+    of = f" ({name})" if name else ""
+    if not rows:
+        return _t(lang, f"{label}{of}: no salary payment is recorded. Payments made outside the app are not seen here.",
+                  f"{label}{of}: சம்பளம் கொடுத்த பதிவு இல்லை. App-க்கு வெளியே கொடுத்தது இங்கே தெரியாது.",
+                  f"{label}{of}: salary kudutha record illa. App ku veliya kuduthadhu inga theriyadhu.")
+    total = sum(float(r[1]) for r in rows)
+    return _t(lang, f"{label}{of}: paid Rs.{_money(total)}", f"{label}{of}: கொடுத்தது ரூ.{_money(total)}", f"{label}{of}: kuduthadhu Rs.{_money(total)}") \
+        + "\n" + _numbered([f"{who.get(int(s or 0), '-')} - Rs.{_money(a)} - {p or '-'} - {d}" for s, a, p, d in rows])
+
+
+def salary_filter(cur, text: str, lang: str, kind: str, role: str, rank: str, own: str, ctx: dict | None = None) -> str | None:
+    """'cook salary evlo', 'daily salary staff yaaru', 'adhigam salary yaaru'."""
+    staff = _staff(cur)
+    if _named_staff(text, staff):
+        return None                                        # "Raja salary": the person answers it
+    rows = [s for s in staff if (not role or role in (s[2] or "").lower()) and (not kind or s[4] == kind) and (not own or s[3] == own)]
+    if not rows:
+        return _t(lang, "No staff match that.", "அப்படி ஊழியர்கள் இல்லை.", "Appadi staff yaarum illa.")
+    if rank:      # daily / weekly pay is turned into a rough monthly figure for the ORDER only
+        rough = {"daily": 30, "weekly": 4.3}
+        rows = sorted((r for r in rows if r[5] is not None), key=lambda r: float(r[5]) * rough.get(r[4], 1), reverse=rank == "most")
+    if ctx is not None:
+        ctx["cols"] = ["name", "role", "staff_type", "salary_type", "salary_amount"]
+        ctx["rows"] = [(n, r or "-", st, ty or "-", f"{float(a):g}" if a is not None else "-") for _, n, r, st, ty, a in rows]
+    head = {"most": _t(lang, "Highest salary first", "அதிக சம்பளம் முதலில்", "Adhigam salary mudhal"),
+            "least": _t(lang, "Lowest salary first", "குறைந்த சம்பளம் முதலில்", "Kammi salary mudhal"),
+            "": _t(lang, "Salary", "சம்பளம்", "Salary")}[rank]
+    return f"{head} ({len(rows)}):\n" + _numbered([f"{n} - {r or '-'} - {_rate(lang, a, ty)}" for _, n, r, _, ty, a in rows])
+
+
+def method_total(cur, lang: str, method: str, cond: str | None, label: str) -> str:
+    """Money received by one method; bills without a recorded method are mentioned, never silently left out."""
+    where = f"payment_status IN ('paid', 'success') AND {cond or '1=1'}"
+    (n, total), = _rows(cur, f"SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE {where} AND LOWER(payment_method) LIKE '%{method}%'")
+    (k, rest), = _rows(cur, f"SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE {where} AND payment_method IS NULL")
+    nm = {"cash": "Cash", "upi": "UPI", "card": "Card"}[method]
+    out = _t(lang, f"{label}: {nm} - {n} bills, Rs.{_money(total)}.", f"{label}: {nm} - {n} பில்கள், ரூ.{_money(total)}.",
+             f"{label}: {nm} la {n} bills, Rs.{_money(total)} vandhurukku.")
+    if k:
+        out += "\n" + _t(lang, f"({k} more paid bills, Rs.{_money(rest)}, have no payment method recorded.)",
+                         f"(மேலும் {k} பில்களில், ரூ.{_money(rest)}, கட்டண முறை பதிவாகவில்லை.)",
+                         f"(Innum {k} bills la, Rs.{_money(rest)}, cash ah UPI ah nu record aagala.)")
+    return out
+
+
+def paid_to_ziddu(cur, lang: str) -> str:
+    (a,), = _rows(cur, "SELECT COALESCE(SUM(amount_paise), 0) / 100 FROM vendor_payments WHERE status = 'paid'")
+    (b,), = _rows(cur, "SELECT COALESCE(SUM(amount_paise), 0) / 100 FROM vendor_subscription_payment_history WHERE status = 'paid'")
+    return _t(lang, f"Paid through Ziddu so far - staff payments: Rs.{_money(a)}, subscription: Rs.{_money(b)}.",
+              f"Ziddu மூலம் இதுவரை கொடுத்தது - ஊழியர்களுக்கு: ரூ.{_money(a)}, சந்தா: ரூ.{_money(b)}.",
+              f"Ziddu moolama idhuvara kuduthadhu - staff ku: Rs.{_money(a)}, subscription ku: Rs.{_money(b)}.")
+
+
+def salary_summary(cur, lang: str) -> str:
+    rows = _rows(cur, "SELECT COALESCE(salary_type, '-'), COUNT(*), COALESCE(SUM(salary_amount), 0) FROM staff "
+                      "GROUP BY salary_type ORDER BY salary_type")
+    if not rows:
+        return _t(lang, "You have no staff.", "உங்களிடம் ஊழியர்கள் இல்லை.", "Unga kitta staff yaarum illa.")
+    names = {"daily": _t(lang, "per day", "நாளுக்கு", "naal ku"), "weekly": _t(lang, "per week", "வாரத்துக்கு", "vaaram ku"),
+             "monthly": _t(lang, "per month", "மாதத்துக்கு", "maasam ku"), "-": _t(lang, "not set", "குறிக்கவில்லை", "set pannala")}
+    lines = [f"{t}: {n} " + _t(lang, "staff", "ஊழியர்கள்", "staff") + f", Rs.{_money(s)} {names.get(t, t)}" for t, n, s in rows]
+    head = _t(lang, "Salary by pay type (total of all staff):", "சம்பள முறை வாரியாக (மொத்த ஊழியர்கள்):",
+              "Salary type wise (ella staff um serthu):")
+    note = _t(lang, "\n(Daily and weekly pay depend on days worked, so they are shown as rates.)",
+              "\n(நாள் மற்றும் வார சம்பளம் வேலை நாட்களைப் பொறுத்தது, அதனால் விகிதமாகக் காட்டப்படுகிறது.)",
+              "\n(Daily / weekly salary vela panna naal poruthu, adhanaala rate ah kaatren.)")
+    return head + "\n" + "\n".join(lines) + (note if any(t in ("daily", "weekly") for t, _, _ in rows) else "")
+
+
+def no_attendance(cur, lang: str, cond: str, label: str) -> str | None:
+    """Attendance was not marked at all on that day. None = it was marked: the normal absent list answers."""
+    staff = _rows(cur, "SELECT COUNT(*) FROM staff")[0][0]
+    if not staff or _rows(cur, f"SELECT COUNT(*) FROM attendance x WHERE {cond}")[0][0]:
+        return None
+    return f"{label}: " + _t(lang, f"attendance is not marked yet for any of your {staff} staff, so I cannot say who is absent.",
+                             f"உங்கள் {staff} ஊழியர்களுக்கும் வருகை பதிவு செய்யப்படவில்லை, அதனால் யார் வரவில்லை என்று சொல்ல முடியாது.",
+                             f"attendance innum podala ({staff} staff), adhanaala yaaru varala nu solla mudiyala.")
+
+
+# ---------------------------------------------------------------- admin
+_ACT = {"walkin": ("walk-ins", "நேரில் வந்தவர்கள்", "walk-ins"), "follows": ("followers", "பின்தொடர்பவர்கள்", "followers"),
+        "shares": ("shares", "பகிர்வுகள்", "shares"), "get_direction": ("direction requests", "வழி கேட்டவர்கள்", "direction paathavanga"),
+        "shop_shares": ("shop shares", "கடை பகிர்வுகள்", "kadai shares"),
+        "vendor_profile_visits": ("profile visits", "சுயவிவர பார்வைகள்", "profile visits")}
+
+
+def activity(cur, lang: str, kind: str, mode: str, cond: str | None, label: str, periods: list) -> str:
+    """Counts and dates of walk-ins / followers / shares / directions / profile visits. Customer names are never shown."""
+    what = _ACT[kind][{EN: 0, TA: 1, TG: 2}[lang]]
+    src = "(SELECT * FROM shares WHERE post_id IS NULL AND offer_id IS NULL) x" if kind == "shop_shares" else kind
+    where = f"FROM {src} WHERE {cond or '1=1'}"
+    n = int(_rows(cur, f"SELECT COUNT(*) {where}")[0][0])
+    if mode == "compare":
+        return "\n".join(f"{lb}: {_rows(cur, f'SELECT COUNT(*) FROM {src} WHERE {c}')[0][0]} {what}" for c, lb in periods)
+    head = f"{label}: {n} {what}"
+    if mode == "both":
+        w = _rows(cur, f"SELECT COUNT(*) FROM walkin WHERE {cond or '1=1'}")[0][0]
+        return head + f", {w} {_ACT['walkin'][1 if lang == TA else 0]}."
+    if mode == "names":
+        return head + ". " + _t(lang, "Customer names cannot be shown (privacy).", "வாடிக்கையாளர் பெயர்களை காட்ட முடியாது (privacy).",
+                                "Customer peyar kaatta mudiyadhu (privacy).")
+    if not n or mode == "count":
+        return head + "."
+    if mode == "last":
+        at = _rows(cur, f"SELECT MAX(created_at) {where}")[0][0]
+        return _t(lang, f"Last one ({what}): {at:%d %b %Y %I:%M %p}.", f"கடைசி ({what}): {at:%d %b %Y %I:%M %p}.",
+                  f"Kadaisi ({what}): {at:%d %b %Y %I:%M %p}.")
+    if mode == "peak":
+        rows = _rows(cur, f"SELECT HOUR(created_at), COUNT(*) {where} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5")
+        lines = [f"{(int(h) % 12) or 12} {'AM' if h < 12 else 'PM'}: {c}" for h, c in rows]
+    elif mode == "months":
+        lines = [f"{m}: {c}" for m, c in _rows(cur, f"SELECT CONCAT(MONTHNAME(created_at), ' ', YEAR(created_at)), COUNT(*) {where} "
+                                                    "GROUP BY YEAR(created_at), MONTH(created_at), 1 ORDER BY MIN(created_at)")]
+    else:
+        order = "2 DESC, 1 DESC LIMIT 5" if mode == "best" else "1 DESC LIMIT 50"
+        lines = [f"{d:%d %b %Y}: {c}" for d, c in _rows(cur, f"SELECT DATE(created_at), COUNT(*) {where} GROUP BY 1 ORDER BY {order}")]
+    return head + "\n" + _numbered(lines)
+
+
+def post_shares(cur, lang: str, cond: str | None, post: int | None, per_post: bool, kind: str, label: str) -> str:
+    """Shares of posts only (the shares table also holds shop and offer shares)."""
+    where = "FROM shares WHERE post_id IS NOT NULL" + (f" AND {cond}" if cond else "") + (f" AND post_id = {int(post)}" if post else "")
+    if kind in ("video", "poster") and not post:
+        where += f" AND post_type = '{kind}'"
+    n = int(_rows(cur, f"SELECT COUNT(*) {where}")[0][0])
+    name = _t(lang, "Post", "போஸ்ட்", "Post")
+    if post:
+        return f"{label}: {name} {post} - {n} " + _t(lang, "shares.", "பகிர்வுகள்.", "shares.")
+    names = {"video": ("video shares", "வீடியோ பகிர்வுகள்"), "poster": ("poster shares", "போஸ்டர் பகிர்வுகள்")}
+    if kind == "both" and not per_post:
+        by = dict(_rows(cur, f"SELECT post_type, COUNT(*) {where} GROUP BY post_type"))
+        return f"{label}: " + ", ".join(f"{by.get(k, 0)} {names[k][lang == TA]}" for k in names) + "."
+    head = f"{label}: {n} " + names.get(kind, ("post shares", "போஸ்ட் பகிர்வுகள்"))[lang == TA]
+    if not (per_post and n):
+        return head + "."
+    rows = _rows(cur, f"SELECT post_id, COUNT(*) {where} GROUP BY post_id ORDER BY 2 DESC, 1 DESC LIMIT 10")
+    return head + "\n" + _numbered([f"{name} {p}: {c}" for p, c in rows])
+
+
+def share_split(cur, lang: str, cond: str | None, label: str) -> str:
+    """All shares, split into the shop itself, its posts and its offers."""
+    total, posts, offers_ = (int(x or 0) for x in _rows(cur, "SELECT COUNT(*), SUM(post_id IS NOT NULL), SUM(post_id IS NULL AND offer_id IS NOT NULL) "
+                                                             f"FROM shares WHERE {cond or '1=1'}")[0])
+    return f"{label}: {total} " + _t(lang, "shares", "பகிர்வுகள்", "shares") + "\n" + _numbered([
+        _t(lang, "Shop", "கடை", "Kadai") + f": {total - posts - offers_}", _t(lang, "Posts", "போஸ்ட்கள்", "Posts") + f": {posts}",
+        _t(lang, "Offers", "ஆஃபர்கள்", "Offers") + f": {offers_}"])
+
+
+def offer_shares(cur, lang: str, cond: str | None, offer: int | None, per_offer: bool, with_posts: bool, label: str) -> str:
+    """Shares of offers only."""
+    when = f" AND {cond}" if cond else ""
+    where = "FROM shares WHERE offer_id IS NOT NULL" + when + (f" AND offer_id = {int(offer)}" if offer else "")
+    n = int(_rows(cur, f"SELECT COUNT(*) {where}")[0][0])
+    name, what = _t(lang, "Offer", "ஆஃபர்", "Offer"), _t(lang, "offer shares", "ஆஃபர் பகிர்வுகள்", "offer shares")
+    if offer:
+        return f"{label}: {name} {offer} - {n} " + _t(lang, "shares.", "பகிர்வுகள்.", "shares.")
+    if with_posts:
+        p = _rows(cur, f"SELECT COUNT(*) FROM shares WHERE post_id IS NOT NULL{when}")[0][0]
+        return f"{label}: {p} " + _t(lang, "post shares", "போஸ்ட் பகிர்வுகள்", "post shares") + f", {n} {what}."
+    if not (per_offer and n):
+        return f"{label}: {n} {what}."
+    rows = _rows(cur, f"SELECT offer_id, MAX(offer_label), COUNT(*) {where} GROUP BY offer_id ORDER BY 3 DESC, 1 DESC LIMIT 10")
+    return f"{label}: {n} {what}\n" + _numbered([f"{name} {i}" + (f" ({lb})" if lb else "") + f": {c}" for i, lb, c in rows])
+
+
+def plan_list(cur, lang: str, days: int, tier: str, rank: str) -> str:
+    """Plans that can be bought, only those for this vendor's kind of business when that is known."""
+    cat = ((_rows(cur, "SELECT business_category FROM vendors LIMIT 1") or [("",)])[0][0] or "").lower()
+    vc = "restaurant_vendors" if re.search(r"food|restaurant", cat) else "spa_vendors" if re.search(r"spa|salon", cat) else ""
+    rows = _rows(cur, "SELECT plan_name, amount, validity_days, poster_posts_limit, job_post_limit, video_post_limit, plan_type FROM payment_plans "
+                      "WHERE is_active = 1" + (f" AND vendor_category = '{vc}'" if vc else "") + " ORDER BY sort_order, id")
+    rows = [r for r in rows if not tier or tier in r[0].lower() or tier == r[6]]
+    fit = [r for r in rows if not days or (r[2] >= 300 if days == 365 else abs(r[2] - days) <= 1)]
+    note = ""
+    if days and not fit:
+        note = _t(lang, "There is no such plan. The available ones:", "அப்படி ஒரு plan இல்லை. இருப்பவை:", "Appadi plan illa. Irukkura plans:") + "\n"
+    rows = fit or rows
+    if not rows:
+        return _t(lang, "No plans found.", "Plan எதுவும் இல்லை.", "Plan edhuvum illa.")
+    if rank:
+        subs = [r for r in rows if r[6] == "subscription"] or rows
+        pick = (min if rank == "least" else max)(float(r[1]) for r in subs)
+        rows = [r for r in subs if float(r[1]) == pick]
+    d, j = _t(lang, "days", "நாட்கள்", "naal"), _t(lang, "posters {}, jobs {}, videos {}", "போஸ்டர் {}, வேலை {}, வீடியோ {}", "posters {}, jobs {}, videos {}")
+    return note + _t(lang, "Plans", "Plans", "Plans") + f" ({len(rows)}):\n" + _numbered(
+        [f"{r[0]} - Rs.{_money(r[1])} - {r[2]} {d} - {j.format(r[3], r[4], r[5])}" + (" (add-on)" if r[6] == "add_on" else "") for r in rows])
+
+
+def my_plan(cur, lang: str) -> str:
+    """The plan this vendor bought: running, ended or not paid, with dates and what is used. The app stores the times in UTC."""
+    rows = _rows(cur, "SELECT p.plan_name, s.plan_type, s.payment_status, s.started_at + INTERVAL 330 MINUTE, s.expired_at + INTERVAL 330 MINUTE, "
+                      "s.expired_at IS NULL OR s.expired_at >= UTC_TIMESTAMP(), DATEDIFF(s.expired_at + INTERVAL 330 MINUTE, UTC_TIMESTAMP() + INTERVAL 330 MINUTE), "
+                      "s.poster_posts_used, s.poster_posts_limit, s.job_posts_used, s.job_post_limit, s.video_posts_used, s.video_post_limit "
+                      "FROM vendor_onboarding_payment_status s JOIN payment_plans p ON p.id = s.plan_id ORDER BY s.id DESC")
+    if not rows:
+        return _t(lang, "No subscription plan found.", "சந்தா திட்டம் எதுவும் இல்லை.", "Subscription plan edhuvum illa.")
+    running = [r for r in rows if r[2] == "yes" and r[5]]
+    paid = [r for r in rows if r[2] == "yes"]
+    out = []
+    for name, ptype, _, start, end, _, left, pu, pl, ju, jl, vu, vl in running or paid[:1] or rows[:1]:
+        lines = [name + (" (add-on)" if ptype == "add_on" else "")]
+        if not paid:
+            lines[0] += _t(lang, ": the payment was not completed, so it is not active.", ": கட்டணம் முடியவில்லை, அதனால் நடப்பில் இல்லை.",
+                           ": payment mudiyala, adhanaala active illa.")
+        elif not running:
+            lines[0] += _t(lang, f": ended on {end:%d %b %Y}.", f": {end:%d %b %Y} அன்று முடிந்தது.", f": {end:%d %b %Y} la mudinjuduchu.")
+        else:
+            lines[0] += _t(lang, ": active", ": நடப்பில் உள்ளது", ": active ah irukku")
+            if end:
+                lines.append(_t(lang, f"- Ends: {end:%d %b %Y} ({left} days left)", f"- முடிவு: {end:%d %b %Y} (இன்னும் {left} நாட்கள்)",
+                                f"- Mudiyum: {end:%d %b %Y} (innum {left} naal)"))
+            if start:
+                lines.append(_t(lang, "- Started: ", "- தொடக்கம்: ", "- Start aanadhu: ") + f"{start:%d %b %Y}")
+            for (en, ta, tg), used, limit in ((("Posters", "போஸ்டர்", "Posters"), pu, pl), (("Job posts", "வேலைப் பதிவுகள்", "Job posts"), ju, jl),
+                                              (("Videos", "வீடியோ", "Videos"), vu, vl)):
+                lines.append(_t(lang, f"- {en}: {used} of {limit} used, {limit - used} left", f"- {ta}: {limit}-இல் {used} பயன்பாடு, மீதி {limit - used}",
+                                f"- {tg}: {limit} la {used} use aachu, baaki {limit - used}"))
+        out.append("\n".join(lines))
+    return "\n\n".join(out)
+
+
+def plan_left(cur, lang: str) -> str:
+    """What is left of the vendor's own running plan."""
+    rows = _rows(cur, "SELECT p.plan_name, s.poster_posts_limit - s.poster_posts_used, s.job_post_limit - s.job_posts_used, "
+                      "s.video_post_limit - s.video_posts_used, s.expired_at + INTERVAL 330 MINUTE FROM vendor_onboarding_payment_status s JOIN payment_plans p "
+                      "ON p.id = s.plan_id WHERE s.payment_status = 'yes' AND (s.expired_at IS NULL OR s.expired_at >= UTC_TIMESTAMP()) ORDER BY s.id DESC")
+    if not rows:
+        return _t(lang, "You have no active plan, so there is no post limit to show.", "உங்களுக்கு நடப்பு plan இல்லை.",
+                  "Ungalukku ippo active plan illa, adhanaala baaki posts nu edhuvum illa.")
+    return "\n".join(f"{n}: " + _t(lang, f"left - posters {a}, jobs {b}, videos {c}", f"மீதி - போஸ்டர் {a}, வேலை {b}, வீடியோ {c}",
+                                   f"baaki - posters {a}, jobs {b}, videos {c}") + (f" ({e:%d %b %Y})" if e else "") for n, a, b, c, e in rows)
+
+
+def registered(cur, lang: str) -> str:
+    rows = _rows(cur, "SELECT created_at FROM vendors LIMIT 1")
+    if not rows or not rows[0][0]:
+        return _t(lang, "The registration date is not recorded.", "பதிவு தேதி இல்லை.", "Register panna date record la illa.")
+    d = f"{rows[0][0]:%d %b %Y}"
+    return _t(lang, f"Your shop was registered on Ziddu on {d}.", f"உங்கள் கடை Ziddu-வில் பதிவான தேதி: {d}.", f"Unga kadai Ziddu la register aana date: {d}.")
+
+
+# ---------------------------------------------------------------- offers
+def _offer_text(cur, otype, value, target_type, target_id, lang) -> str:
+    try:
+        v = json.loads(value or "{}")
+    except ValueError:
+        v = {}
+
+    def target(tt, tid):
+        if tt == "category":
+            r = _rows(cur, "SELECT category_name FROM menu_categories WHERE id = %s", (tid,))
+        else:
+            r = _rows(cur, "SELECT product_name FROM menu_items WHERE id = %s", (tid,))
+        return r[0][0] if r else _t(lang, "selected items", "தேர்ந்த பொருட்கள்", "select panna items")
+
+    if otype == "percentage":
+        what = f"{v.get('percentage', '?')}% " + _t(lang, "off", "தள்ளுபடி", "off")
+    elif otype == "fixed":
+        what = f"Rs.{_money(v.get('amount', 0))} " + _t(lang, "off", "தள்ளுபடி", "off")
+    elif otype == "buy_get":
+        b, g = v.get("buy", {}), v.get("get", {})
+        what = _t(lang, f"Buy {b.get('quantity', 1)} {target(b.get('target_type'), b.get('target_id'))}, "
+                        f"get {g.get('quantity', 1)} {target(g.get('target_type'), g.get('target_id'))} free",
+                  f"{b.get('quantity', 1)} {target(b.get('target_type'), b.get('target_id'))} வாங்கினால் "
+                  f"{g.get('quantity', 1)} {target(g.get('target_type'), g.get('target_id'))} இலவசம்",
+                  f"{b.get('quantity', 1)} {target(b.get('target_type'), b.get('target_id'))} vaangina "
+                  f"{g.get('quantity', 1)} {target(g.get('target_type'), g.get('target_id'))} free")
+        return what
+    else:
+        what = otype
+    on = target(target_type, target_id) if target_id else _t(lang, "all items", "அனைத்து பொருட்கள்", "ella items")
+    return f"{what} - {on}"
+
+
+# The app stores validity_from / validity_to in UTC (created_at is Indian time): compare with UTC, show Indian time.
+OFFER_LIVE = "(validity_to >= UTC_TIMESTAMP() OR validity_to IS NULL)"
+IST = "INTERVAL 330 MINUTE"
+
+
+def offers(cur, lang: str, which: str, count_only: bool, text: str = "", start: int = 0, limit: int | None = None):
+    """-> (answer, number of offers in the list). which: 'all' (running ones first, then ended), 'active' or 'ended'.
+    start / limit: one part of a long list."""
+    cond, dish = "1=1", None
+    if text:
+        menu = _rows(cur, "SELECT id, product_name, menu_category_id FROM menu_items")
+        dish = _best_name(text.split("||")[0], [m[1] for m in menu])
+    if dish:                                 # "chicken biriyani ku offer irukka": only this dish
+        same = [m for m in menu if m[1].strip().lower() == dish.strip().lower()]
+        ids, cat_ids = (",".join(str(int(m[i] or 0)) for m in same) for i in (0, 2))      # an offer on its category counts too
+        cond = (f"((offer_target_type = 'item' AND offer_target_id IN ({ids})) OR "
+                f"(offer_target_type = 'category' AND offer_target_id IN ({cat_ids})))")
+    live = int(_rows(cur, f"SELECT COUNT(*) FROM offers WHERE {cond} AND {OFFER_LIVE}")[0][0])
+    ended, last = _rows(cur, f"SELECT COUNT(*), MAX(validity_to + {IST}) FROM offers WHERE {cond} AND NOT {OFFER_LIVE}")[0]
+    if dish and which != "ended":
+        which = "active"
+        if not live:
+            last = f"{last:%d %b %Y}" if last else None
+            return _t(lang, f"No offer is running for {dish} now." + (f" The last one ended on {last}." if last else ""),
+                      f"{dish} உணவுக்கு இப்போது ஆஃபர் இல்லை." + (f" கடைசி ஆஃபர் {last} அன்று முடிந்தது." if last else ""),
+                      f"{dish} ku ippo offer illa." + (f" Kadaisi offer {last} la mudinjuduchu." if last else "")), 0
+    none_live = _t(lang, "You have no active offers.", "உங்களுக்கு நடப்பு ஆஃபர்கள் இல்லை.", "Ungalukku ippo active offer edhuvum illa.")
+    if count_only:   # a count question always gets the number, also when it is 0
+        if which == "active":
+            return _t(lang, f"You have {live} active offers.", f"உங்களுக்கு {live} நடப்பு ஆஃபர்கள் உள்ளன.", f"Ungalukku {live} active offers irukku."), 0
+        if which == "ended":
+            return _t(lang, f"{ended} offers have ended.", f"{ended} ஆஃபர்கள் முடிந்துவிட்டன.", f"{ended} offers mudinjuduchu."), 0
+        return _t(lang, f"You have {live + ended} offers: {live} active, {ended} ended.",
+                  f"உங்களுக்கு {live + ended} ஆஃபர்கள் உள்ளன: நடப்பு {live}, முடிந்தவை {ended}.",
+                  f"Ungalukku {live + ended} offers irukku: active {live}, mudinjadhu {ended}."), 0
+    if not live + ended:
+        if which == "active":
+            return none_live, 0
+        return _t(lang, "You have no offers.", "உங்களுக்கு ஆஃபர்கள் இல்லை.", "Ungalukku offers edhuvum illa."), 0
+    if which == "active" and not live:
+        return none_live + _t(lang, f" {ended} offers have ended - ask \"ended offers list\" to see them.",
+                              f" {ended} ஆஃபர்கள் முடிந்துவிட்டன - பார்க்க \"முடிந்த ஆஃபர் பட்டியல்\" என்று கேளுங்கள்.",
+                              f" Mudinja offers {ended} irukku - paakka \"mudinja offers list\" nu kelunga."), 0
+    if which == "ended" and not ended:
+        return _t(lang, "No offer has ended.", "முடிந்த ஆஃபர்கள் எதுவும் இல்லை.", "Mudinja offers edhuvum illa."), 0
+    live, ended = live if which != "ended" else 0, ended if which != "active" else 0
+    total = live + ended
+    stop = total if limit is None else min(total, start + limit)
+    out = [none_live] if which == "all" and not live and start == 0 else []
+    parts = ((OFFER_LIVE, "validity_to IS NULL, validity_to", live, 0, ("Active offers", "நடப்பு ஆஃபர்கள்", "Active offers"), ("till", "வரை", "varai")),
+             (f"NOT {OFFER_LIVE}", "validity_to DESC", ended, live, ("Ended offers", "முடிந்த ஆஃபர்கள்", "Mudinja offers"),
+              ("ended", "முடிந்தது", "mudinjadhu")))
+    for state, order, n, before, title, word in parts:
+        a, b = max(start - before, 0), min(stop - before, n)          # the rows of this group inside the part to show
+        if b <= a:
+            continue
+        rows = _rows(cur, f"SELECT offer_type, offer_value, offer_target_type, offer_target_id, validity_to + {IST} FROM offers "
+                          f"WHERE {cond} AND {state} ORDER BY {order}, id DESC LIMIT {b - a} OFFSET {a}")
+        lines = []
+        for k, (otype, value, tt, tid, vt) in enumerate(rows, a + 1):
+            when = f"{vt.day} {vt:%b %Y}, {vt.hour % 12 or 12}:{vt:%M %p}" if vt else None
+            lines.append(f"{k}. {_offer_text(cur, otype, value, tt, tid, lang)}" + (f" ({_t(lang, *word)} {when})" if when else ""))
+        out.append(f"{_t(lang, *title)} ({n}):\n" + "\n".join(lines))
+    if stop < total:
+        left = total - stop
+        out[-1] += "\n" + _t(lang, f"({left} more - say \"show more\" or \"full list\")",
+                             f"(இன்னும் {left} உள்ளன - \"மேலும் காட்டு\" அல்லது \"முழு பட்டியல்\" என்று சொல்லுங்கள்)",
+                             f"(Innum {left} irukku - \"innum kaattu\" illa \"full list\" nu sollunga)")
+    return "\n\n".join(out), total
+
+
+# ---------------------------------------------------------------- help / not available
+ROLE_HELP = {
+    "secretary": (
+        "- Shop: address, timings, shop name, category\n- Menu: list dishes, price of a dish, dishes in a category, "
+        "out of stock\n- Offers and posts: active offers, top posts\n- Changes: add, edit or remove a dish",
+        "- கடை: முகவரி, நேரம், கடை பெயர்\n- மெனு: உணவுப் பட்டியல், ஒரு உணவின் விலை, வகை வாரியான உணவுகள்\n"
+        "- ஆஃபர்கள், போஸ்ட்கள்\n- மாற்றங்கள்: உணவு சேர்க்க, மாற்ற, நீக்க",
+        "- Kadai: address, timing, kadai peyar\n- Menu: dish list, dish vilai, category la enna dishes, stock illatha\n"
+        "- Offers, posts\n- Changes: dish add, edit, remove"),
+    "hr": (
+        "- Staff list and count\n- Attendance: who came / is absent / on leave, a person's days this month\n"
+        "- Hiring: jobs posted, applicants per job, shortlisted / hired, interviews, joining dates, calls\n"
+        "- Resignations and layoffs",
+        "- ஊழியர் பட்டியல், எண்ணிக்கை\n- வருகை: யார் வந்தார்கள் / வரவில்லை / விடுப்பு\n"
+        "- பணியமர்த்தல்: வேலைகள், விண்ணப்பதாரர்கள், நேர்காணல்\n- ராஜினாமா / பணிநீக்கம்",
+        "- Staff list, count\n- Attendance: yaaru vandhanga / varala / leave\n"
+        "- Hiring: jobs, applicants, shortlisted / hired, interview, calls\n- Resign / layoff"),
+    "sales": (
+        "- Sales: today, this month, last month, this month vs last month, best day\n"
+        "- Bills: average bill, biggest bill, QR vs counter\n- Top and least selling dishes\n"
+        "- Reviews: rating, bad reviews, rating breakdown",
+        "- விற்பனை: இன்று, இந்த மாதம், கடந்த மாதம், ஒப்பீடு\n- பில்கள்: சராசரி, பெரிய பில்\n"
+        "- அதிகம் / குறைவாக விற்ற உணவுகள்\n- ரிவ்யூக்கள், மதிப்பீடு",
+        "- Sales: inniku, indha maasam, pona maasam, compare, best day\n- Bills: average, biggest, QR vs counter\n"
+        "- Adhigam / kammiya vithadhu\n- Reviews, rating, bad reviews"),
+    "accounting": (
+        "- Salaries: each person's salary, total salary by pay type\n- Staff payment history, unpaid attendance days\n"
+        "- Pending (unpaid) bills, cash vs UPI\n- Subscription payment history",
+        "- சம்பளம்: ஒவ்வொருவரின் சம்பளம், மொத்த சம்பளம்\n- ஊழியர் கட்டண வரலாறு, சம்பளம் கொடுக்காத நாட்கள்\n"
+        "- நிலுவை பில்கள், ரொக்கம் vs UPI\n- சந்தா கட்டண வரலாறு",
+        "- Salary: oruthar salary, motham salary\n- Staff payment history, salary kudukkatha naal\n"
+        "- Pending bills, cash vs UPI\n- Subscription payment history"),
+    "admin": (
+        "- Verification status\n- Subscription plan, limits and expiry\n"
+        "- Walk-ins, profile visits, direction requests\n- Followers and shares",
+        "- சரிபார்ப்பு நிலை\n- சந்தா திட்டம், காலாவதி\n- நேரில் வந்தவர்கள், வழி கேட்டவர்கள்\n"
+        "- பின்தொடர்பவர்கள், பகிர்வுகள்",
+        "- Verification status\n- Subscription plan, expiry\n- Walk-ins, profile visits, directions\n"
+        "- Followers, shares"),
+}
+
+
+def help_text(lang: str, role: str | None = None) -> str:
+    if role in ROLE_HELP:
+        en, ta, tg = ROLE_HELP[role]
+        return _t(lang, "You can ask me things like:\n" + en, "நீங்கள் இவற்றைக் கேட்கலாம்:\n" + ta,
+                  "Ivlo ellam kekkalam:\n" + tg)
+    return _t(lang,
+              "You can ask me things like:\n"
+              "- Sales: today's sales, this month vs last month, average bill, cash vs UPI, top selling dishes\n"
+              "- Menu: list dishes, price of a dish, dishes in a category, out of stock dishes\n"
+              "- Staff: staff list, a person's salary, total salary, attendance, who is on leave\n"
+              "- Hiring: jobs posted, applicants per job, shortlisted / hired, interviews, calls\n"
+              "- Customers: rating, bad reviews, active offers, top posts, followers, walk-ins\n"
+              "- Shop: address, timings\n"
+              "- Changes: add, edit or remove a dish",
+              "நீங்கள் இவற்றைக் கேட்கலாம்:\n"
+              "- விற்பனை: இன்றைய விற்பனை, இந்த மாதம் vs கடந்த மாதம், சராசரி பில், ரொக்கம் vs UPI, அதிகம் விற்ற உணவுகள்\n"
+              "- மெனு: உணவுப் பட்டியல், ஒரு உணவின் விலை, வகை வாரியான உணவுகள், ஸ்டாக் இல்லாதவை\n"
+              "- ஊழியர்கள்: பட்டியல், ஒருவரின் சம்பளம், மொத்த சம்பளம், வருகை, விடுப்பில் இருப்பவர்கள்\n"
+              "- பணியமர்த்தல்: வேலைகள், விண்ணப்பதாரர்கள், தேர்வானவர்கள், நேர்காணல், அழைப்புகள்\n"
+              "- வாடிக்கையாளர்கள்: மதிப்பீடு, மோசமான ரிவ்யூக்கள், ஆஃபர்கள், போஸ்ட்கள், பின்தொடர்பவர்கள்\n"
+              "- கடை: முகவரி, நேரம்\n"
+              "- மாற்றங்கள்: உணவு சேர்க்க, மாற்ற, நீக்க",
+              "Ivlo ellam kekkalam:\n"
+              "- Sales: inniku sales, indha maasam vs pona maasam, average bill, cash vs UPI, adhigam vithadhu\n"
+              "- Menu: dish list, oru dish oda vilai, category la enna dishes, stock illatha dishes\n"
+              "- Staff: staff list, oruthar salary, motham salary, attendance, leave la yaaru\n"
+              "- Hiring: jobs, job wise applicants, shortlisted / hired, interview, calls\n"
+              "- Customers: rating, bad reviews, active offers, top posts, followers, walk-ins\n"
+              "- Kadai: address, timing\n"
+              "- Changes: dish add, edit, remove")
+
+
+def not_available(lang: str, what: str) -> str:
+    if what == "sales advice":
+        return _t(lang, "I can only report your own figures. Useful ones to look at: top selling dishes, least selling dishes, busiest times, bad reviews.",
+                  "உங்கள் கணக்கு விவரங்களை மட்டுமே சொல்ல முடியும். பார்க்க: அதிகம் விற்ற உணவு, குறைவாக விற்ற உணவு, அதிக ஆர்டர் நேரம், மோசமான ரிவ்யூ.",
+                  "Naan unga kanakku mattum dhaan solla mudiyum. Idha paarunga: \"adhigam vithadhu enna\", \"kammiya vitha dish enna\", "
+                  "\"peak hours enna\", \"bad reviews kaattu\".")
+    if what == "future sales":
+        return _t(lang, "I cannot predict future sales. I can show past sales: today, this month, last month or any date.",
+                  "வரப்போகும் விற்பனையை கணிக்க முடியாது. நடந்த விற்பனையை மட்டும் சொல்ல முடியும்.",
+                  "Varappora sales ah solla mudiyadhu. Nadandha sales mattum solla mudiyum: inniku, pona maasam, illa oru date.")
+    if what == "customer name":
+        return _t(lang, "I cannot show customer names or details (privacy). I can tell you the number of bills, totals and top dishes.",
+                  "வாடிக்கையாளர் பெயர், விவரங்களை காட்ட முடியாது (privacy). பில் எண்ணிக்கை, மொத்தம், அதிகம் விற்ற உணவு சொல்ல முடியும்.",
+                  "Customer peyar / details kaatta mudiyadhu (privacy). Bill count, motham, adhigam vitha dish solla mudiyum.")
+    if what in ("shop phone number", "phone number"):          # it exists, but is deliberately hidden from the assistant
+        return _t(lang, "For privacy, I cannot show phone numbers here. Please check them in the Ziddu app.",
+                  "பாதுகாப்புக்காக தொலைபேசி எண்ணை இங்கே காட்ட முடியாது. Ziddu app-ல் பாருங்கள்.",
+                  "Privacy kaaga phone number inga kaatta mudiyadhu. Ziddu app la paarunga.")
+    return _t(lang,
+              f"I'm sorry, {what} information is not stored in your Ziddu account, so I cannot answer that.",
+              f"மன்னிக்கவும், {what} விவரம் உங்கள் Ziddu கணக்கில் சேமிக்கப்படவில்லை, அதனால் பதில் சொல்ல முடியாது.",
+              f"Mannikkavum, {what} details unga Ziddu account la save aagala, adhanaala solla mudiyadhu.")
+
+
+# ---------------------------------------------------------------- menu gaps, saves, ideas, repeat customers, staff payments
+def missing_dishes(cur, lang: str, kind: str, count: bool) -> str:
+    """Dishes not in stock. Photos: the assistant's database account may not read them, so it says that."""
+    if kind == "photo":
+        return _t(lang, "I cannot see dish photos, so I cannot tell which dishes have none. Please check the menu in the Ziddu app.",
+                  "உணவுப் படங்களை என்னால் பார்க்க முடியாது, அதனால் எதற்கு படம் இல்லை என்று சொல்ல முடியாது. Ziddu app-ல் மெனுவைப் பாருங்கள்.",
+                  "Dish photos ah ennala paakka mudiyadhu, adhanaala edhukku photo illa nu solla mudiyala. Ziddu app la menu va paarunga.")
+    rows = _rows(cur, "SELECT product_name, price FROM menu_items WHERE is_available = 0 ORDER BY id")
+    if not rows:
+        return _t(lang, "All your dishes are in stock.", "எல்லா உணவுகளும் ஸ்டாக்கில் உள்ளன.", "Unga ella dishes um stock la irukku.")
+    n = len(rows)
+    head = _t(lang, f"Dishes out of stock: {n}", f"ஸ்டாக்கில் இல்லாத உணவுகள்: {n}", f"Stock illadha dishes: {n}")
+    if count:
+        return head
+    out = head + "\n" + _numbered([f"{p} - Rs.{_money(r)}" for p, r in rows[:50]])
+    return out + (_t(lang, f"\n... and {n - 50} more", f"\n... மேலும் {n - 50}", f"\n... innum {n - 50} irukku") if n > 50 else "")
+
+
+def post_saves(cur, lang: str, post: int | None = None) -> str:
+    if post is not None:
+        rows = _rows(cur, "SELECT COALESCE(m.saves, 0) FROM posts p LEFT JOIN feed_post_metrics m ON m.post_id = p.id WHERE p.id = %s", (post,))
+        if not rows:
+            return _t(lang, f"You have no post {post}.", f"உங்களிடம் போஸ்ட் {post} இல்லை.", f"Unga kitta post {post} illa.")
+        k = int(rows[0][0])
+        return _t(lang, f"Post {post} was saved {k} times.", f"போஸ்ட் {post} {k} முறை சேமிக்கப்பட்டது.", f"Post {post}: {k} thadava save aagirukku.")
+    (n,), = _rows(cur, "SELECT COALESCE(SUM(m.saves), 0) FROM posts p JOIN feed_post_metrics m ON m.post_id = p.id")
+    return _t(lang, f"Your posts were saved {int(n)} times in total.", f"உங்கள் போஸ்ட்கள் மொத்தம் {int(n)} முறை சேமிக்கப்பட்டன.",
+              f"Unga posts motham {int(n)} thadava save aagirukku.")
+
+
+def tips(cur, lang: str) -> str:
+    """'business improve panna idea': only gaps that are really in the vendor's own data, never general advice."""
+    (total, desc, zero, stock), = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(description IS NULL OR description = ''), 0), "
+                                                    "COALESCE(SUM(price IS NULL OR price <= 0), 0), COALESCE(SUM(is_available = 0), 0) FROM menu_items")
+    (live,), = _rows(cur, f"SELECT COUNT(*) FROM offers WHERE {OFFER_LIVE}")
+    (posts,), = _rows(cur, "SELECT COUNT(*) FROM posts WHERE created_at >= NOW() - INTERVAL 30 DAY")
+    out = []
+    if not total:
+        out.append(_t(lang, "Your menu is empty: add your dishes", "மெனு காலியாக உள்ளது: உணவுகளைச் சேருங்கள்", "Menu la dish edhuvum illa: dishes add pannunga"))
+    if zero:
+        out.append(_t(lang, f"{int(zero)} dishes have no price: set the price", f"{int(zero)} உணவுகளுக்கு விலை இல்லை: விலை போடுங்கள்", f"{int(zero)} dish ku vilai Rs.0: vilai podunga"))
+    if desc:
+        out.append(_t(lang, f"{int(desc)} dishes have no description: add a short one", f"{int(desc)} உணவுகளுக்கு விவரம் இல்லை: சிறு விவரம் சேருங்கள்", f"{int(desc)} dishes ku description illa: chinna description podunga"))
+    if stock:
+        out.append(_t(lang, f"{int(stock)} dishes are out of stock", f"{int(stock)} உணவுகள் ஸ்டாக்கில் இல்லை", f"{int(stock)} dishes stock la illa"))
+    if not live:
+        out.append(_t(lang, "No offer is running now: start one in the Ziddu app", "இப்போது ஆஃபர் எதுவும் இல்லை: Ziddu app-ல் தொடங்குங்கள்", "Ippo active offer illa: Ziddu app la onnu podunga"))
+    if not posts:
+        out.append(_t(lang, "No post in the last 30 days: put up a new one", "கடந்த 30 நாட்களில் போஸ்ட் இல்லை: புதியது போடுங்கள்", "Kadandha 30 naal la post edhuvum podala: pudhusa onnu podunga"))
+    if not out:
+        return _t(lang, "I found nothing missing in your menu, offers or posts.", "உங்கள் மெனு, ஆஃபர், போஸ்ட் எதிலும் குறை இல்லை.", "Unga menu, offers, posts la edhuvum missing illa.")
+    return _t(lang, "From your own data, these can be improved:", "உங்கள் விவரங்களின்படி இவற்றை மேம்படுத்தலாம்:", "Unga data va paathu, idha ellam sari pannalaam:") + "\n" + _numbered(out)
+
+
+def repeat_customers(cur, lang: str, cond: str | None, names: bool, label: str) -> str:
+    """Customers with two or more paid bills. Names are never shown (privacy)."""
+    where = f"payment_status IN ('paid', 'success') AND {cond or '1=1'}"
+    (n,), = _rows(cur, f"SELECT COUNT(*) FROM (SELECT end_user_id FROM bills WHERE {where} AND end_user_id IS NOT NULL GROUP BY end_user_id HAVING COUNT(*) > 1) x")
+    (k,), = _rows(cur, f"SELECT COUNT(*) FROM bills WHERE {where} AND end_user_id IS NULL")
+    out = _t(lang, f"{label}: {n} customers bought more than once.", f"{label}: {n} வாடிக்கையாளர்கள் ஒன்றுக்கு மேற்பட்ட முறை வாங்கினார்கள்.",
+             f"{label}: {n} customers onnu ku mela thadava vaangirukkanga.")
+    if k:
+        out += "\n" + _t(lang, f"({k} paid bills have no customer recorded.)", f"({k} பில்களில் வாடிக்கையாளர் பதிவாகவில்லை.)", f"({k} bills la customer yaaru nu record aagala.)")
+    if names:
+        out += "\n" + not_available(lang, "customer name")
+    return out
+
+
+def staff_paid_total(cur, lang: str, cond: str | None, label: str) -> str:
+    (n, total), = _rows(cur, f"SELECT COUNT(*), COALESCE(SUM(p.amount_paise), 0) / 100 FROM vendor_payments p WHERE p.status = 'paid' AND {cond or '1=1'}")
+    if not n:
+        return _t(lang, f"{label}: no staff payment is recorded. Payments made outside the app are not seen here.",
+                  f"{label}: ஊழியர்களுக்கு பணம் கொடுத்த பதிவு இல்லை. App-க்கு வெளியே கொடுத்தது இங்கே தெரியாது.",
+                  f"{label}: staff ku kaasu kudutha record illa. App ku veliya kuduthadhu inga theriyadhu.")
+    return _t(lang, f"{label}: Rs.{_money(total)} paid to staff through Ziddu ({n} payments). Payments made outside the app are not seen here.",
+              f"{label}: Ziddu மூலம் ஊழியர்களுக்கு ரூ.{_money(total)} கொடுக்கப்பட்டது ({n} முறை). App-க்கு வெளியே கொடுத்தது இங்கே தெரியாது.",
+              f"{label}: staff ku Ziddu moolama Rs.{_money(total)} kuduthurukkeenga ({n} payments). App ku veliya kuduthadhu inga theriyadhu.")

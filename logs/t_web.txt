@@ -1,0 +1,51 @@
+
+===== test-page server (port 8000, --dev) =====
+PASS  test page loads and has the 5 tabs
+PASS  vendor ID 2 opens (Tawfeeq food Stall)
+PASS  unknown vendor ID is refused
+PASS  test page: Admin tab answers walk-ins
+PASS  the API still needs the key, also on the --dev server
+PASS  test page: HR hands walk-ins over to Admin
+PASS  test page switches tabs on switch_to
+
+===== API-only server (port 8010, no --dev) =====
+PASS  no X-API-Key -> 401
+PASS  wrong X-API-Key -> 401
+PASS  test page is switched off without --dev (404)
+PASS  /dev/ask is switched off without --dev (404)
+PASS  unknown role -> 400
+PASS  unknown vendor -> 404
+PASS  broken JSON -> 400
+PASS  vendor_id not a number -> 400
+PASS  empty question -> 400
+PASS  HR answers staff count, reply has answer / role / confirm
+PASS  Sales refuses staff and points to HR Manager
+PASS  Accounting refuses sales and points to Sales Manager
+PASS  a follow-up in HR does not continue the Sales conversation
+PASS  the same follow-up in Sales continues the Sales conversation
+PASS  Sales: last month's bill count is right
+PASS  parallel: vendor 2 HR always gets its own count (7)
+PASS  parallel: vendor 13 HR always gets its own count (5)
+PASS  parallel: vendor 2 Admin refuses staff questions every time
+PASS  secretary: adding a dish returns confirm = true
+PASS  secretary: answering No cancels it (nothing saved)
+PASS  HR cannot change the menu (points to Personal Secretary)
+
+===== handoff between managers / new job post (--dev server, /api/ask with key) =====
+PASS  API: HR passes 'verified' to Admin with Admin's answer
+PASS  API: Sales passes a dish price to the Personal Secretary
+PASS  API: own question is not handed over
+PASS  API: handoff stays with the same vendor (58)
+PASS  API: job post asks step by step, then Yes / No
+PASS  API: form_data for the job post at the Yes / No
+PASS  API: No -> no job post added (ziddu_db unchanged)
+PASS  API: offer starts with form_data
+PASS  API: offer Yes / No with every field
+PASS  API: No -> no offer added (ziddu_db unchanged)
+PASS  API: offer asked in Sales goes to the Personal Secretary with the form
+PASS  API: leave asks the reason with form_data
+PASS  API: leave Yes / No
+PASS  API: No -> no leave saved (ziddu_db unchanged)
+PASS  API: a plain answer has no form_data
+
+RESULT: 43/43 passed

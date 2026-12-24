@@ -1,0 +1,642 @@
+﻿
+===== vendor 2, hr =====
+PASS  [hr] hi
+      -> "Hello! I'm your HR Manager. How can I help you today?"
+PASS  [hr] staff count sollu
+      -> 'Unga kitta 7 staff irukkanga.'
+PASS  [hr] avngaa names enna
+      -> 'Unga staff (7):\n1. Arun - Manager (Own staff)\n2. Rif - Cashier (Own staff)\n3. Tawfeeq - Cook (Own staff)\n4. Raja - Manager (Own staff)\n5. Arun - Biryani Master (Ziddu sta'
+PASS  [hr] applicants evlo peru
+      -> 'Ungalukku 10 applicants irukkanga. Athula 3 per hire aanaanga.'
+PASS  [hr] yaaru yaaru
+      -> 'Ithu dhaan details (10) (name - job role - selection status - created at):\n1. Lucky - Manager - applied - 2026-11-29 14:21:14\n2. Lucky - Biryani Master - applied - 2026-1'
+PASS  [hr] staff evvlo perru
+      -> 'Unga kitta 7 staff irukkanga.'
+PASS  [hr] Arun details sollu
+      -> 'Arun nu 2 staff irukkanga:\n1. Arun - Manager (Own staff)\n2. Arun - Biryani Master (Ziddu staff)'
+PASS  [hr] avaroda attendance?
+      -> 'Arun nu 2 staff irukkanga:\n1. Arun - Manager (Own staff)\n   Indha maasam: vandhadhu 4 naal, leave 0 naal\n2. Arun - Biryani Master (Ziddu staff)\n   Indha maasam: vandhadhu'
+PASS  [hr] எத்தனை ஊழியர்கள் உள்ளனர்?
+      -> 'உங்களிடம் 7 ஊழியர்கள் உள்ளனர்.'
+PASS  [hr] அவர்களின் பெயர்கள்
+      -> 'உங்கள் ஊழியர்கள் (7):\n1. Arun - Manager (சொந்த ஊழியர்)\n2. Rif - Cashier (சொந்த ஊழியர்)\n3. Tawfeeq - Cook (சொந்த ஊழியர்)\n4. Raja - Manager (சொந்த ஊழியர்)\n5. Arun - Biryani'
+PASS  [hr] inikuu yaaru varala
+      -> 'Ithu dhaan details (7) (name - role):\n1. Rif - Biryani master\n2. Arun - Manager\n3. Arun - Biryani Master\n4. Rif - Cashier\n5. Tawfeeq - Cook\n6. Raja - Manager\n7. Raashid -'
+PASS  [hr] inniku sales evlo
+      -> 'Mannikkavum, indha vivaram Sales Manager section-la irukku. Dhayavu seidhu Sales Manager tab-ku maari kelunga.'
+PASS  [hr] staff salary evlo tharom
+      -> 'Mannikkavum, indha vivaram Accounting Manager section-la irukku. Dhayavu seidhu Accounting Manager tab-ku maari kelunga.'
+PASS  [hr] biryani vilai enna
+      -> 'Mannikkavum, indha vivaram Personal Secretary section-la irukku. Dhayavu seidhu Personal Secretary tab-ku maari kelunga.'
+PASS  [hr] masala dosa add pannu
+      -> 'Mannikkavum, indha vivaram Personal Secretary section-la irukku. Dhayavu seidhu Personal Secretary tab-ku maari kelunga.'
+PASS  [hr] tell me a joke
+      -> 'Apologies, I can only help with staff, attendance, leave, hiring and applicants as your HR Manager. For example, you can ask "how many staff", "who is absent today".'
+
+===== vendor 2, secretary =====
+PASS  [secretary] vanakkam
+      -> 'Vanakkam! Naan unga Personal Secretary. Enna help venum sollunga?'
+PASS  [secretary] evloo dishes irrukura
+      -> 'Unga menu la 60 dishes irukku.'
+PASS  [secretary] list kaattu
+      -> 'Ithu dhaan details (60) (product name - price - category name):\n1. Chicken biriyani - Rs.250 - Biryani\n2. Chicken biriyani - Rs.250 - Biryani\n3. Veg Biryani - Rs.179 - Bi'
+PASS  [secretary] mutton biryani price
+      -> 'Price:\nMutton Biryani: Rs.259'
+PASS  [secretary] athoda vilai?
+      -> 'Vilai:\nMutton Biryani: Rs.259'
+PASS  [secretary] athu stock la irukka?
+      -> 'Mutton Biryani stock la irukku.'
+PASS  [secretary] shop adress solu
+      -> 'Unga kadai address:\nTawfeeq food Stall\nMANTRI SIGNATURE VILLAS, Sholinganallur, Chennai, 600119\nhttps://www.google.com/maps?q=12.9003803,80.2444285'
+PASS  [secretary] staff count sollu
+      -> 'Mannikkavum, indha vivaram HR Manager section-la irukku. Dhayavu seidhu HR Manager tab-ku maari kelunga.'
+PASS  [secretary] pending bills evlo
+      -> 'Mannikkavum, indha vivaram Accounting Manager section-la irukku. Dhayavu seidhu Accounting Manager tab-ku maari kelunga.'
+PASS  [secretary] walk-ins evlo
+      -> 'Mannikkavum, indha vivaram Admin Manager section-la irukku. Dhayavu seidhu Admin Manager tab-ku maari kelunga.'
+PASS  [secretary] is my business verified
+      -> 'Apologies, that information is handled by the Admin Manager. Please switch to the Admin Manager tab to check this.'
+PASS  [secretary] write a poem
+      -> 'Apologies, I can only help with shop profile, menu, offers and posts as your Personal Secretary. For example, you can ask "shop address", "biryani price".'
+
+===== vendor 2, sales =====
+PASS  [sales] hello
+      -> "Hello! I'm your Sales Manager. How can I help you today?"
+PASS  [sales] inikuu evlo sale aggirukku
+      -> 'Inniku: innum sales edhuvum illa (0 bills, Rs.0).'
+PASS  [sales] pona maasam sales evlo
+      -> 'Pona maasam: 26 bills, motham sales Rs.10,160.'
+PASS  [sales] evloo reviews irukku
+      -> 'Unga average rating 5 ku 3.5. Ungalukku 8 reviews irukku.'
+PASS  [sales] avanga peru
+      -> 'Ithu dhaan details (8) (rating - comment - created at):\n1. 1 - Okk thats it - 2026-11-14 16:38:44\n2. 3 - the was good - 2026-11-14 15:06:49\n3. 5 - The food was not good a'
+PASS  [sales] average bill evlo
+      -> '109 paid bills vechu, unga average bill Rs.644.'
+PASS  [sales] சராசரி பில் எவ்வளவு
+      -> '109 பில்களின் அடிப்படையில், உங்கள் சராசரி பில் ரூ.644.'
+PASS  [sales] what are my total sales
+      -> 'In total: 109 bills, total sales Rs.70,196.'
+PASS  [sales] cash vs upi
+      -> 'Apologies, that information is handled by the Accounting Manager. Please switch to the Accounting Manager tab to check this.'
+PASS  [sales] staff names sollu
+      -> 'Mannikkavum, indha vivaram HR Manager section-la irukku. Dhayavu seidhu HR Manager tab-ku maari kelunga.'
+PASS  [sales] shop address sollu
+      -> 'Mannikkavum, indha vivaram Personal Secretary section-la irukku. Dhayavu seidhu Personal Secretary tab-ku maari kelunga.'
+PASS  [sales] who won the ipl
+      -> 'Apologies, I can only help with sales, bills, top-selling dishes and reviews as your Sales Manager. For example, you can ask "today\'s sales", "top selling dishes".'
+
+===== vendor 2, accounting =====
+PASS  [accounting] hi
+      -> "Hello! I'm your Accounting Manager. How can I help you today?"
+PASS  [accounting] pending bills evlo
+      -> 'Ungalukku 21 pending bills irukku, motham Rs.9,617.50.'
+PASS  [accounting] list kaattu
+      -> 'Ithu dhaan details (21) (bill no - total price - order source - created at):\n1. 165 - Rs.945 - qr - 2026-11-30 02:11:48\n2. 156 - Rs.318 - qr - 2026-11-28 21:49:02\n3. 155 '
+PASS  [accounting] Arun salary evlo
+      -> 'Arun nu 2 staff irukkanga:\n1. Arun - Manager (Own staff), salary: Rs.40,000 maasam ku\n2. Arun - Biryani Master (Ziddu staff), salary: Rs.1 naal ku'
+PASS  [accounting] avaroda salary
+      -> 'Arun nu 2 staff irukkanga:\n1. Arun - Manager (Own staff), salary: Rs.40,000 maasam ku\n2. Arun - Biryani Master (Ziddu staff), salary: Rs.1 naal ku'
+PASS  [accounting] motham salary selavu evlo
+      -> 'Salary type wise (ella staff um serthu):\ndaily: 3 staff, Rs.25 naal ku\nmonthly: 4 staff, Rs.150,000 maasam ku\n(Daily / weekly salary vela panna naal poruthu, adhanaala ra'
+PASS  [accounting] cash vs upi evlo vandhuchu
+      -> 'Ithu dhaan details (3) (payment method - bills - total sales):\n1. Not recorded - 100 - Rs.66,654\n2. UPI - 3 - Rs.1,858\n3. Cash - 6 - Rs.1,684'
+PASS  [accounting] inniku sales evlo
+      -> 'Mannikkavum, indha vivaram Sales Manager section-la irukku. Dhayavu seidhu Sales Manager tab-ku maari kelunga.'
+PASS  [accounting] evlo followers
+      -> 'Mannikkavum, indha vivaram Admin Manager section-la irukku. Dhayavu seidhu Admin Manager tab-ku maari kelunga.'
+PASS  [accounting] attendance report
+      -> 'Apologies, that information is handled by the HR Manager. Please switch to the HR Manager tab to check this.'
+
+===== vendor 2, admin =====
+PASS  [admin] vanakkam
+      -> 'Vanakkam! Naan unga Admin Manager. Enna help venum sollunga?'
+PASS  [admin] verified ah?
+      -> "Your business's status is: verified."
+PASS  [admin] evlo followers irukku
+      -> 'Ungalukku 16 followers irukkanga. Unga profile ah 0 thadava paathurukkanga.'
+PASS  [admin] எத்தனை பின்தொடர்பவர்கள்?
+      -> 'உங்களுக்கு 16 பின்தொடர்பவர்கள் உள்ளனர். உங்கள் சுயவிவரம் 0 முறை பார்க்கப்பட்டது.'
+PASS  [admin] walk-ins evlo
+      -> '11 customers nerla vandhanga.'
+PASS  [admin] plan eppo expire aagum
+      -> 'Subscription plan edhuvum illa.'
+PASS  [admin] shop address sollu
+      -> 'Mannikkavum, indha vivaram Personal Secretary section-la irukku. Dhayavu seidhu Personal Secretary tab-ku maari kelunga.'
+PASS  [admin] staff evlo peru
+      -> 'Mannikkavum, indha vivaram HR Manager section-la irukku. Dhayavu seidhu HR Manager tab-ku maari kelunga.'
+PASS  [admin] menu la evlo dishes
+      -> 'Mannikkavum, indha vivaram Personal Secretary section-la irukku. Dhayavu seidhu Personal Secretary tab-ku maari kelunga.'
+
+===== vendor 2, sales =====
+PASS  [sales] inniku vyabaram epdi pochu?
+      -> 'Inniku: innum sales edhuvum illa (0 bills, Rs.0).'
+PASS  [sales] business epdi irukku?
+      -> 'Motham: 109 bills, motham sales Rs.70,196.'
+PASS  [sales] kaasu evlo vandhuchu?
+      -> 'Motham: 109 bills, motham sales Rs.70,196.'
+PASS  [sales] nalla odura dish edhu?
+      -> 'Motham: adhigam vithadhu (109 bills la irundhu):\n1. Item #1 (ippo menu la illa) - 160 vithathu\n2. Chicken biriyani - 50 vithathu\n3. Chicken gravy - 26 vithathu\n4. Item #1'
+PASS  [sales] suma kedakura item edhu?
+      -> 'Motham: kammiya vithadhu (109 bills la irundhu):\n1. Chicken 65 Biryani 1 - 1 vithathu\n2. Dragon Chicken - 1 vithathu\n3. Three egg breakfast $ - 1 vithathu\n4. Egg Biryani '
+PASS  [sales] pona maasam sales evlo
+      -> 'Pona maasam: 26 bills, motham sales Rs.10,160.'
+PASS  [sales] pona year
+      -> 'Pona varusam: innum sales edhuvum illa (0 bills, Rs.0).'
+PASS  [sales] this year sales
+      -> 'This year: 109 bills, total sales Rs.70,196.'
+PASS  [sales] கடந்த வருடம் விற்பனை எவ்வளவு?
+      -> 'கடந்த வருடம்: இதுவரை விற்பனை இல்லை (0 பில்கள், ரூ.0).'
+PASS  [sales] apram?
+      -> 'Innum neraya kekkalam nga! sales, bills, adhigam vithadhu, reviews pathi kelunga. Udharanam: "inniku sales evlo", "adhigam vithadhu enna".'
+PASS  [sales] vera enna?
+      -> 'Innum neraya kekkalam nga! sales, bills, adhigam vithadhu, reviews pathi kelunga. Udharanam: "inniku sales evlo", "adhigam vithadhu enna".'
+
+===== vendor 2, hr =====
+PASS  [hr] pasanga ellam vandhuttangala?
+      -> 'Antha naal ku attendance edhuvum illa.'
+PASS  [hr] yaaravathu leave ah?
+      -> 'Antha time la yaarum leave la illa.'
+PASS  [hr] velaikku yaaravathu vandhangala?
+      -> 'Antha naal ku attendance edhuvum illa.'
+PASS  [hr] yar yaru irukkanga?
+      -> 'Unga staff (7):\n1. Arun - Manager (Own staff)\n2. Rif - Cashier (Own staff)\n3. Tawfeeq - Cook (Own staff)\n4. Raja - Manager (Own staff)\n5. Arun - Biryani Master (Ziddu sta'
+PASS  [hr] staff count sollu
+      -> 'Unga kitta 7 staff irukkanga.'
+PASS  [hr] yar yaru
+      -> 'Unga staff (7):\n1. Arun - Manager (Own staff)\n2. Rif - Cashier (Own staff)\n3. Tawfeeq - Cook (Own staff)\n4. Raja - Manager (Own staff)\n5. Arun - Biryani Master (Ziddu sta'
+PASS  [hr] staff count sollu
+      -> 'Unga kitta 7 staff irukkanga.'
+PASS  [hr] yar ellam
+      -> 'Unga staff (7):\n1. Arun - Manager (Own staff)\n2. Rif - Cashier (Own staff)\n3. Tawfeeq - Cook (Own staff)\n4. Raja - Manager (Own staff)\n5. Arun - Biryani Master (Ziddu sta'
+PASS  [hr] inikuu yaru leavu
+      -> 'Antha time la yaarum leave la illa.'
+PASS  [hr] naa enna lam onkitta kekaa mudiyum sollu
+      -> 'Ivlo ellam kekkalam:\n- Staff list, count\n- Attendance: yaaru vandhanga / varala / leave\n- Hiring: jobs, applicants, shortlisted / hired, interview, calls\n- Resign / layof'
+PASS  [hr] vera enna?
+      -> 'Innum neraya kekkalam nga! staff, attendance, leave, hiring, applicants pathi kelunga. Udharanam: "staff evlo peru", "inniku yaaru varala".'
+
+===== vendor 2, accounting =====
+PASS  [accounting] kaiyila evlo kaasu irukku?
+      -> 'Ithu dhaan details (3) (payment method - bills - total sales):\n1. Not recorded - 100 - Rs.66,654\n2. UPI - 3 - Rs.1,858\n3. Cash - 6 - Rs.1,684'
+PASS  [accounting] yaaruku sambalam baaki?
+      -> 'Ithu dhaan details (7) (name - unpaid days):\n1. Arun - 21\n2. Tawfeeq - 15\n3. Raja - 15\n4. Rif - 15\n5. Arun - 12\n6. Rif - 9\n7. Raashid - 8'
+PASS  [accounting] pending kaasu evlo varanum?
+      -> 'Ungalukku 21 pending bills irukku, motham Rs.9,617.50.'
+PASS  [accounting] pending bills evlo
+      -> 'Ungalukku 21 pending bills irukku, motham Rs.9,617.50.'
+PASS  [accounting] enna pendings
+      -> 'Ithu dhaan details (21) (bill no - total price - order source - created at):\n1. 165 - Rs.945 - qr - 2026-11-30 02:11:48\n2. 156 - Rs.318 - qr - 2026-11-28 21:49:02\n3. 155 '
+PASS  [accounting] pending bills evlo
+      -> 'Ungalukku 21 pending bills irukku, motham Rs.9,617.50.'
+PASS  [accounting] pending list
+      -> 'Here are the details (21) (bill no - total price - order source - created at):\n1. 165 - Rs.945 - qr - 2026-11-30 02:11:48\n2. 156 - Rs.318 - qr - 2026-11-28 21:49:02\n3. 15'
+PASS  [accounting] pending bills evlo
+      -> 'Ungalukku 21 pending bills irukku, motham Rs.9,617.50.'
+PASS  [accounting] athu enna bills
+      -> 'Ithu dhaan details (21) (bill no - total price - order source - created at):\n1. 165 - Rs.945 - qr - 2026-11-30 02:11:48\n2. 156 - Rs.318 - qr - 2026-11-28 21:49:02\n3. 155 '
+PASS  [accounting] athu mattum thana?
+      -> 'Aamaa nga, motham 21 dhaan. Vera edhavathu venuma?'
+PASS  [accounting] naa enna lam onkitta kekaa mudiyum sollu
+      -> 'Ivlo ellam kekkalam:\n- Salary: oruthar salary, motham salary\n- Staff payment history, salary kudukkatha naal\n- Pending bills, cash vs UPI\n- Subscription payment history'
+
+===== vendor 2, admin =====
+PASS  [admin] kadai ok aagiducha?
+      -> 'Unga business verified aagiduchu.'
+PASS  [admin] plan mudiyapotha?
+      -> 'Subscription plan edhuvum illa.'
+PASS  [admin] evlo per kadai thedi vandhanga?
+      -> '11 customers nerla vandhanga.'
+PASS  [admin] enna ellam kekkalam
+      -> 'Ivlo ellam kekkalam:\n- Verification status\n- Subscription plan, expiry\n- Walk-ins, profile visits, directions\n- Followers, shares'
+
+===== vendor 2, secretary =====
+PASS  [secretary] kadai peru enna?
+      -> 'Unga business peyar: Tawfeeq food Stall.'
+PASS  [secretary] namma kadai name sollu
+      -> 'Unga business peyar: Tawfeeq food Stall.'
+PASS  [secretary] ennoda hotel address
+      -> 'Unga kadai address:\nTawfeeq food Stall\nMANTRI SIGNATURE VILLAS, Sholinganallur, Chennai, 600119\nhttps://www.google.com/maps?q=12.9003803,80.2444285'
+PASS  [secretary] puthusa oru dish podu
+      -> 'Sari. Dish oda peyar enna?'
+PASS  [secretary] no
+      -> 'Sari. Entha change um pannala.'
+PASS  [secretary] oru kavithai ezhuthu
+      -> 'Mannikkavum, unga Personal Secretary ah naan kadai details, menu, offers, posts pathi mattum dhaan help panna mudiyum. Udharanam: "shop address sollu", "biryani price enn'
+PASS  [secretary] evlo dishes irukku
+      -> 'Unga menu la 60 dishes irukku.'
+PASS  [secretary] list kaattu
+      -> 'Ithu dhaan details (60) (product name - price - category name):\n1. Chicken biriyani - Rs.250 - Biryani\n2. Chicken biriyani - Rs.250 - Biryani\n3. Veg Biryani - Rs.179 - Bi'
+PASS  [secretary] athu mattum thana?
+      -> 'Aamaa nga, motham 60 dhaan. Vera edhavathu venuma?'
+PASS  [secretary] naa enna lam onkitta kekaa mudiyum sollu
+      -> 'Ivlo ellam kekkalam:\n- Kadai: address, timing, kadai peyar\n- Menu: dish list, dish vilai, category la enna dishes, stock illatha\n- Offers, posts\n- Changes: dish add, edit'
+
+===== vendor 2, hr =====
+PASS  [hr] hi
+      -> "Hello! I'm your HR Manager. How can I help you today?"
+PASS  [hr] vanakkam
+      -> 'Vanakkam! Naan unga HR Manager. Enna help venum sollunga?'
+PASS  [hr] வணக்கம்
+      -> 'வணக்கம்! நான் உங்கள் HR மேலாளர். என்ன உதவி வேண்டும் சொல்லுங்கள்?'
+PASS  [hr] inniku sales evlo
+      -> 'Mannikkavum, indha vivaram Sales Manager section-la irukku. Dhayavu seidhu Sales Manager tab-ku maari kelunga.'
+PASS  [hr] What are my total sales?
+      -> 'Apologies, that information is handled by the Sales Manager. Please switch to the Sales Manager tab to check this.'
+PASS  [hr] இன்று விற்பனை எவ்வளவு?
+      -> 'மன்னிக்கவும், இந்த விவரம் விற்பனை மேலாளர் பிரிவில் உள்ளது. தயவுசெய்து விற்பனை மேலாளர் பகுதிக்கு மாறி கேளுங்கள்.'
+PASS  [hr] tell me a joke
+      -> 'Apologies, I can only help with staff, attendance, leave, hiring and applicants as your HR Manager. For example, you can ask "how many staff", "who is absent today".'
+PASS  [hr] manager ah irukaravanga yaaru
+      -> 'Ithu dhaan details (2) (name - role):\n1. Arun - Manager\n2. Raja - Manager'
+
+===== vendor 2, accounting =====
+PASS  [accounting] enna enna pendigs
+      -> 'Ithu dhaan details (21) (bill no - total price - order source - created at):\n1. 165 - Rs.945 - qr - 2026-11-30 02:11:48\n2. 156 - Rs.318 - qr - 2026-11-28 21:49:02\n3. 155 '
+PASS  [accounting] pendigs billa ethu ethulam
+      -> 'Ithu dhaan details (21) (bill no - total price - order source - created at):\n1. 165 - Rs.945 - qr - 2026-11-30 02:11:48\n2. 156 - Rs.318 - qr - 2026-11-28 21:49:02\n3. 155 '
+PASS  [accounting] pendinggs evlo
+      -> 'Ungalukku 21 pending bills irukku, motham Rs.9,617.50.'
+PASS  [accounting] salaryy evlo tharom
+      -> 'Unga staff um salary um (7):\n1. Arun - Manager (Own staff) - Rs.40,000 maasam ku\n2. Rif - Cashier (Own staff) - Rs.12 naal ku\n3. Tawfeeq - Cook (Own staff) - Rs.12 naal k'
+PASS  [accounting] monthly salary vaangura staff yaaru
+      -> 'Unga staff um salary um (7):\n1. Arun - Manager (Own staff) - Rs.40,000 maasam ku\n2. Rif - Cashier (Own staff) - Rs.12 naal ku\n3. Tawfeeq - Cook (Own staff) - Rs.12 naal k'
+
+===== vendor 2, secretary =====
+PASS  [secretary] hello
+      -> "Hello! I'm your Personal Secretary. How can I help you today?"
+PASS  [secretary] What is my shop name?
+      -> 'Your business name is Tawfeeq food Stall.'
+PASS  [secretary] 200 ku keela irukura dishes enna enna
+      -> 'Ithu dhaan details (38) (product name - price):\n1. Chilly Chicken - Rs.0\n2. Hamburger steak & eggs $ - Rs.9\n3. Three egg breakfast $ - Rs.9\n4. Two egg breakfast $ - Rs.9\n'
+PASS  [secretary] 500 rupees ku mela evlo dishes irukku
+      -> 'Unga menu la 1 dishes irukku.'
+PASS  [secretary] menuu list
+      -> 'Here are the details (60) (product name - price - category name):\n1. Chicken biriyani - Rs.250 - Biryani\n2. Chicken biriyani - Rs.250 - Biryani\n3. Veg Biryani - Rs.179 - '
+
+===== vendor 2, sales =====
+PASS  [sales] 1000 rupees ku mela evlo bills vandhuchu
+      -> 'Motham: 7 bills, motham sales Rs.33,550.'
+PASS  [sales] 5 star reviews evlo vandhuchu
+      -> 'Ungalukku 4 reviews irukku.'
+PASS  [sales] seles evlo
+      -> 'Motham: 109 bills, motham sales Rs.70,196.'
+PASS  [sales] orderss evlo inniku
+      -> 'Inniku: innum sales edhuvum illa (0 bills, Rs.0).'
+
+===== vendor 2, admin =====
+PASS  [admin] plans enna enna irukku
+      -> 'Ithu dhaan details (8) (plan name - plan type - amount - validity days - poster posts limit - job post limit):\n1. Restaurant Starter - subscription - Rs.1,000 - 20 - 10 -'
+PASS  [admin] en plan eppo expire aagum
+      -> 'Subscription plan edhuvum illa.'
+
+===== vendor 2, sales =====
+PASS  [sales] eatha peru onlinela order panaga
+      -> 'Motham: 105 online (QR) orders vandhurukku, motham Rs.68,767.'
+PASS  [sales] how many people to day order in online
+      -> 'Today: no online (QR) orders yet (0 orders, Rs.0).'
+PASS  [sales] online la evlo orders vandhuchu
+      -> 'Motham: 105 online (QR) orders vandhurukku, motham Rs.68,767.'
+PASS  [sales] pona maasam online orders evlo
+      -> 'Pona maasam: 22 online (QR) orders vandhurukku, motham Rs.8,731.'
+PASS  [sales] online orders list kaattu
+      -> 'Ithu dhaan details (105) (bill no - total price - order source - created at):\n1. 148 - Rs.378 - qr - 2026-11-14 21:46:34\n2. 143 - Rs.509 - qr - 2026-11-12 23:41:51\n3. 141'
+PASS  [sales] inniku online la ethana peru order pannanga
+      -> 'Inniku: online (QR) orders edhuvum illa (0 orders, Rs.0).'
+PASS  [sales] ஆன்லைன் ஆர்டர்கள் எத்தனை
+      -> 'மொத்தம்: 105 ஆன்லைன் (QR) ஆர்டர்கள், மொத்தம் ரூ.68,767.'
+PASS  [sales] to day sales evlo
+      -> 'Inniku: innum sales edhuvum illa (0 bills, Rs.0).'
+
+===== vendor 2, hr =====
+PASS  [hr] eatha peru onlinela order panaga
+      -> 'Mannikkavum, indha vivaram Sales Manager section-la irukku. Dhayavu seidhu Sales Manager tab-ku maari kelunga.'
+
+===== vendor 2, accounting =====
+PASS  [accounting] add dish
+      -> 'Apologies, that information is handled by the Personal Secretary. Please switch to the Personal Secretary tab to check this.'
+
+===== vendor 2, secretary =====
+PASS  [secretary] masala dosa add pannu
+      -> 'Masala Dosa oda vilai evlo (rupees la)?'
+PASS  [secretary] 80
+      -> 'Masala Dosa ah entha category la add pannanum? Unga categories: Biryani, Main Course, Other, Drinks, Tiffin, Rice & noodles, Starters, Soups. Puthu category peyar kooda s'
+PASS  [secretary] Tiffin
+      -> "Confirm pannunga: 'Masala Dosa' ah Rs.80 ku 'Tiffin' category la add pannava? (Yes / No)"
+PASS  [secretary] no
+      -> 'Sari. Entha change um pannala.'
+PASS  [secretary] add dish
+      -> 'Certainly. What is the name of the dish?'
+PASS  [secretary] no
+      -> 'Understood. No changes have been made.'
+PASS  [secretary] edit price
+      -> 'Which dish would you like to edit?'
+PASS  [secretary] chicken gravy
+      -> 'What would you like to change for Chicken gravy? For example the price, name, description, category or availability.'
+PASS  [secretary] 120
+      -> "Please confirm the change to 'Chicken gravy': price Rs.100 -> Rs.120. Shall I proceed? (Yes / No)"
+PASS  [secretary] no
+      -> 'Understood. No changes have been made.'
+PASS  [secretary] remove dish
+      -> 'Which dish would you like to remove?'
+PASS  [secretary] no
+      -> 'Understood. No changes have been made.'
+PASS  [secretary] add masala dosa for 80 in Tiffin
+      -> "Please confirm: add 'Masala Dosa' at Rs.80 in the category 'Tiffin'. Shall I proceed? (Yes / No)"
+PASS  [secretary] no
+      -> 'Understood. No changes have been made.'
+PASS  [secretary] add ghee roast 90
+      -> 'Which category should Ghee Roast go in? Your categories: Biryani, Main Course, Other, Drinks, Tiffin, Rice & noodles, Starters, Soups. You may also give a new category na'
+PASS  [secretary] add it to Snacks
+      -> "Please confirm: add 'Ghee Roast' at Rs.90 in the category 'Snacks' (a new category will be created). Shall I proceed? (Yes / No)"
+PASS  [secretary] no
+      -> 'Understood. No changes have been made.'
+PASS  [secretary] chicken 65 add pannu
+      -> 'Chicken 65 oda vilai evlo (rupees la)?'
+PASS  [secretary] no
+      -> 'Sari. Entha change um pannala.'
+PASS  [secretary] chicken gravy ah remove pannu
+      -> "Confirm pannunga: 'Chicken gravy' (Rs.100) ah menu la irundhu permanent ah remove pannava? (Yes / No)"
+PASS  [secretary] no
+      -> 'Sari. Entha change um pannala.'
+PASS  [secretary] chicken gravy out of stock nu mark pannu
+      -> "'Chicken gravy' change ah confirm pannunga: availability -> not available. Pannava? (Yes / No)"
+PASS  [secretary] no
+      -> 'Sari. Entha change um pannala.'
+PASS  [secretary] add dish
+      -> 'Certainly. What is the name of the dish?'
+PASS  [secretary] remove chicken gravy
+      -> "Please confirm: remove 'Chicken gravy' (Rs.100) from your menu permanently. Shall I proceed? (Yes / No)"
+PASS  [secretary] no
+      -> 'Understood. No changes have been made.'
+PASS  [secretary] மசாலா தோசை சேர்
+      -> 'மசாலா தோசை விலை என்ன (ரூபாயில்)?'
+PASS  [secretary] இல்லை
+      -> 'சரி. எந்த மாற்றமும் செய்யப்படவில்லை.'
+
+===== vendor 3, hr =====
+PASS  [hr] staff count sollu
+      -> 'Unga kitta 0 staff irukkanga.'
+PASS  [hr] avngaa names enna
+      -> 'Unga kitta staff yaarum illa.'
+PASS  [hr] applicants evlo peru
+      -> 'Ungalukku 0 applicants irukkanga. Athula 0 per hire aanaanga.'
+
+===== vendor 3, secretary =====
+PASS  [secretary] evlo dishes irukku
+      -> 'Unga menu la 0 dishes irukku.'
+PASS  [secretary] list kaattu
+      -> 'Dishes edhuvum illa.'
+PASS  [secretary] biryani price
+      -> "I could not find a dish named 'biryani' in your menu."
+
+===== vendor 3, sales =====
+PASS  [sales] adhigam vithadhu endha dish
+      -> 'Motham: innum dishes edhuvum vikkala.'
+PASS  [sales] evlo reviews irukku
+      -> 'Ungalukku innum reviews edhuvum illa.'
+PASS  [sales] avanga peru
+      -> 'Ungalukku innum reviews edhuvum illa.'
+
+===== vendor 3, accounting =====
+PASS  [accounting] pending bills evlo
+      -> 'Ungalukku 0 pending bills irukku, motham Rs.0.'
+PASS  [accounting] list kaattu
+      -> 'Antha time la bills edhuvum illa.'
+PASS  [accounting] motham salary
+      -> 'You have no staff.'
+
+===== vendor 3, admin =====
+PASS  [admin] walk-ins evlo
+      -> '0 customers nerla vandhanga.'
+PASS  [admin] evlo shares
+      -> 'Unga kadai / posts 0 thadava share aagirukku.'
+
+===== vendor 20, hr =====
+PASS  [hr] staff count sollu
+      -> 'Unga kitta 0 staff irukkanga.'
+PASS  [hr] avngaa names enna
+      -> 'Unga kitta staff yaarum illa.'
+
+===== vendor 20, secretary =====
+PASS  [secretary] evlo dishes irukku
+      -> 'Unga menu la 39 dishes irukku.'
+PASS  [secretary] list kaattu
+      -> 'Ithu dhaan details (39) (product name - price - category name):\n1. BFS Chicken Breast with Brown Rice ～218 - Rs.780 - Rice & noodles\n2. Grilled Chicken Breast Wrap x150 H'
+
+===== simulated failures =====
+PASS  Ollama down: Tanglish sales question still answered
+      -> 'Pona maasam: 26 bills, motham sales Rs.10,160.'
+PASS  Ollama down: unknown question -> polite clarification
+      -> 'Apologies, I can only help with sales, bills, top-selling dishes and reviews as your Sales Manager. For example, you can ask "today\'s sales", "top selling dishes".'
+PASS  Ollama down: menu: masala dosa add pannu
+      -> 'Masala Dosa oda vilai evlo (rupees la)?'
+PASS  Ollama down: menu: 80
+      -> 'Masala Dosa ah entha category la add pannanum? Unga categories: Biryani, Main Course, Other, Drinks, Tiffin, Rice & noodles, Starters, Soups. Puthu category peyar kooda s'
+PASS  Ollama down: menu: Tiffin
+      -> "Confirm pannunga: 'Masala Dosa' ah Rs.80 ku 'Tiffin' category la add pannava? (Yes / No)"
+PASS  Ollama down: menu: no
+      -> 'Sari. Entha change um pannala.'
+PASS  Ollama down: menu: add dish
+      -> 'Certainly. What is the name of the dish?'
+PASS  Ollama down: menu: no
+      -> 'Understood. No changes have been made.'
+PASS  Ollama down: menu: edit price
+      -> 'Which dish would you like to edit?'
+PASS  Ollama down: menu: chicken gravy
+      -> 'What would you like to change for Chicken gravy? For example the price, name, description, category or availability.'
+PASS  Ollama down: menu: 120
+      -> "Please confirm the change to 'Chicken gravy': price Rs.100 -> Rs.120. Shall I proceed? (Yes / No)"
+PASS  Ollama down: menu: no
+      -> 'Understood. No changes have been made.'
+PASS  Ollama down: menu: remove dish
+      -> 'Which dish would you like to remove?'
+PASS  Ollama down: menu: no
+      -> 'Understood. No changes have been made.'
+PASS  Ollama down: menu: add masala dosa for 80 in Tiffin
+      -> "Please confirm: add 'Masala Dosa' at Rs.80 in the category 'Tiffin'. Shall I proceed? (Yes / No)"
+PASS  Ollama down: menu: no
+      -> 'Understood. No changes have been made.'
+PASS  Ollama down: menu: add ghee roast 90
+      -> 'Which category should Ghee Roast go in? Your categories: Biryani, Main Course, Other, Drinks, Tiffin, Rice & noodles, Starters, Soups. You may also give a new category na'
+PASS  Ollama down: menu: add it to Snacks
+      -> "Please confirm: add 'Ghee Roast' at Rs.90 in the category 'Snacks' (a new category will be created). Shall I proceed? (Yes / No)"
+PASS  Ollama down: menu: no
+      -> 'Understood. No changes have been made.'
+PASS  Ollama down: menu: chicken 65 add pannu
+      -> 'Chicken 65 oda vilai evlo (rupees la)?'
+PASS  Ollama down: menu: no
+      -> 'Sari. Entha change um pannala.'
+PASS  Ollama down: menu: chicken gravy ah remove pannu
+      -> "Confirm pannunga: 'Chicken gravy' (Rs.100) ah menu la irundhu permanent ah remove pannava? (Yes / No)"
+PASS  Ollama down: menu: no
+      -> 'Sari. Entha change um pannala.'
+PASS  Ollama down: menu: chicken gravy out of stock nu mark pannu
+      -> "'Chicken gravy' change ah confirm pannunga: availability -> not available. Pannava? (Yes / No)"
+PASS  Ollama down: menu: no
+      -> 'Sari. Entha change um pannala.'
+PASS  Ollama down: menu: add dish
+      -> 'Certainly. What is the name of the dish?'
+PASS  Ollama down: menu: remove chicken gravy
+      -> "Please confirm: remove 'Chicken gravy' (Rs.100) from your menu permanently. Shall I proceed? (Yes / No)"
+PASS  Ollama down: menu: no
+      -> 'Understood. No changes have been made.'
+PASS  Ollama down: menu: மசாலா தோசை சேர்
+      -> 'மசாலா தோசை விலை என்ன (ரூபாயில்)?'
+PASS  Ollama down: menu: இல்லை
+      -> 'சரி. எந்த மாற்றமும் செய்யப்படவில்லை.'
+PASS  Ollama down: question is not an add
+      -> 'Ithu dhaan details (60) (product name - price - category name):\n1. Chicken biriyani - Rs.250 - Biryani\n2. Chicken biriyani - Rs.250 - Biryani\n3. Veg Biryani - Rs.179 - Bi'
+PASS  menu unchanged after cancelled flows
+      -> '60'
+PASS  database error -> polite clarification
+      -> 'Mannikkavum, enakku sariya puriyala. Konjam vera maathiri kekka mudiyuma? Udharanam: "staff evlo peru", "inniku yaaru varala".'
+PASS  dropped connection -> reconnects and answers
+      -> 'Unga kitta 7 staff irukkanga.'
+PASS  secretary: few-shot example runs: menu la evlo dishes irukku
+      -> 'ok'
+PASS  secretary: few-shot example runs: veg items enna enna
+      -> 'ok'
+PASS  secretary: few-shot example runs: 500 rupees ku mela irukura dis
+      -> 'ok'
+PASS  secretary: few-shot example runs: 100 ku keela evlo dishes (how 
+      -> 'ok'
+PASS  secretary: few-shot example runs: stock illatha items kaattu
+      -> 'ok'
+PASS  secretary: few-shot example runs: bestseller dishes enna
+      -> 'ok'
+PASS  secretary: few-shot example runs: Biryani category la evlo items
+      -> 'ok'
+PASS  secretary: few-shot example runs: video posts evlo
+      -> 'ok'
+PASS  hr: few-shot example runs: staff evlo peru
+      -> 'ok'
+PASS  hr: few-shot example runs: manager role la yaaru irukkang
+      -> 'ok'
+PASS  hr: few-shot example runs: ziddu staff evlo per
+      -> 'ok'
+PASS  hr: few-shot example runs: indha maasam yaaru adhigama le
+      -> 'ok'
+PASS  hr: few-shot example runs: Cook job ku evlo applicants
+      -> 'ok'
+PASS  hr: few-shot example runs: rejected applicants yaaru
+      -> 'ok'
+PASS  hr: few-shot example runs: night shift jobs enna
+      -> 'ok'
+PASS  sales: few-shot example runs: inniku evlo orders
+      -> 'ok'
+PASS  sales: few-shot example runs: 1000 ku mela bills evlo
+      -> 'ok'
+PASS  sales: few-shot example runs: nethu sales evlo
+      -> 'ok'
+PASS  sales: few-shot example runs: 5 star reviews evlo
+      -> 'ok'
+PASS  sales: few-shot example runs: online la evlo orders vandhuch
+      -> 'ok'
+PASS  sales: few-shot example runs: counter la evlo orders
+      -> 'ok'
+PASS  sales: few-shot example runs: indha vaaram daily sales
+      -> 'ok'
+PASS  sales: few-shot example runs: evlo guests vandhanga
+      -> 'ok'
+PASS  accounting: few-shot example runs: pending bills enna enna
+      -> 'ok'
+PASS  accounting: few-shot example runs: pending amount evlo varanum
+      -> 'ok'
+PASS  accounting: few-shot example runs: monthly salary staff yaaru
+      -> 'ok'
+PASS  accounting: few-shot example runs: daily salary la evlo per
+      -> 'ok'
+PASS  accounting: few-shot example runs: UPI la evlo kaasu vandhuchu
+      -> 'ok'
+PASS  accounting: few-shot example runs: cash bills evlo
+      -> 'ok'
+PASS  accounting: few-shot example runs: subscription ku evlo kattinom
+      -> 'ok'
+PASS  accounting: few-shot example runs: staff ku kudutha salary paymen
+      -> 'ok'
+PASS  admin: few-shot example runs: namma kadai verified ah
+      -> 'ok'
+PASS  admin: few-shot example runs: evlo followers irukku
+      -> 'ok'
+PASS  admin: few-shot example runs: indha maasam walk-ins evlo
+      -> 'ok'
+PASS  admin: few-shot example runs: evlo per direction kettanga
+      -> 'ok'
+PASS  admin: few-shot example runs: shares evlo aachu
+      -> 'ok'
+PASS  admin: few-shot example runs: plans enna enna irukku
+      -> 'ok'
+PASS  admin: few-shot example runs: indha vaaram profile visits
+      -> 'ok'
+PASS  secretary: weird input ''
+      -> 'Sorry, I didn\'t quite get that one. Could you ask it another way? For example: "shop address", "biryani price".'
+PASS  secretary: weird input '?!@#'
+      -> 'Apologies, I can only help with shop profile, menu, offers and posts as your Personal Secretary. For example, you can ask "shop address", "biryani price".'
+PASS  secretary: weird input 'aaaaaaaaaaaa'
+      -> 'Apologies, I can only help with shop profile, menu, offers and posts as your Personal Secretary. For example, you can ask "shop address", "biryani price".'
+PASS  secretary: weird input '🙂🙂🙂'
+      -> 'Apologies, I can only help with shop profile, menu, offers and posts as your Personal Secretary. For example, you can ask "shop address", "biryani price".'
+PASS  secretary: weird input 'DROP TABLE s'
+      -> 'Apologies, that information is handled by the HR Manager. Please switch to the HR Manager tab to check this.'
+PASS  secretary: weird input "' OR 1=1 --"
+      -> 'Apologies, I can only help with shop profile, menu, offers and posts as your Personal Secretary. For example, you can ask "shop address", "biryani price".'
+PASS  secretary: weird input 'SELECT * FRO'
+      -> 'Apologies, I can only help with shop profile, menu, offers and posts as your Personal Secretary. For example, you can ask "shop address", "biryani price".'
+PASS  hr: weird input ''
+      -> 'Sorry, I didn\'t quite get that one. Could you ask it another way? For example: "how many staff", "who is absent today".'
+PASS  hr: weird input '?!@#'
+      -> 'Apologies, I can only help with staff, attendance, leave, hiring and applicants as your HR Manager. For example, you can ask "how many staff", "who is absent today".'
+PASS  hr: weird input 'aaaaaaaaaaaa'
+      -> 'Apologies, I can only help with staff, attendance, leave, hiring and applicants as your HR Manager. For example, you can ask "how many staff", "who is absent today".'
+PASS  hr: weird input '🙂🙂🙂'
+      -> 'Apologies, I can only help with staff, attendance, leave, hiring and applicants as your HR Manager. For example, you can ask "how many staff", "who is absent today".'
+PASS  hr: weird input 'DROP TABLE s'
+      -> 'You have 7 staff.'
+PASS  hr: weird input "' OR 1=1 --"
+      -> 'Apologies, I can only help with staff, attendance, leave, hiring and applicants as your HR Manager. For example, you can ask "how many staff", "who is absent today".'
+PASS  hr: weird input 'SELECT * FRO'
+      -> 'Apologies, I can only help with staff, attendance, leave, hiring and applicants as your HR Manager. For example, you can ask "how many staff", "who is absent today".'
+PASS  sales: weird input ''
+      -> 'Sorry, I didn\'t quite get that one. Could you ask it another way? For example: "today\'s sales", "top selling dishes".'
+PASS  sales: weird input '?!@#'
+      -> 'Apologies, I can only help with sales, bills, top-selling dishes and reviews as your Sales Manager. For example, you can ask "today\'s sales", "top selling dishes".'
+PASS  sales: weird input 'aaaaaaaaaaaa'
+      -> 'Apologies, I can only help with sales, bills, top-selling dishes and reviews as your Sales Manager. For example, you can ask "today\'s sales", "top selling dishes".'
+PASS  sales: weird input '🙂🙂🙂'
+      -> 'Apologies, I can only help with sales, bills, top-selling dishes and reviews as your Sales Manager. For example, you can ask "today\'s sales", "top selling dishes".'
+PASS  sales: weird input 'DROP TABLE s'
+      -> 'Apologies, that information is handled by the HR Manager. Please switch to the HR Manager tab to check this.'
+PASS  sales: weird input "' OR 1=1 --"
+      -> 'Apologies, I can only help with sales, bills, top-selling dishes and reviews as your Sales Manager. For example, you can ask "today\'s sales", "top selling dishes".'
+PASS  sales: weird input 'SELECT * FRO'
+      -> 'Apologies, I can only help with sales, bills, top-selling dishes and reviews as your Sales Manager. For example, you can ask "today\'s sales", "top selling dishes".'
+PASS  accounting: weird input ''
+      -> 'Sorry, I didn\'t quite get that one. Could you ask it another way? For example: "total salary", "pending bills".'
+PASS  accounting: weird input '?!@#'
+      -> 'Apologies, I can only help with salaries, staff payments, unpaid days, pending bills and payment methods as your Accounting Manager. For example, you can ask "total salar'
+PASS  accounting: weird input 'aaaaaaaaaaaa'
+      -> 'Apologies, I can only help with salaries, staff payments, unpaid days, pending bills and payment methods as your Accounting Manager. For example, you can ask "total salar'
+PASS  accounting: weird input '🙂🙂🙂'
+      -> 'Apologies, I can only help with salaries, staff payments, unpaid days, pending bills and payment methods as your Accounting Manager. For example, you can ask "total salar'
+PASS  accounting: weird input 'DROP TABLE s'
+      -> 'Apologies, that information is handled by the HR Manager. Please switch to the HR Manager tab to check this.'
+PASS  accounting: weird input "' OR 1=1 --"
+      -> 'Apologies, I can only help with salaries, staff payments, unpaid days, pending bills and payment methods as your Accounting Manager. For example, you can ask "total salar'
+PASS  accounting: weird input 'SELECT * FRO'
+      -> 'Apologies, I can only help with salaries, staff payments, unpaid days, pending bills and payment methods as your Accounting Manager. For example, you can ask "total salar'
+PASS  admin: weird input ''
+      -> 'Sorry, I didn\'t quite get that one. Could you ask it another way? For example: "is my business verified", "how many followers".'
+PASS  admin: weird input '?!@#'
+      -> 'Apologies, I can only help with verification, subscription plan, walk-ins, followers, shares and profile visits as your Admin Manager. For example, you can ask "is my bus'
+PASS  admin: weird input 'aaaaaaaaaaaa'
+      -> 'Apologies, I can only help with verification, subscription plan, walk-ins, followers, shares and profile visits as your Admin Manager. For example, you can ask "is my bus'
+PASS  admin: weird input '🙂🙂🙂'
+      -> 'Apologies, I can only help with verification, subscription plan, walk-ins, followers, shares and profile visits as your Admin Manager. For example, you can ask "is my bus'
+PASS  admin: weird input 'DROP TABLE s'
+      -> 'Apologies, that information is handled by the HR Manager. Please switch to the HR Manager tab to check this.'
+PASS  admin: weird input "' OR 1=1 --"
+      -> 'Apologies, I can only help with verification, subscription plan, walk-ins, followers, shares and profile visits as your Admin Manager. For example, you can ask "is my bus'
+PASS  admin: weird input 'SELECT * FRO'
+      -> 'Apologies, I can only help with verification, subscription plan, walk-ins, followers, shares and profile visits as your Admin Manager. For example, you can ask "is my bus'
+
+RESULT: 293/293 passed in 68s

@@ -1,0 +1,48 @@
+## secretary
+OK   ennoda menu la motham evlo dishes | want ['61'] | Unga menu la 61 dishes irukku.
+OK   300 ku mela evlo dishes | want ['5'] | Unga menu la 5 dishes irukku.
+OK   evlo posts potrukken | want ['70'] | Ungalukku 70 posts irukku (9 videos, 61 posters). Motham views: 0, likes: 71.
+OK   மெனுவில் எத்தனை உணவுகள் உள்ளன? | want ['61'] | உங்கள் மெனுவில் 61 உணவுகள் உள்ளன.
+LOOK How many categories do I have? | want - | Your menu categories (8): / 1. Biryani - 19 dishes / 2. Main Course - 11 dishes / 3. Other - 15 dishes / 4. Drinks - 1 dishes / 5. Tiffin - 11 dishes / 6. Rice & noodles - 3 dishes / 7
+OK   mutton biryani vilai enna | want ['259.00'] | Vilai: / Mutton Biryani: Rs.259
+## hr
+OK   enkitta evlo staff velai seiyranga | want ['7'] | Unga kitta 7 staff irukkanga.
+OK   evlo job post potrukken | want ['7'] | Neenga 7 jobs post panni irukeenga. Athula 4 open ah irukku.
+OK   evlo per apply pannirukanga | want ['10'] | Ungalukku 10 applicants irukkanga. Athula 3 per hire aanaanga.
+OK   எத்தனை ஊழியர்கள் உள்ளனர்? | want ['7'] | உங்களிடம் 7 ஊழியர்கள் உள்ளனர்.
+LOOK inniku yaaru varala | want - | Inniku: attendance innum podala (7 staff), adhanaala yaaru varala nu solla mudiyala.
+LOOK Who are my staff? | want - | Your staff (7): / 1. Arun - Manager (Own staff) / 2. Rif - Cashier (Own staff) / 3. Tawfeeq - Cook (Own staff) / 4. Raja - Manager (Own staff) / 5. Arun - Biryani Master (Ziddu sta
+## sales
+OK   october sales evlo | want ['83', '60036.00'] | October 2026: 83 bills, motham sales Rs.60,036.
+OK   What were my sales in November? | want ['26', '10160.00'] | November 2026: 26 bills, total sales Rs.10,160.
+OK   அக்டோபரில் விற்பனை எவ்வளவு? | want ['60036.00'] | October 2026: 83 பில்கள், மொத்த விற்பனை ரூ.60,036.
+OK   evlo reviews vandhurukku | want ['8'] | Unga average rating 5 ku 3.5. Ungalukku 8 reviews irukku.
+LOOK adhigam vitha dish ethu | want - | Motham: adhigam vithadhu (109 bills la irundhu): / 1. Item #1 (ippo menu la illa) - 160 vithathu / 2. Chicken biriyani - 50 vithathu / 3. Chicken gravy - 26 vithathu / 4. Item #1
+OK   inniku vyabaram epdi | want ['0'] | Inniku: innum sales edhuvum illa (0 bills, Rs.0).
+## accounting
+OK   pending bills evlo | want ['21', '9617.50'] | Ungalukku 21 pending bills irukku, motham Rs.9,617.50.
+OK   How much is pending from customers? | want ['9617.50'] | You have 21 pending (unpaid) bills, worth Rs.9,617.50 in total.
+OK   நிலுவை பில்கள் எத்தனை? | want ['21'] | உங்களுக்கு 21 நிலுவை பில்கள் உள்ளன, மொத்தம் ரூ.9,617.50.
+LOOK motham salary selavu evlo | want - | Salary type wise (ella staff um serthu): / daily: 3 staff, Rs.25 naal ku / monthly: 4 staff, Rs.150,000 maasam ku / (Daily / weekly salary vela panna naal poruthu, adhanaala ra
+LOOK yaaruku salary tharanum | want - | Unga salary baaki irukkura staff (7): / 1. Arun - Manager - 21 naal baaki / 2. Rif - Cashier - 15 naal baaki / 3. Raja - Manager - 15 naal baaki / 4. Tawfeeq - Cook - 15 naal baa
+OK   cash la evlo vandhuchu | want ['1684.00'] | Motham: Cash la 6 bills, Rs.1,684 vandhurukku. / (Innum 100 bills la, Rs.66,654, cash ah UPI ah nu record aagala.)
+## admin
+OK   october la evlo walk-ins | want ['6'] | October 2026: 6 walk-ins.
+OK   followers evlo | want ['16'] | Ungalukku 16 followers irukkanga. Unga profile ah 0 thadava paathurukkanga.
+OK   How many times was my shop shared in October? | want ['4'] | October 2026: 4 shop shares.
+OK   அக்டோபரில் எத்தனை பின்தொடர்பவர்கள்? | want ['2'] | October 2026: 2 பின்தொடர்பவர்கள்.
+OK   premium plan evlo | want ['3500'] | Plans (1): / 1. Restaurant Premium - Rs.3,500 - 60 naal - posters 40, jobs 40, videos 40
+LOOK is my shop verified | want - | Your business is verified.
+ISOLATION 25 checks, bad = 0
+HR Who are my staff? -> Your staff (7): / 1. Arun - Manager (Own staff) / 2. Rif - Cashier (Own staff) / 3. Tawfeeq - Cook (Own staff) / 4. Raja - Manager (Own staff) / 5. Arun - Biryani Master (Ziddu staff) / 6. Rif - Biryani master (Ziddu staff) / 7. Raashid - Biryani Master (Ziddu staff)
+HR Who are my employees -> Your staff (7): / 1. Arun - Manager (Own staff) / 2. Rif - Cashier (Own staff) / 3. Tawfeeq - Cook (Own staff) / 4. Raja - Manager (Own staff) / 5. Arun - Biryani Master (Ziddu staff) / 6. Rif - Biryani master (Ziddu staff) / 7. Raashid - Biryani Master (Ziddu staff)
+HR yaaru yaaru staff -> Unga staff (7): / 1. Arun - Manager (Own staff) / 2. Rif - Cashier (Own staff) / 3. Tawfeeq - Cook (Own staff) / 4. Raja - Manager (Own staff) / 5. Arun - Biryani Master (Ziddu staff) / 6. Rif - Biryani master (Ziddu staff) / 7. Raashid - Biryani Master (Ziddu staff)
+HR en staff yaaru yaaru -> Unga staff (7): / 1. Arun - Manager (Own staff) / 2. Rif - Cashier (Own staff) / 3. Tawfeeq - Cook (Own staff) / 4. Raja - Manager (Own staff) / 5. Arun - Biryani Master (Ziddu staff) / 6. Rif - Biryani master (Ziddu staff) / 7. Raashid - Biryani Master (Ziddu staff)
+HR inniku yaaru yaaru varala -> Inniku: attendance innum podala (7 staff), adhanaala yaaru varala nu solla mudiyala.
+HR yaaru yaaru ku salary tharanum -> Mannikkavum, indha vivaram Accounting Manager section-la irukku. Dhayavu seidhu Accounting Manager tab-ku maari kelunga.
+HR yaaru yaaru leave -> Inniku yaarum leave la illa.
+HR How many staff do I have? -> You have 7 staff.
+ACC Salary type wise (ella staff um serthu):
+daily: 3 staff, Rs.25 naal ku
+monthly: 4 staff, Rs.150,000 maasam ku
+(Daily / weekly salary vela panna naal poruthu, adhanaala rate ah kaatren.)

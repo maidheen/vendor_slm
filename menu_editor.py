@@ -1,0 +1,632 @@
+"""Add / edit / remove dishes in the logged-in vendor's menu, by chat.
+
+Safety:
+- A fixed parser (parse_change) reads what the vendor wants, so menu changes work even when the model
+  (Ollama) is down. The model only helps with unusual wording, and never writes SQL for changes.
+- Every change is shown to the vendor and needs an explicit Yes before it is saved.
+- Writes use a separate DB account (vendor_slm_writer) that can only touch menu_items and
+  menu_categories, and every statement is pinned to the session's vendor_id.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import re
+from dataclasses import dataclass, field
+
+import pymysql
+
+import config as C
+from language import AVAIL_WORD, FIELD_LABELS, NO_RE, VERBS, YES_NO_WORD, YES_RE, msg
+
+ADD_RE = re.compile(r"\b(add|adding|new|insert|include|create|put)\b|serkk|serthu|sethu|சேர்|புதிய", re.I)
+REMOVE_RE = re.compile(r"\b(remove|delete|drop|take\s+off|take\s+out|discontinue)\b|neekk|neeku|thookk|thooku|"
+                       r"நீக்கு|நீக்க|எடு", re.I)
+EDIT_RE = re.compile(r"\b(edit|change|update|modify|rename|set|increase|decrease|reduce|raise|make|mark)\b|"
+                     r"maath|maatr|மாற்று|மாத்து", re.I)
+MENU_RE = re.compile(r"\b(dish|dishes|item|items|menu|food|product|price|rate|category|biryani|available|"
+                     r"unavailable|stock|bestseller)\b|உணவு|மெனு|விலை", re.I)
+
+EXTRACT_PROMPT = """You extract a restaurant owner's menu change request into JSON. Output ONLY JSON with these keys:
+{"action": "add" | "edit" | "remove" | "none",
+ "item": name of the EXISTING dish to edit/remove, or the NEW dish name when adding (null if not said),
+ "new_name": new name when renaming (else null),
+ "price": number in rupees (new price for edit, price for add) or null,
+ "category": category name or null,
+ "description": short description or null,
+ "available": true/false/null (false = out of stock / unavailable),
+ "bestseller": true/false/null}
+Examples:
+"add chicken biryani for 180 in main course" -> {"action":"add","item":"Chicken Biryani","new_name":null,"price":180,"category":"Main Course","description":null,"available":null,"bestseller":null}
+"change price of masala dosa to 70" -> {"action":"edit","item":"Masala Dosa","new_name":null,"price":70,"category":null,"description":null,"available":null,"bestseller":null}
+"remove paneer tikka" -> {"action":"remove","item":"Paneer Tikka","new_name":null,"price":null,"category":null,"description":null,"available":null,"bestseller":null}
+"mark idli as out of stock" -> {"action":"edit","item":"Idli","new_name":null,"price":null,"category":null,"description":null,"available":false,"bestseller":null}
+"i want to add a dish" -> {"action":"add","item":null,"new_name":null,"price":null,"category":null,"description":null,"available":null,"bestseller":null}"""
+
+
+NOT_MENU_RE = re.compile(r"\b(offers?|posts?|staff|jobs?|employees?|hiring|plans?|subscriptions?|reviews?)\b", re.I)
+PLAIN_ADD_RE = re.compile(r"\badd\b|serkk|serthu|சேர்", re.I)
+
+
+# "mutton biryani available nu podu", "idli stock la illa nu vai": sets availability without a verb like "change"
+SET_STOCK_RE = re.compile(r"\b(available|stock|unavailable|illa|irukku|kidaikkum|kidaikkathu)\s+(nu|nnu|ah|aa)?\s*"
+                          r"(podu|podunga|pannu|pannunga|pannidu|vai|vainga|vachidu)\b", re.I)
+
+
+# "last ah add panna dish enna", "which dishes were added recently": asks about earlier changes
+ADDED_BEFORE_RE = re.compile(r"\b(recently|last\s+ah|kadaisiya\w*|added)\b|\badd\s+(panna|pannina|pannathu|pannadhu|panniruk\w*)\s+"
+                             r"(dish|dishes|items?|enna|ethu|edhu)\b", re.I)
+_RENAMES = [re.compile(p, re.I) for p in (
+    r"\brename\s+(.+?)\s+(?:to|as)\s+(.+)$",
+    r"\bchange\s+(?:the\s+)?name\s+of\s+(.+?)\s+(?:to|as)\s+(.+)$", r"\bchange\s+(.+?)(?:'s)?\s+name\s+(?:to|as)\s+(.+)$",
+    r"^(.+?)\s+(?:oda\s+)?(?:perai|pera|peyarai|peyara|peru|peyar|name)\s+(?:ah\s+|a\s+)?(.+?)\s+(?:nu|nnu|aaga|ah)\s+"
+    r"(?:maath\w*|mathu\w*|maatr\w*|change|edit|rename|vai\w*)\b",
+    r"^(.+?)\s+(?:ah|a)\s+(.+?)\s+(?:nu|nnu)\s+rename\b")]
+
+
+def looks_like_menu_change(text: str) -> bool:
+    if SET_STOCK_RE.search(text) and not NOT_MENU_RE.search(text):
+        return True
+    if MENU_RE.search(text) and (ADD_RE.search(text) or REMOVE_RE.search(text) or EDIT_RE.search(text)):
+        return True
+    # "add masala dosa" - adding something that is not an offer/post/staff/... is a dish
+    return bool(PLAIN_ADD_RE.search(text) and not NOT_MENU_RE.search(text))
+
+
+def _price(text: str) -> float | None:
+    m = re.search(r"(\d+(?:\.\d{1,2})?)", text.replace(",", ""))
+    if not m:
+        return None
+    v = float(m.group(1))
+    return v if 0 < v <= 100000 else None
+
+
+def _money(v) -> str:
+    v = float(v)
+    return f"{v:.0f}" if v == int(v) else f"{v:.2f}"
+
+
+_NOT_A_DISH = re.compile(r"^(a|an|the|one|new|dish|item|food|menu|it|this|that|something|null|none|"
+                         r"oru|puthu|pudhu)$", re.I)
+
+
+def _clean_name(s: str | None) -> str | None:
+    if not s:
+        return None
+    s = re.sub(r"\s+", " ", str(s)).strip(" .'\"")
+    words = s.lower().split()
+    # "pandrathu", "add pannu", "a new dish" etc. are not dish names
+    from language import GLOSSARY, TANGLISH_SUFFIX_RE, TANGLISH_WORDS
+    if not words or all(w in TANGLISH_WORDS or w in GLOSSARY or _NOT_A_DISH.match(w) or TANGLISH_SUFFIX_RE.match(w)
+                        or w in ("add", "remove", "edit", "change", "delete") for w in words):
+        return None
+    return s[:255] or None
+
+
+# words that are part of the command, not of the dish name (removed only from the two ENDS of the text, so
+# "Fish in Coconut Milk" keeps its "in")
+_COMMAND_WORDS = set("""add adding insert include create put new remove delete drop take off out discontinue edit change
+update modify rename set increase decrease reduce raise make mark menu dish dishes item items food product products
+price prices rate vilai cost of as a an the to in into on from for at by with is it i we you my our want wanna need like
+would please pls can could do how today now also and stock available category name
+la le il ah aa a oru oda ku kku nu um na naa naan enga en namma ennoda unga epadi epdi eppadi yepdi enna
+pannu pannunga pannanum pannalam pannidu pannidunga panna pannura pannuren pannitu pannu pandrathu panrathu
+pannikalam pannikiren seiyanum seiya venum vendum venumnu mudiyuma kooda puthu puthusa pudhu pudhusa
+serthu sethu serkka serkkanum sethudu podu podunga neekku neeku neekkanum thookku thooku thookkidu maathu maathanum
+maatru mathu irundhu irunthu sollu da nga""".split())
+_NAME_NUMBER = re.compile(r"\b(?:chicken|gobi|paneer|mushroom|fish|egg|kaadai|prawn|mutton)\s+(?:65|85|95|99|555)\b", re.I)
+_CUR = r"(?:rs\.?|₹|rupees?|rupaai|ruba|rooba|ரூ\.?|ரூபாய்)"
+_NUM = r"(\d+(?:\.\d{1,2})?)"
+_PRICE_PATTERNS = [re.compile(p, re.I) for p in (
+    rf"\bto\s+{_CUR}?\s*{_NUM}\s*{_CUR}?", rf"\b(?:for|at|@)\s+{_CUR}?\s*{_NUM}\s*{_CUR}?",
+    rf"{_CUR}\s*{_NUM}", rf"{_NUM}\s*{_CUR}(?:\s*(?:ku|kku)\b)?", rf"{_NUM}\s*(?:ku|kku)\b",
+    rf"\b(?:price|vilai|rate)\s+{_NUM}")]
+_OUT_OF_STOCK = re.compile(r"\b(out\s+of\s+stock|unavailable|not\s+available|no\s+stock|stock\s+(la\s+)?illa\w*|"
+                           r"kidaikkathu)\b|stock\s+without|ஸ்டாக்\S*\s+இல்ல\S*|கிடைக்காது", re.I)
+_IN_STOCK = re.compile(r"\b(back\s+in\s+stock|in\s+stock|available|kidaikkum)\b|கிடைக்கும்", re.I)
+_ASKING = re.compile(r"\b(how\s+many|how\s+much|evlo|ethana|count|which|what|list|show|kaattu|yaaru|when|eppo)\b|"
+                     r"எத்தனை|எவ்வளவு|காட்டு", re.I)
+# without a clear verb these make it a question: "new dishes enna irukku"
+_SOFT_ASKING = re.compile(r"\b(enna|ethu|edhu|irukk?u|irukk?a|is\s+there|are\s+there)\b|என்ன|எது|இருக்", re.I)
+_STRONG_VERB = re.compile(r"\b(add|adding|insert|remove|delete|edit|change|update|modify|rename|mark)\b|serkk|serthu|"
+                          r"sethu|neekk|neeku|thookk|thooku|maath|maatr|சேர்|நீக்க|மாற்று|மாத்து", re.I)
+
+
+def _strip_command(text: str) -> str:
+    """'i want to add masala dosa in menu' -> 'masala dosa' (typed spelling of the name is kept)."""
+    from language import fix_spelling
+    words = re.findall(r"[^\s,.;:!?\"']+", text)
+
+    def is_command(w):
+        return w.lower() in _COMMAND_WORDS or fix_spelling(w).lower() in _COMMAND_WORDS
+    while words and is_command(words[0]):
+        words.pop(0)
+    while words and is_command(words[-1]):
+        words.pop()
+    return " ".join(words)
+
+
+@dataclass
+class Pending:
+    action: str                       # add | edit | remove
+    data: dict = field(default_factory=dict)
+    waiting: str | None = None        # name | price | category | which | pick | change | confirm
+    choices: list = field(default_factory=list)
+
+
+class MenuEditor:
+    def __init__(self, vendor_id: int, chat_fn):
+        self.vendor_id = vendor_id
+        self.chat = chat_fn
+        self.pending: Pending | None = None
+
+    # ---- db --------------------------------------------------------------
+    def _conn(self):
+        return pymysql.connect(host=C.DB_HOST, port=C.DB_PORT, user=C.WRITER_DB_USER,
+                               password=C.WRITER_DB_PASSWORD, database=C.DB_NAME, autocommit=False,
+                               init_command="SET SESSION innodb_lock_wait_timeout = 10",
+                               read_timeout=30, write_timeout=30,
+                               cursorclass=pymysql.cursors.DictCursor)
+
+    def _categories(self) -> list[dict]:
+        with self._conn() as conn, conn.cursor() as cur:
+            cur.execute("SELECT id, category_name FROM menu_categories WHERE vendor_id=%s ORDER BY sort_order, id",
+                        (self.vendor_id,))
+            return cur.fetchall()
+
+    def _items(self) -> list[dict]:
+        with self._conn() as conn, conn.cursor() as cur:
+            cur.execute("SELECT i.id, i.product_name, i.price, i.description, i.is_available, i.is_bestseller, "
+                        "i.menu_category_id, c.category_name FROM menu_items i "
+                        "LEFT JOIN menu_categories c ON c.id = i.menu_category_id AND c.vendor_id = i.vendor_id "
+                        "WHERE i.vendor_id=%s ORDER BY i.id", (self.vendor_id,))
+            return cur.fetchall()
+
+    # ---- matching -------------------------------------------------------
+    @staticmethod
+    def _match_category(name: str, cats: list[dict]) -> dict | None:
+        n = name.strip().lower()
+        for c in cats:
+            if c["category_name"].strip().lower() == n:
+                return c
+        close = difflib.get_close_matches(n, [c["category_name"].lower() for c in cats], n=1, cutoff=0.75)
+        return next((c for c in cats if close and c["category_name"].lower() == close[0]), None)
+
+    def _find_items(self, name: str) -> tuple[list[dict], list[str]]:
+        """-> (matches, similar names)."""
+        items = self._items()
+        n = name.strip().lower()
+        exact = [i for i in items if i["product_name"].strip().lower() == n]
+        if exact:
+            return exact, []
+        contains = [i for i in items if n in i["product_name"].lower() or i["product_name"].lower() in n]
+        if contains:
+            return contains, []
+        similar = difflib.get_close_matches(n, [i["product_name"].lower() for i in items], n=3, cutoff=0.5)
+        names = [i["product_name"] for i in items if i["product_name"].lower() in similar]
+        return [], names
+
+    def dish_in_text(self, text: str) -> str | None:
+        """Name of an existing dish mentioned in the text (longest match), else None.
+        Strict on purpose: every word of the dish name must be in the text (small spelling slips allowed).
+        A loose match once picked a different dish ("change price of X" ~ "your choice of meat")."""
+        t_words = re.findall(r"[a-z0-9]+", text.lower())
+        t_join = " " + " ".join(t_words) + " "
+        best = None
+        for i in self._items():
+            name_words = re.findall(r"[a-z0-9]+", (i["product_name"] or "").lower())
+            if not name_words:
+                continue
+            exact = (" " + " ".join(name_words) + " ") in t_join
+            close = all(w in t_words if (len(w) < 5 or w.isdigit())
+                        else difflib.get_close_matches(w, t_words, n=1, cutoff=0.85) for w in name_words)
+            if exact or close:
+                if best is None or len(i["product_name"]) > len(best):
+                    best = i["product_name"]
+        return best
+
+    def mentions_change_to_existing_dish(self, text: str) -> bool:
+        """'remove chicken parmesan' has no word like 'dish' - but it names one of the vendor's dishes."""
+        return bool((REMOVE_RE.search(text) or EDIT_RE.search(text)) and self.dish_in_text(text))
+
+    # ---- extraction -------------------------------------------------------
+    def _extract(self, english: str) -> dict:
+        """Model extraction: only a helper for unusual wording. {} when the model is unavailable."""
+        try:
+            out = self.chat([{"role": "system", "content": EXTRACT_PROMPT},
+                             {"role": "user", "content": english}], 0.0, fmt="json")
+        except Exception as e:      # Ollama not running / timeout: the conversation simply asks for the details
+            print("menu extraction without the model:", type(e).__name__, flush=True)
+            return {}
+        try:
+            d = json.loads(out)
+            return d if isinstance(d, dict) else {}
+        except ValueError:
+            m = re.search(r"\{.*\}", out, re.S)
+            try:
+                return json.loads(m.group(0)) if m else {}
+            except ValueError:
+                return {}
+
+    def parse_change(self, text: str, typed: str = "") -> dict | None:
+        """Fixed parser: {action, item, price, category, available, new_name}, or None if this is not a menu
+        change. Anything it cannot read stays empty and the vendor is asked for it."""
+        if NOT_MENU_RE.search(text) or ADDED_BEFORE_RE.search(text):
+            return None
+        set_stock = bool(SET_STOCK_RE.search(text))
+        strong = bool(_STRONG_VERB.search(text)) or set_stock
+        if _ASKING.search(text) and (not strong or re.search(r"\b(how\s+many|evlo|ethana|count)\b|எத்தனை", text, re.I)):
+            return None                      # "show new dishes", "evlo dishes add panniruken" are questions
+        if not strong and _SOFT_ASKING.search(typed or text):
+            return None                      # "new dishes enna irukku"
+        out = {"action": None, "item": None, "price": None, "category": None, "available": None, "new_name": None}
+        if REMOVE_RE.search(text):
+            out["action"] = "remove"
+        elif set_stock or EDIT_RE.search(text) or _OUT_OF_STOCK.search(text):
+            out["action"] = "edit"
+        elif ADD_RE.search(text):
+            out["action"] = "add"
+        else:
+            return None
+
+        if out["action"] == "edit":
+            m = next((m for m in (rx.search((typed or text).strip()) for rx in _RENAMES) if m), None)
+            if m:
+                out["item"], out["new_name"] = m.group(1).strip(), m.group(2).strip()
+                return out
+            if _OUT_OF_STOCK.search(text):
+                out["available"] = False
+            elif _IN_STOCK.search(text):
+                out["available"] = True
+
+        # the name comes from the typed words, everything else is cut out of it
+        rest = _OUT_OF_STOCK.sub(" ", _IN_STOCK.sub(" ", typed or text) if out["action"] == "edit" else (typed or text))
+        found = self.dish_in_text(text) if out["action"] != "add" else None
+
+        # numbers that belong to a dish name ("Chicken 65") are never a price
+        keep = {}
+
+        def hide(m):
+            keep[f"\x00{len(keep)}\x00"] = m.group(0)
+            return list(keep)[-1]
+        if found:
+            rest = re.sub(re.escape(found), hide, rest, flags=re.I)
+        rest = _NAME_NUMBER.sub(hide, rest)
+        plain = re.sub("\x00\\d+\x00", " # ", rest)          # text without the hidden names, for finding numbers
+
+        relative = re.search(r"\bby\s+\d|\d\s*%|percent", plain, re.I)      # "by 10" / "10%": ask for the new price
+        if out["action"] != "remove" and not relative:
+            for rx in _PRICE_PATTERNS:
+                m = rx.search(plain)
+                if m:
+                    out["price"] = _price(m.group(1))
+                    rest = rx.sub(" ", rest, count=1)
+                    break
+            else:
+                m = re.search(r"(?<![\x00\d])(\d+(?:\.\d{1,2})?)\s*$", plain) or (
+                    re.search(r"(?<![\x00\d])(\d+(?:\.\d{1,2})?)(?![\x00\d])", plain) if out["action"] == "edit" else None)
+                if m:                          # "add masala dosa 80", "dosa price 70 maathu"
+                    out["price"] = _price(m.group(1))
+                    rest = re.sub(rf"(?<![\x00\d]){re.escape(m.group(1))}(?![\x00\d])", " ", rest, count=1)
+
+        if out["action"] == "add":
+            for c in sorted(self._categories(), key=lambda c: -len(c["category_name"])):
+                cn = re.escape(c["category_name"])
+                rx = re.compile(rf"\b(?:in|to|under|into|for)\s+(?:the\s+)?{cn}(?:\s+category)?(?!\w)|"
+                                rf"(?<!\w){cn}\s+(?:category\s*)?la\b|(?<!\w){cn}\s+category(?!\w)", re.I)
+                if rx.search(rest):
+                    out["category"], rest = c["category_name"], rx.sub(" ", rest, count=1)
+                    break
+            else:
+                m = re.search(r"\b(?:in|to|under)\s+(?:the\s+)?([\w &]+?)\s+category\b", rest, re.I)
+                if m:
+                    out["category"], rest = m.group(1), rest.replace(m.group(0), " ")
+                else:
+                    out["category"], rest = self._trailing_category(rest)
+
+        for k, v in keep.items():
+            rest = rest.replace(k, v)
+        name = found or _clean_name(_strip_command(rest))
+        if name and name == name.lower():
+            name = name.title()
+        out["item"] = name
+        return out
+
+    def _trailing_category(self, rest: str) -> tuple[str | None, str]:
+        """'Masala Dosa for Snacks' -> ('Snacks', 'Masala Dosa'). Known categories may be misspelt. An unknown one is
+        taken after "for", or after "in" if it is one word: 'Fish in Coconut Milk' stays a dish name."""
+        m = re.search(r"^(.*\S)\s+(for|in)\s+([^\d\x00]+)$", rest.strip(), re.I)
+        if not m or not _strip_command(m.group(1)):
+            return None, rest
+        cat = _strip_command(m.group(3))
+        if not cat or re.search(r"\b(shop|kadai|hotel|restaurant|list|me|us|customers?|sale|people|persons?)\b", cat, re.I):
+            return None, rest
+        known = self._match_category(cat, self._categories())
+        if known:
+            return known["category_name"], m.group(1)
+        if len(cat.split()) > (3 if m.group(2).lower() == "for" else 1):
+            return None, rest
+        return (cat.title() if cat == cat.lower() else cat), m.group(1)
+
+    # ---- public API -------------------------------------------------------
+    @property
+    def awaiting_confirm(self) -> bool:
+        return bool(self.pending and self.pending.waiting == "confirm")
+
+    def start(self, english: str, lang: str, original: str = "", typed: str = "") -> str | None:
+        """Begin a menu change. Returns None if the message is not actually a menu change."""
+        d = self.parse_change(english, typed)
+        if d is None:
+            return None
+        action = d["action"]
+        # details the parser does not read (description, bestseller, moving category): ask the model, if it is there
+        if action == "edit" and d["price"] is None and d["available"] is None and not d["new_name"] \
+                and re.search(r"\b(description|bestseller|category)\b", english, re.I):
+            helper = self._extract(english)
+            for k in ("description", "bestseller", "category"):
+                if helper.get(k) not in (None, ""):
+                    d[k] = helper[k]
+        data = {
+            "item": _clean_name(d.get("item")),
+            "new_name": _clean_name(d.get("new_name")),
+            "price": _price(str(d.get("price"))) if d.get("price") not in (None, "") else None,
+            "category": _clean_name(d.get("category")),
+            "description": (str(d["description"]).strip()[:255] if d.get("description") else None),
+            "available": d.get("available") if isinstance(d.get("available"), bool) else None,
+            "bestseller": d.get("bestseller") if isinstance(d.get("bestseller"), bool) else None,
+        }
+        if action == "add" and data["item"] and re.search(r"[\u0b80-\u0bff]", data["item"]):
+            data["item"] = self._tamil_name(original) or data["item"]    # never a half-translated name
+        if action in ("edit", "remove"):
+            # prefer a dish name actually found in the vendor's menu over the model's guess
+            found = (self.dish_in_text(d["item"] or "") if data["new_name"] else   # not a dish inside the new name
+                     self.dish_in_text(original) or self.dish_in_text(english))
+            if found:
+                data["item"] = found
+        self.pending = Pending(action=action, data=data)
+        return self._advance(lang)
+
+    def is_new_command(self, text: str) -> bool:
+        """While a detail is awaited, 'remove biryani' is a new request, not a dish name / price / category."""
+        if not self.pending or self.pending.waiting not in ("name", "which", "pick", "price", "category") \
+                or not (_STRONG_VERB.search(text) or SET_STOCK_RE.search(text)):
+            return False
+        d = self.parse_change(text, text)
+        if d is None:
+            return False
+        if d["action"] != self.pending.action:
+            return bool(d["item"]) or not re.search(r"\d", text)      # "change it to 80" is still the price
+        return bool(d["item"]) and self.pending.waiting in ("name", "which", "pick")
+
+    @staticmethod
+    def _tamil_name(original: str) -> str | None:
+        """'மசாலா தோசை 80 ரூபாய்க்கு சேர்' -> 'மசாலா தோசை' (the name exactly as typed)."""
+        words = [w for w in re.findall(r"[^\s,.;:!?\"']+", original)
+                 if not re.match(r"^(\d[\d.]*|ரூ\S*|விலை\S*|சேர்\S*|சேர|புதிய|புதுசா\S*|ஒரு|மெனு\S*|உணவு\S*|"
+                                 r"வேண்டும்|வேணும்|பண்ண\S*|செய்ய\S*|நான்|எனக்கு|என்|தயவுசெய்து|டிஷ்\S*)$", w)]
+        return " ".join(words) or None
+
+    def start_blank(self, action: str, lang: str) -> str:
+        """'na epadi add pandrathu' / 'remove pannanum' - wants a menu change, details not given yet."""
+        self.pending = Pending(action=action, data={})
+        return self._advance(lang)
+
+    def reply(self, text: str, english: str, lang: str) -> str:
+        """Continue a pending menu change with the vendor's reply."""
+        p = self.pending
+        w = p.waiting
+        if NO_RE.match(text):
+            self.pending = None
+            return msg("cancelled", lang)
+        if w == "confirm":
+            if YES_RE.match(text):
+                return self._execute(lang)
+            return msg("yes_no", lang)
+        if w in ("name", "which") and YES_RE.match(text):
+            return self._advance(lang)            # "yes" is not a dish name: ask again
+        if w == "which":
+            p.data["item"] = self.dish_in_text(text) or _clean_name(text)
+            if p.action == "edit" and re.search(r"\b(price|vilai|rate|available|stock)\b", text, re.I):
+                said = self.parse_change("edit " + text, "edit " + text) or {}     # what is said now replaces the old
+                if said.get("price") is not None or said.get("available") is not None:
+                    p.data.update(price=said["price"], available=said["available"])
+        elif w == "name":
+            p.data["item"] = _clean_name(text)
+            said = self.parse_change("add " + text, "add " + text) or {}
+            if said.get("item") and said.get("category") and said.get("price") is None:   # "Masala Dosa for Tiffin"
+                p.data.update(item=said["item"], category=said["category"])
+        elif w == "price":
+            v = _price(text)
+            if v is None:
+                return msg("bad_price", lang)
+            p.data["price"] = v
+        elif w == "category":
+            # "add it to Snacks" / "Drinks la" -> "Snacks" / "Drinks"
+            p.data["category"] = _clean_name(text) if self._match_category(text, self._categories()) \
+                else _clean_name(_strip_command(text)) or _clean_name(text)
+        elif w == "pick":
+            m = re.search(r"\d+", text)
+            if not m or not (1 <= int(m.group()) <= len(p.choices)):
+                return msg("pick", lang, items=self._numbered(p.choices))
+            p.data["target"] = p.choices[int(m.group()) - 1]
+        elif w == "change":
+            low = f"{text} {english}".lower()
+            direct = False
+            if re.search(r"price|vilai|rate|rs|₹|rupee|விலை", low) or re.fullmatch(r"\s*\d+(\.\d+)?\s*", text):
+                v = _price(text) or _price(english)
+                if v:
+                    p.data["price"], direct = v, True
+            if re.search(r"out of stock|unavailable|not available|illa|kidaikkathu|stock la illa|கிடைக்காது", low):
+                p.data["available"], direct = False, True
+            elif re.search(r"\bavailable\b|in stock|kidaikkum|கிடைக்கும்", low):
+                p.data["available"], direct = True, True
+            m = re.search(r"(?:rename|name)\s+(?:it\s+)?(?:to|as)?\s*(.+)$", text, re.I)
+            if m and _clean_name(m.group(1)):
+                p.data["new_name"], direct = _clean_name(m.group(1)), True
+            if direct:
+                return self._advance(lang)
+            d = self._extract(f"For the dish '{p.data['target']['product_name']}': {english}")
+            for k in ("new_name", "category", "description", "available", "bestseller"):
+                if d.get(k) not in (None, ""):
+                    p.data[k] = d[k]
+            if d.get("price") not in (None, ""):
+                p.data["price"] = _price(str(d["price"]))
+        return self._advance(lang)
+
+    def cancel(self):
+        self.pending = None
+
+    def form_data(self) -> dict | None:
+        """The dish change being filled in, for the app to show as a live form."""
+        p = self.pending
+        if not p:
+            return None
+        d, t = p.data, p.data.get("target") or {}
+        f = {"product_name": d.get("item") or t.get("product_name"), "price": float(d["price"]) if d.get("price") else None,
+             "category": d.get("category") or t.get("category_name"), "description": d.get("description")}
+        if t:
+            f["menu_item_id"] = t.get("id")
+            f["current_price"] = float(t["price"]) if t.get("price") is not None else None
+        if p.action == "edit":
+            try:
+                f["changes"] = {c[0]: (float(c[1]) if isinstance(c[1], (int, float)) or hasattr(c[1], "as_tuple") else c[1])
+                                for c in self._changes(__import__('language').EN)} if t else {}
+            except Exception:
+                f["changes"] = {}
+        return {"form_type": f"menu_{p.action}", "fields": f, "step": p.waiting, "completed": p.waiting == "confirm"}
+
+    # ---- state machine -------------------------------------------------------
+    @staticmethod
+    def _numbered(items: list[dict]) -> str:
+        return "\n".join(f"{n}. {i['product_name']} - Rs.{_money(i['price'])}" for n, i in enumerate(items, 1))
+
+    def _advance(self, lang: str) -> str:
+        p = self.pending
+        d = p.data
+        if p.action == "add":
+            if not d.get("item"):
+                p.waiting = "name"
+                return msg("ask_name", lang)
+            if not d.get("price"):
+                p.waiting = "price"
+                return msg("ask_price", lang, name=d["item"])
+            cats = self._categories()
+            if not d.get("category"):
+                if len(cats) == 1:
+                    d["category"] = cats[0]["category_name"]
+                else:
+                    p.waiting = "category"
+                    names = ", ".join(c["category_name"] for c in cats) or "-"
+                    return msg("ask_category", lang, name=d["item"], cats=names)
+            cat = self._match_category(d["category"], cats)
+            d["category_id"] = cat["id"] if cat else None
+            if cat:
+                d["category"] = cat["category_name"]
+            extra = f" - {d['description']}" if d.get("description") else ""
+            p.waiting = "confirm"
+            return msg("confirm_add", lang, name=d["item"], price=_money(d["price"]), category=d["category"],
+                       newcat="" if cat else msg("newcat", lang), extra=extra)
+
+        # edit / remove: first resolve the target dish
+        if "target" not in d:
+            if not d.get("item"):
+                p.waiting = "which"
+                return msg("ask_which_item", lang, verb=VERBS[p.action][lang])
+            matches, similar = self._find_items(d["item"])
+            if not matches:
+                name = d["item"]
+                p.waiting = "which"
+                d["item"] = None
+                sim = msg("similar", lang, items=", ".join(similar)) if similar else ""
+                return msg("not_found", lang, name=name, similar=sim)
+            if len(matches) > 1:
+                p.waiting, p.choices = "pick", matches[:10]
+                return msg("pick", lang, items=self._numbered(p.choices))
+            d["target"] = matches[0]
+
+        t = d["target"]
+        if p.action == "remove":
+            p.waiting = "confirm"
+            return msg("confirm_remove", lang, name=t["product_name"], price=_money(t["price"]))
+
+        changes = self._changes(lang)
+        if not changes:
+            p.waiting = "change"
+            return msg("ask_change", lang, name=t["product_name"])
+        p.waiting = "confirm"
+        return msg("confirm_edit", lang, name=t["product_name"], changes="; ".join(c[2] for c in changes))
+
+    def _changes(self, lang: str) -> list[tuple[str, object, str]]:
+        """-> [(column, new value, human label)] for an edit."""
+        d, t = self.pending.data, self.pending.data["target"]
+        out = []
+        if d.get("price") and float(d["price"]) != float(t["price"]):
+            out.append(("price", d["price"], FIELD_LABELS["price"][lang].format(old=_money(t["price"]),
+                                                                                 new=_money(d["price"]))))
+        if d.get("new_name") and d["new_name"] != t["product_name"]:
+            out.append(("product_name", d["new_name"],
+                        FIELD_LABELS["product_name"][lang].format(old=t["product_name"], new=d["new_name"])))
+        if d.get("description"):
+            out.append(("description", d["description"],
+                        FIELD_LABELS["description"][lang].format(new=d["description"])))
+        if d.get("category") and d["category"] != (t.get("category_name") or ""):
+            out.append(("category", d["category"],
+                        FIELD_LABELS["category"][lang].format(old=t.get("category_name") or "-", new=d["category"])))
+        if isinstance(d.get("available"), bool) and bool(t["is_available"]) != d["available"]:
+            out.append(("is_available", int(d["available"]),
+                        FIELD_LABELS["is_available"][lang].format(new=AVAIL_WORD[d["available"]][lang])))
+        if isinstance(d.get("bestseller"), bool) and bool(t["is_bestseller"]) != d["bestseller"]:
+            out.append(("is_bestseller", int(d["bestseller"]),
+                        FIELD_LABELS["is_bestseller"][lang].format(new=YES_NO_WORD[d["bestseller"]][lang])))
+        return out
+
+    def _category_id(self, cur, name: str) -> int:
+        cur.execute("SELECT id, category_name FROM menu_categories WHERE vendor_id=%s", (self.vendor_id,))
+        cat = self._match_category(name, cur.fetchall())
+        if cat:
+            return cat["id"]
+        cur.execute("INSERT INTO menu_categories (vendor_id, category_name) VALUES (%s, %s)",
+                    (self.vendor_id, name[:255]))
+        return cur.lastrowid
+
+    def _execute(self, lang: str) -> str:
+        p, v = self.pending, self.vendor_id
+        d = p.data
+        self.pending = None
+        try:
+            with self._conn() as conn:
+                with conn.cursor() as cur:
+                    if p.action != "add":   # the dish must still belong to this vendor
+                        cur.execute("SELECT id FROM menu_items WHERE id=%s AND vendor_id=%s FOR UPDATE",
+                                    (d["target"]["id"], v))
+                        if not cur.fetchone():
+                            raise RuntimeError("item not found for this vendor")
+                    if p.action == "add":
+                        cat_id = self._category_id(cur, d["category"])
+                        cur.execute("INSERT INTO menu_items (vendor_id, menu_category_id, product_name, price, "
+                                    "description, is_available, is_bestseller) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                                    (v, cat_id, d["item"], d["price"], d.get("description"),
+                                     1 if d.get("available") is not False else 0, 1 if d.get("bestseller") else 0))
+                        done = msg("done_add", lang, name=d["item"], price=_money(d["price"]))
+                    elif p.action == "remove":
+                        cur.execute("DELETE FROM menu_items WHERE id=%s AND vendor_id=%s", (d["target"]["id"], v))
+                        done = msg("done_remove", lang, name=d["target"]["product_name"])
+                    else:
+                        self.pending = p            # _changes reads self.pending
+                        changes = self._changes(lang)
+                        self.pending = None
+                        sets, vals = [], []
+                        for col, val, _ in changes:
+                            if col == "category":
+                                col, val = "menu_category_id", self._category_id(cur, val)
+                            sets.append(f"`{col}`=%s")
+                            vals.append(val)
+                        cur.execute(f"UPDATE menu_items SET {', '.join(sets)} WHERE id=%s AND vendor_id=%s",
+                                    (*vals, d["target"]["id"], v))
+                        done = msg("done_edit", lang, name=d["target"]["product_name"],
+                                   changes="; ".join(c[2] for c in changes))
+                conn.commit()
+            return done
+        except Exception as e:
+            print("menu write error:", repr(e), flush=True)
+            return msg("write_failed", lang)

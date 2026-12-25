@@ -600,9 +600,12 @@ def scenarios():
               "AND created_at>='2026-11-01' AND created_at<'2026-12-01'", v)
     out_n = one("SELECT COUNT(*) FROM menu_items WHERE vendor_id=%s AND is_available=0", v)
     stock_ok = num(out_n) if out_n else has("stock la irukku")
+    # an offer the vendor started in the app is real data: "no offer running" is only expected when none is live
+    import qa_handlers as QH
+    live_offers = one(f"SELECT COUNT(*) FROM offers WHERE vendor_id=%s AND {QH.OFFER_LIVE}", v)
     yield 2, "secretary", [("stock illadha dishes ethu", stock_ok), ("stock la illadha dishes evlo", stock_ok),
                            ("photo illadha dishes irukka", has("paakka mudiyadhu")), ("Which dishes have no photo?", has("cannot see dish photos")),
-                           ("saved evlo", num(saves)), ("post saves evlo", num(saves)), ("post 106 evlo save", has("Post 106: 1 thadava")), ("post 999999 evlo save", has("post 999999 illa")), ("enaku business improve panna idea kudu", every("description illa", "active offer illa")),
+                           ("saved evlo", num(saves)), ("post saves evlo", num(saves)), ("post 106 evlo save", has("Post 106: 1 thadava")), ("post 999999 evlo save", has("post 999999 illa")), ("enaku business improve panna idea kudu", every("description illa", *([] if live_offers else ["active offer illa"]))),
                            ("Give me ideas to improve my business", has("no description")), ("video limit evlo", goes_to("admin"))]
     drinks = one("SELECT COUNT(*) FROM menu_items m JOIN menu_categories c ON c.id=m.menu_category_id WHERE m.vendor_id=%s AND c.category_name='Drinks'", v)
     biryanis = one("SELECT COUNT(*) FROM menu_items m JOIN menu_categories c ON c.id=m.menu_category_id WHERE m.vendor_id=%s AND c.category_name='Biryani'", v)
@@ -991,7 +994,7 @@ def warm_tests():
                 both(has(name), has("Category"), has("offer poster"), lambda a: (a.rstrip().endswith("?"), "no question"))))
     out.append(("[warm secretary] 'yes' -> the guided offer poster starts", se.ask("yes"), has("Which dish", "Endha dish")))
     out.append(("[warm secretary] cancel the poster", se.ask("cancel"), has("cancel")))
-    out.append(("[warm secretary] active offers -> poster idea", Secretary(2, "secretary").ask("active offers"), has("offer poster")))
+    out.append(("[warm secretary] active offers -> poster idea", Secretary(2, "secretary").ask("active offers"), has("offer poster", "poster for an offer")))
     out.append(("[warm admin] 'en kadai details' -> Personal Secretary, not HR", Secretary(2, "admin").ask("en kadai details"),
                 goes_to("secretary")))
     m = Secretary(2, "sales").ask("inniku sales evlo, nethu sales evlo")

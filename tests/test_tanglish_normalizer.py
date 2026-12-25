@@ -254,5 +254,38 @@ class TestEndToEnd(unittest.TestCase):
             self.assertIn("oru kavithai ezhudhu", f.read())
 
 
+
+class TestCleanTyping(unittest.TestCase):
+    """Typos, Tamil case endings and run-together words are cleaned before any intent or lookup."""
+
+    def test_typos(self):
+        for bad, good in [("vidoe", "video"), ("vedio", "video"), ("postar", "poster"), ("pster", "poster"),
+                          ("offr", "offer"), ("ofer", "offer"), ("briyani", "biryani"), ("brinji", "biryani"),
+                          ("chiken", "chicken"), ("masla", "masala"), ("dosai", "dosa"), ("parota", "parotta"),
+                          ("sambalm", "sambalam"), ("attendnce", "attendance"), ("pendng", "pending"), ("Vidoe", "Video")]:
+            self.assertEqual(T.clean_typing(bad), good, bad)
+
+    def test_case_endings(self):
+        own = {"arun", "raja", "rif", "chandrakala"}
+        for text, want in [("briyanikuu", "biryani kuu"), ("Arunkuu salary", "Arun kuu salary"),
+                           ("Arunukku", "Arun ukku"), ("Rajaoda", "Raja oda"), ("menula", "menu la"),
+                           ("dosaikku offer", "dosa kku offer"), ("parottaa", "parotta"), ("Rifkku", "Rif kku")]:
+            self.assertEqual(T.clean_typing(text, own), want, text)
+
+    def test_words_typed_together(self):
+        self.assertEqual(T.clean_typing("chikenbriyani ku postar"), "chicken biryani ku poster")
+        self.assertEqual(T.clean_typing("masaladosaikku"), "masala dosa kku")
+
+    def test_never_changed(self):
+        own = {"chandrakala", "biriyani"}
+        for text in ("masala dosa", "Chandrakala salary", "pannum", "irukku", "naanum varen", "Chicken biriyani",
+                     "kadai address", "Mushroom Kulfi"):
+            self.assertEqual(T.clean_typing(text, own), text, text)
+
+    def test_vendor_spelling_is_kept(self):
+        self.assertEqual(T.clean_typing("Veg biriyani price", {"biriyani"}), "Veg biriyani price")
+        self.assertEqual(T.clean_typing("Veg biriyani price"), "Veg biryani price")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

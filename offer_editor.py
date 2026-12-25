@@ -42,7 +42,7 @@ DAYS = re.compile(r"\b(\d{1,3})\s*(days?|naal\w*|nal)\b|(\d{1,3})\s*நாள்
 WEEK = re.compile(r"\b(one\s+week|a\s+week|oru\s+vaaram|week|vaaram|varam)\b|வாரம்", re.I)
 MONTH_END = re.compile(r"\b(month\s+end|end\s+of\s+(the\s+)?month|maasa?\s+kadaisi\w*|masam\s+kadaisi\w*)\b", re.I)
 STOP = {"oru", "a", "an", "the", "offer", "offers", "discount", "podu", "podanum", "create", "add", "new", "pudhu", "set",
-        "ku", "kku", "ukku", "ah", "la", "for", "on", "to", "of", "venum", "pannu", "pannunga", "please", "pls", "item",
+        "ku", "kku", "ukku", "ah", "la", "kuu", "kkuu", "ukkuu", "uku", "oda", "odu", "le", "um", "aa", "for", "on", "to", "of", "venum", "pannu", "pannunga", "please", "pls", "item",
         "items", "dish", "dishes", "menu", "percent", "rs", "off", "kudu", "kudunga", "flat", "fixed", "today", "inniku",
         "naalaiku", "tomorrow", "till", "until", "varai", "varaikkum", "valid", "days", "day", "naal", "week", "vaaram"}
 
@@ -91,6 +91,10 @@ class OfferEditor:
 
     @staticmethod
     def is_offer_create(text: str) -> bool:
+        # a poster / video word makes it an offer POSTER / VIDEO (media_bridge), never an in-app offer
+        import tanglish_normalizer
+        if re.search(r"\b(videos?|posters?|banners?|reels?)\b|வீடியோ|போஸ்டர்", tanglish_normalizer.fix_typos(text), re.I):
+            return False
         return bool(OFFER.search(text) and DO.search(text) and not ASKING.search(text) and not HOWTO.search(text))
 
     def is_new_command(self, text: str) -> bool:
@@ -114,6 +118,8 @@ class OfferEditor:
         """-> (target, several matches to choose from)."""
         if ALL.search(text):
             return "all", []
+        import tanglish_normalizer        # "briyanikuu" -> "biryani kuu": the case ending never reaches the lookup
+        text = tanglish_normalizer.clean_typing(text, {w for w in self._all_words() if len(w) >= 4})
         words = [w for w in re.findall(r"[^\W\d_]+", text.lower()) if w not in STOP and len(w) > 2]
         if not words:
             return None, []

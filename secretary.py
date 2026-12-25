@@ -375,6 +375,8 @@ NO_ROWS = {L.EN: "No matching records were found.", L.TA: "பொருந்த
            L.TANGLISH: "Match aagura details edhuvum illa."}
 # flow steps that take free text ("velaiku olunga varala" as the layoff reason, "price ah 120 aakku" as the change)
 FREE_TEXT_STEPS = {"reason", "change", "change_value"}
+# steps where a NEW name / free text is typed: never spelling-corrected ("Mushroom Briyani" stays as typed)
+VERBATIM_STEPS = FREE_TEXT_STEPS | {"name", "ename", "role", "jrole", "jcity", "category", "add_category", "phone", "cphone"}
 # a question word: what makes "today sales evlo" a question and "Chicken 65" an answer inside a flow
 FLOW_ASK_RE = re.compile(r"\b(evlo|evvalavu|evalavu|ethana|ethanai|ethanna|enna|ennenna|yaaru|yaar|evvalo|how\s+many|"
                          r"how\s+much|what|which|who|when|show|list|kaattu|kaatu|sollu|count|irukka|irukkaa|"
@@ -1709,6 +1711,39 @@ class Secretary:
         self._answer_en = self._render_rows(cols, selected, L.EN)
         return self._render_rows(cols, selected, lang)
 
+    def _own_words(self) -> set[str]:
+        """This vendor's own words (lower case) from the tables this role may read: menu dish words (4+ letters) and
+        staff / applicant names (3+ letters: "Rif"). They keep their spelling and a case ending is cut from them ("Arunkuu" -> "Arun kuu").
+        Cached for two minutes; nothing (fail closed) when the role cannot see a table or the database is down."""
+        import time
+        cached = getattr(self, "_own_words_cache", None)
+        if cached and time.time() - cached[0] < 120:
+            return cached[1]
+        words: set[str] = set()
+        if self.vendor_id is not None:
+            try:
+                self._ensure_conn()
+                self._apply_scope()
+                with self.conn.cursor() as cur:
+                    for table, col in (("menu_items", "product_name"), ("employees", "name")):
+                        if table in getattr(self, "columns", {}):
+                            cur.execute(f"SELECT `{col}` FROM `{table}`")
+                            for r in cur.fetchall() or []:
+                                v = r.get(col) if isinstance(r, dict) else r[0]
+                                words |= {w for w in re.findall(r"[a-z]+", str(v or "").lower())
+                                          if len(w) >= (3 if table == "employees" else 4)}
+            except Exception:
+                words = set()
+            mf = getattr(self, "media_flow", None)     # the menu the poster / video flow matches dishes on
+            if mf:
+                try:
+                    words |= {w for r in mf.mb.menu_items(self.vendor_id) for w in
+                              re.findall(r"[a-z]+", str(r.get("product_name") or "").lower()) if len(w) >= 4}
+                except Exception:
+                    pass
+        self._own_words_cache = (time.time(), words)
+        return words
+
     def _ensure_conn(self) -> None:
         """Reconnect if the database connection was dropped (temporary copies are rebuilt per question)."""
         try:
@@ -2156,10 +2191,23 @@ class Secretary:
             return self._repeat_in(target)
 
         self.prev_lang = getattr(self, "last_lang", L.EN)
+        # typing typos and Tamil case endings, before any intent / flow / lookup: "briyanikuu 20% offr vidoe" ->
+        # "biryani kuu 20% offer video", "Arunkuu salary" -> "Arun kuu salary" (also inside a flow, but never while a
+        # new name or free text is being typed)
+        typed_raw = question
+        cleaned = tanglish_normalizer.clean_typing(question, self._own_words())
+        if not (self._busy() and self._waiting_for() in VERBATIM_STEPS):
+            question = cleaned
+        elif cleaned != question and self._is_business_question(tanglish_normalizer.phonetic(cleaned)):
+            question = cleaned       # "inniku sals evlo" while a new dish name is typed: a question, never the name
         # spoken sound-alikes ("yattana pedu irukanga", "ni yari", "நியாரு") -> the words the rules know; inside a
         # flow only the fixed phrases (a dish name / a person's name being typed is never "corrected")
         question = tanglish_normalizer.phonetic(question, fuzzy=not self._busy())
         lang = L.detect(question)
+        cut = {w.lower() for w in question.split() if tanglish_normalizer.SUFFIX_TOKEN.match(w)} - \
+            {w.lower() for w in typed_raw.split()}
+        if lang == L.EN and cut:
+            lang = L.TANGLISH                   # "Arunukku attendnce": the cut ending ("ukku") is Tanglish
         # "yes", "no", "180", "Main Course": too short to tell -> keep the conversation's language
         in_menu_flow = bool(self.menu and self.menu.pending)
         if lang == L.EN and (in_menu_flow or len(question.split()) == 1 or L.is_neutral(question)) \
@@ -2168,6 +2216,7 @@ class Secretary:
         # a multi-step flow (menu / offer / poster-video / HR) keeps the language it was started in, whatever the
         # replies look like: "mushroom biryani" or "120" after "I want to add a new dish" is still answered in English.
         # Only an explicit "tamil la sollu" / "in English please" changes it (_repeat_in).
+        own_lang = lang                         # the language of THIS message (a question escaping a flow keeps it)
         flow_lang = getattr(self, "_flow_lang", None)
         if flow_lang and self._busy():
             lang = flow_lang
@@ -2194,6 +2243,8 @@ class Secretary:
         # waits for a price): drop the flow, say sorry once and answer the question (in its own tab)
         if self._busy() and self._is_business_question(question):
             self._cancel_all()
+            if not L.is_neutral(question):      # "inniku attendnce" after an English "interview": answered in Tanglish
+                lang = self.last_lang = own_lang
             self._escaped = lang
             in_menu_flow = False
 

@@ -233,7 +233,11 @@ def _norm(s: str) -> str:
 
 
 def _name_in(text: str, names: list[str]) -> list[str]:
-    """Names (from the vendor's own people) mentioned in the text: whole words, small typos allowed."""
+    """Names (from the vendor's own people) mentioned in the text: whole words, small typos allowed.
+    A Tamil case ending is cut first: "Arunukku" / "Arunoda" -> "Arun"."""
+    import tanglish_normalizer
+    own = {w for n in names if n for w in _norm(n).split() if len(w) >= 3}
+    text = tanglish_normalizer.split_suffixes(text, own)
     words = _norm(text).split()
     found, exact_words, fuzzy = [], set(), {}
 
@@ -269,6 +273,7 @@ _NOT_NAME = re.compile(r"^(naa|naan|nee|avan|aval|avanga|unga|enga|inniku\w*|inn
                        r"interview|staff|job|salary|maasam|vaaram|naal|day|time|evening|morning|saayan\w*|kaalai|"
                        r"cook|chef|waiter|cashier|manager|cleaner|helper|master|biryani|parotta|tea|oru|rendu|yaar\w*|"
                        r"pannu\w*|set|add|hire|reject|shortlist|layoff|vai|podu|irukk\w*|irruk\w*|the|a|an|to|for|ku+|ah|va|per|"
+                       r"kku+|ukku+|uku|oda|odu|la|le|um|aa|"
                        # conversation and promotion words, never a person's name ("ippo namma", "podalaama", "offer")
                        r"ippo|ipo|ippa|ippove|namma|nama|naama|nammaku|nammakku|engaluku|ungalukku|neenga|"
                        r"poda\w*|panna\w*|seyya\w*|kodu\w*|kudu\w*|edukka\w*|koopd\w*|koopid\w*|"

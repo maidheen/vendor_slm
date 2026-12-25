@@ -173,7 +173,16 @@ def _fuzzy_word(m: re.Match) -> str:
         return w
     import difflib
     close = [c for c in difflib.get_close_matches(low, VOCAB, n=2, cutoff=0.84) if c[0] == low[0]]
+    if not close:     # two letters swapped ("salray", "vidoe"): difflib scores these low, so test it directly
+        swaps = [c for c in VOCAB if len(c) == len(low) and c[0] == low[0] and _swapped(low, c)]
+        return swaps[0] if len(swaps) == 1 else w
     return close[0] if len(close) == 1 or (close and difflib.SequenceMatcher(None, low, close[0]).ratio() >= 0.9) else w
+
+
+def _swapped(a: str, b: str) -> bool:
+    """a is b with two neighbouring letters swapped."""
+    d = [i for i in range(len(a)) if a[i] != b[i]]
+    return len(d) == 2 and d[1] == d[0] + 1 and a[d[0]] == b[d[1]] and a[d[1]] == b[d[0]]
 
 
 def phonetic(text: str, fuzzy: bool = True) -> str:
@@ -391,3 +400,122 @@ def terms(text: str) -> set[str]:
     if _KURAI.search(t):
         found.add("discount")
     return found
+
+
+# ---------------------------------------------------------------- typing typos + Tamil case suffixes
+# Applied to EVERY message, inside a flow too (except while a new name / free text is being typed), before the
+# intents, the flows and any menu / staff lookup:  "briyanikuu 20% offr vidoe" -> "biryani kuu 20% offer video".
+_TYPO_GROUPS = {
+    "video": "vidoe vedio vidio viedo vidieo videoo vidyo veedio vdeo vidoe vidao vedeo",
+    "videos": "vidoes vedios vidios viedos",
+    "poster": "postar postr pster postor posteer postre posetr poastr posterr poster postter postur",
+    "posters": "postars postrs psters",
+    "offer": "offr ofer offfer ofeer offere offar ofr offeer oofer ofeer offor",
+    "offers": "offrs ofers offfers",
+    "biryani": "briyani biriyani biriani byriani briani biryanni biriyaani briyaani brinji beriyani birani biryaani biriyni brayani",
+    "chicken": "chiken chickn chikn chikken chicen chickan chiccken chikan chickem chikcen chiken",
+    "masala": "masla masaala massala msala",
+    "dosa": "dosai dosaa dhosa thosai dosha",
+    "parotta": "parota porotta barotta purotta paratta parotaa parrota",
+    "paneer": "panner panir paner",
+    "mutton": "muton mutten muttan",
+    "idli": "idly idlee iddli",
+    "sambalam": "sambalm sambalum sambalaam sambhalam",
+    "salary": "salry salery slary sallary salari selary",
+    "attendance": "attendnce attendence attendace atendance attandance attendanse attendanc atendence attnedance",
+    "pending": "pendng pendig pening pendin pendinng pemding pnding pendding",
+    "bills": "bils billz bilss",
+    "sales": "saels salse slaes saless",
+    "staff": "staf stafff satff",
+    "menu": "menue mneu meun",
+    "interview": "intervew intreview interveiw intervieww intrview",
+    "applicants": "aplicants applicnts applicats aplicants",
+    "reviews": "reviws reveiws reivews reveiw",
+    "create": "creat craete cerate crete creatte",
+    "discount": "discont dicount discoutn",
+    "today": "tody todya",
+    "evlo": "evloo evlow evlu",
+    "kaattu": "kaatu kaatt",
+}
+_TYPO: dict[str, str] = {bad: good for good, bads in _TYPO_GROUPS.items() for bad in bads.split() if bad != good}
+_TYPO_RX = re.compile(r"(?<![\w-])(" + "|".join(sorted(map(re.escape, _TYPO), key=len, reverse=True)) + r")(?![\w-])", re.I)
+# the words a suffix may be cut from: dishes / shop words everyone has (plus each vendor's own menu and staff names)
+DISH_WORDS = {
+    "biryani", "chicken", "mutton", "dosa", "idli", "parotta", "masala", "paneer", "fish", "prawn", "prawns", "egg",
+    "veg", "gravy", "curry", "rice", "meals", "poori", "puri", "vada", "pongal", "tea", "coffee", "juice", "shawarma",
+    "noodles", "fried", "kothu", "grill", "tandoori", "kebab", "chapati", "naan", "roti", "dum", "lassi", "halwa",
+    "kurma", "korma", "omelette", "upma", "uttapam", "burger", "pizza", "sandwich", "momos", "soup", "falooda",
+}
+_SHOP_WORDS = {"video", "poster", "offer", "menu", "staff", "salary", "sales", "dish", "item", "bill", "bills"}
+_SUFFIXES = ("ukkuu", "ukku", "kkuu", "kuu", "kku", "uku", "oda", "odu", "ku", "la", "le", "um", "ah", "aa")
+_SUFFIX_WORD = re.compile(r"(?<![\w-])[A-Za-z]{5,}(?![\w-])")
+
+
+def _cased(src: str, word: str) -> str:
+    return word.capitalize() if src[:1].isupper() else word
+
+
+def fix_typos(text: str, keep=()) -> str:
+    """"vidoe" -> "video", "postar" -> "poster", "briyani" -> "biryani", "attendnce" -> "attendance" (whole words).
+    keep: the vendor's own words (lower case) - a menu spelled "Chicken biriyani" keeps "biriyani"."""
+    keep = set(keep or ())
+    return _TYPO_RX.sub(lambda m: m.group(0) if m.group(0).lower() in keep else _cased(m.group(0), _TYPO[m.group(0).lower()]),
+                        text or "")
+
+
+def split_suffixes(text: str, vocab=()) -> str:
+    """"briyanikuu" -> "biryani kuu", "Arunukku" -> "Arun ukku", "menula" -> "menu la": a Tamil case ending is cut
+    only when what is left is a known dish / shop word or one of the vendor's own words (vocab: menu words, staff
+    names, lower case) and the whole word is not itself known ("masala", "pannum", "Chandrakala" stay)."""
+    known = DISH_WORDS | _SHOP_WORDS | set(vocab or ())
+
+    def word(x: str) -> str | None:               # a known word, typos fixed (the vendor's own spelling kept)
+        f = x if x in known else _TYPO.get(x, x)
+        return f if f in known else None
+
+    def parse(low: str, depth: int = 0) -> list[str] | None:
+        """low as known words + one case ending: "briyanikuu" -> [biryani, kuu], "chikenbriyani" -> [chicken,
+        biryani], "masaladosaikku" -> [masala, dosa, kku], "parottaa" -> [parotta] (a long vowel, not an ending)."""
+        if word(low):
+            return [word(low)]
+        if depth > 2:
+            return None
+        for suf in _SUFFIXES:
+            if low.endswith(suf) and len(low) - len(suf) >= 3:
+                stem = low[: -len(suf)]
+                if suf == "aa" and word(stem + "a"):
+                    return [word(stem + "a")]                   # "parottaa", "dosaa": a stretched last vowel
+                head = parse(stem, depth + 1)
+                if head:
+                    return head + [suf]
+        for i in range(3, len(low) - 2):                         # two words typed together
+            head = word(low[:i])
+            if head:
+                tail = parse(low[i:], depth + 1)
+                if tail:
+                    return [head] + tail
+        return None
+
+    def one(m: re.Match) -> str:
+        w = m.group(0)
+        low = w.lower()
+        if low in known or low in _TYPO or low in _VOCAB_SET or low in _KEEP or low in _NEVER_SPLIT:
+            return w
+        parts = parse(low)
+        if not parts or parts == [low]:
+            return w
+        return " ".join([_cased(w, parts[0])] + parts[1:])
+    return _SUFFIX_WORD.sub(one, text or "")
+
+
+# everyday words that start with a dish word: never cut ("naanum" = me too, not "naan um")
+_NEVER_SPLIT = {"naanum", "naanga", "naange", "naane", "naanthan", "naandhan", "teacher", "teaching", "riceum"}
+
+
+def clean_typing(text: str, vocab=()) -> str:
+    """Typos first, then case endings, then typos again on what the endings left ("briyanikuu" -> "biryani kuu")."""
+    return fix_typos(split_suffixes(fix_typos(text, vocab), vocab), vocab)
+
+
+# a Tamil case ending standing alone after split_suffixes: never part of a dish or a person's name
+SUFFIX_TOKEN = re.compile(r"^(?:ukkuu|ukku|kkuu|kuu|kku|uku|oda|odu|ku|la|le|um|ah|aa)$", re.I)

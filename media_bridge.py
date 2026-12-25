@@ -283,8 +283,12 @@ class MediaBridge:
             conn.close()
 
     def menu_matches(self, vendor_id: int, dish_name: str) -> list[dict]:
-        """Every menu item that IS dish_name (exact name first, then token matches, plainest first)."""
+        """Every menu item that IS dish_name (exact name first, then token matches, plainest first).
+        Typos and Tamil case endings never reach the lookup: "briyanikuu" / "chiken briyani" find the biryani."""
         rows = self.menu_items(vendor_id)
+        own = {w for r in rows for w in re.findall(r"[a-z]+", r["product_name"].lower()) if len(w) >= 4}
+        dish_name = " ".join(w for w in tanglish_normalizer.clean_typing(dish_name or "", own).split()
+                             if not tanglish_normalizer.SUFFIX_TOKEN.match(w)) or dish_name
         want = dish_name.lower().strip()
         exact = [r for r in rows if r["product_name"].lower().strip() == want]
         if exact:
@@ -600,6 +604,7 @@ _FILLER = re.compile(
     r"\bbuy\s*\d+\s*(?:and\s+)?get\s*\d+(?:\s*free)?\b|\bbogo\b|\b1\s*\+\s*1\b|\bcombo\b|"
     r"\b(create|make|generate|design|prepare|build|podu|podunga|pottu|pannu|pannunga|pannanum|panna|ready|venum|vendum|"
     r"kudu|kudunga|send|podanum|poda|a|an|the|for|of|on|with|in|to|me|my|please|pls|oru|ku|kku|kum|ukku|la|le|"
+    r"kuu|kkuu|ukkuu|uku|oda|odu|aa|"
     r"offer|offers|off|discount|thallupadi|thalupadi|thallubadi|tallupadi|kazhivu|deal|poster|posters|banner|banners|video|videos|reel|reels|promo|promotional|ad|advert|"
     r"tamil|english|tanglish|format|portrait|square|story|stories|status|vertical|language|nga|da|ah|um|and|new|"
     r"free|flat|ah|dhaan|than|um|both|rendum|also|plus|"
@@ -679,8 +684,8 @@ def parse_media_command(text: str) -> dict | None:
     if not m:
         return None
     offer = parse_offer(text)
-    if not (MAKE_WORD.search(text) or (offer and re.search(r"\b(offer|off|discount|thallupadi|thalupadi)\b|ஆஃபர்|தள்ளுபடி",
-                                                           text, re.I))):
+    offer_word = re.search(r"\b(offers?|off|discount|thallupadi|thalupadi)\b|ஆஃபர்|தள்ளுபடி", text, re.I)
+    if not (MAKE_WORD.search(text) or offer or offer_word):
         return None
     if ASKING.search(text) and not MAKE_WORD.search(text):
         return None                               # "video posts evlo" is a question about old posts

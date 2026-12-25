@@ -294,8 +294,12 @@ class MenuEditor:
         return next((c for c in cats if close and c["category_name"].lower() == close[0]), None)
 
     def _find_items(self, name: str) -> tuple[list[dict], list[str]]:
-        """-> (matches, similar names)."""
+        """-> (matches, similar names). Typos and Tamil case endings never reach the lookup ("briyanikuu")."""
         items = self._items()
+        import tanglish_normalizer
+        own = {w for i in items for w in re.findall(r"[a-z]+", (i["product_name"] or "").lower()) if len(w) >= 4}
+        name = " ".join(w for w in tanglish_normalizer.clean_typing(name or "", own).split()
+                        if not tanglish_normalizer.SUFFIX_TOKEN.match(w)) or name
         n = name.strip().lower()
         exact = [i for i in items if i["product_name"].strip().lower() == n]
         if exact:
@@ -311,7 +315,9 @@ class MenuEditor:
         """Name of an existing dish mentioned in the text (longest match), else None.
         Strict on purpose: every word of the dish name must be in the text (small spelling slips allowed).
         A loose match once picked a different dish ("change price of X" ~ "your choice of meat")."""
-        t_words = re.findall(r"[a-z0-9]+", text.lower())
+        import tanglish_normalizer
+        own = {w for i in self._items() for w in re.findall(r"[a-z]+", (i["product_name"] or "").lower()) if len(w) >= 4}
+        t_words = re.findall(r"[a-z0-9]+", tanglish_normalizer.clean_typing(text, own).lower())
         t_join = " " + " ".join(t_words) + " "
         exact_hits, close_hits = [], []
         for i in self._items():

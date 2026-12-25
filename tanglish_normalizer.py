@@ -99,6 +99,8 @@ _PHONETIC_LATIN: list[tuple[re.Pattern, str]] = [(re.compile(p, re.I), r) for p,
     # "how many people are there" with no other subject = the staff ("ethana peru irukanga" -> "ethana staff irukanga")
     (r"^(?!.*\b(?:applicants?|candidates?|customers?|followers?|visitors?|members?|reviews?|walk-?ins?|apply|"
      r"vandhanga|vanthanga|varala|leave|absent)\b)(.*?)\b(ethana|evlo)\s+(?:peru|per)\s+(irukanga)\b", r"\1\2 staff \3"),
+    # "give": kuduka / koduka / kudukka (alone) -> kodu ("offer video kuduka" = make the offer video)
+    (_W + r"(?:kuduka|koduka|kudukka|kodukka|kuduga|koduga)" + _E, "kodu"),
     # "today": inikkum / inikku / innikum / ennaiku -> inniku
     (_W + r"(?:inikkum|inikku|inikum|iniku|innikum|innikkum|innikku|innaikum|ennaiku|ennaikku|inaikum)" + _E, "inniku"),
     # "who are you": ni yari / nee yru / nii yaaru -> nee yaaru
@@ -126,6 +128,14 @@ _PHONETIC_TAMIL: list[tuple[re.Pattern, str]] = [(re.compile(p), r) for p, r in 
     (r"(?<![\u0B80-\u0BFF])(?:சேலை|சேலே|சாலா|சாலஸ்|சேலஸ்|சேல்ஸு|ஷேல்ஸ்|செல்ஸ்)(?![\u0B80-\u0BFF])", "சேல்ஸ்"),
     (r"(?<![\u0B80-\u0BFF])(?:ஆஃப்டர்|ஆப்டர்|ஆஃப்ட்டர்|ஆப்ட்டர்|ஆஃபீர்|ஹாஃபர்)(?![\u0B80-\u0BFF])", "ஆஃபர்"),
     (r"(?<![\u0B80-\u0BFF])(?:பண்டாரம்|வெண்டர்|வென்டர்|வெண்டார்|வெண்டரு|வென்டார்)(?![\u0B80-\u0BFF])", "வெண்டர்"),
+    # "pending bills" heard as பெட்டிங் / வெண்டிங் (betting / vending) - only right before பில், never alone
+    (r"(?<![\u0B80-\u0BFF])(?:பெண்டிங்|பென்டிங்|பெண்டிங்க்|பெண்டிங்கு|பெட்டிங்|பெட்டிங்க்|வெண்டிங்|வென்டிங்)\s*(?=பில்)", "பெண்டிங் "),
+    (r"(?<![\u0B80-\u0BFF])(?:பென்டிங்|பெண்டிங்க்|பெண்டிங்கு)(?![\u0B80-\u0BFF])", "பெண்டிங்"),
+    # "walk-in" heard as வாக்கிங் / வாக்கின் / வாக் இன் -> வாக்-இன் (the admin walk-in count)
+    (r"(?<![\u0B80-\u0BFF])(?:வாக்கிங்|வாக்கிங்க்|வாக்கின்|வாக்இன்|வாக்[\s-]+இன்)(?![\u0B80-\u0BFF])", "வாக்-இன்"),
+    # "interview" heard as சந்திப்பு (meeting) -> நேர்காணல்
+    (r"(?<![\u0B80-\u0BFF])சந்திப்புகள்(?![\u0B80-\u0BFF])", "நேர்காணல்கள்"),
+    (r"(?<![\u0B80-\u0BFF])சந்திப்பு(?![\u0B80-\u0BFF])", "நேர்காணல்"),
     (r"(?<![\u0B80-\u0BFF])(?:டிஃபரெண்ட்|டிஃபரன்ட்|டிஃபரன்ஸ்|டிபரன்ஸ்|டிஃபரென்ஸ்|டிஃப்ரன்ஸ்|டிபரண்ட்)(?![\u0B80-\u0BFF])", "வித்தியாசம்"),
 ]]
 # the assistant's keywords: a spoken word one sound away from one of these is read as it ("attendence" ->
@@ -194,7 +204,7 @@ def phonetic(text: str, fuzzy: bool = True) -> str:
 #   "எனக்கு ஆஃபர் போஸ்ட் கிரியேட் பண்ணு"  ->  "enakku offer poster create pannu"
 # English words written in Tamil script -> the English word (these decide that a sentence is Tanglish)
 TA_LOANWORDS: dict[str, str] = {
-    "வெண்டர்": "vendor", "ஐடி": "id", "கேஷ்": "cash", "கலெக்ஷன்": "collection", "டிஃபரெண்ட்": "difference",
+    "பெண்டிங்": "pending", "வாக்-இன்": "walk-in", "வெண்டர்": "vendor", "ஐடி": "id", "கேஷ்": "cash", "கலெக்ஷன்": "collection", "டிஃபரெண்ட்": "difference",
     "ஆஃபர்": "offer", "ஆபர்": "offer", "ஆஃப்பர்": "offer", "ஆப்பர்": "offer", "ஆஃபர்ஸ்": "offers", "ஆப்ஃபர்": "offer",
     "போஸ்டர்": "poster", "போஸ்டர்ஸ்": "posters", "போஸ்ட்": "post", "போஸ்டு": "post", "போஸ்ட்ஸ்": "posts",
     "பேனர்": "banner", "வீடியோ": "video", "விடியோ": "video", "வீடியோஸ்": "videos", "ரீல்ஸ்": "reels", "ரீல்": "reel",

@@ -581,7 +581,7 @@ class MediaBridge:
 MEDIA_WORD = re.compile(r"\b(?P<video>videos?|reels?|promo\s+video|ad\s+video)\b|(?P<poster>\bposters?\b|\bbanners?\b)|"
                         r"(?P<ta_video>வீடியோ)|(?P<ta_poster>போஸ்டர்)", re.I)
 MAKE_WORD = re.compile(r"\b(create|make|generate|design|prepare|build|podu|podunga|pottu|pannu|pannunga|ready|"
-                       r"venum|vendum|kudu|kudunga|send)\b|உருவாக்கு|செய்|போடு|வேண்டும்", re.I)
+                       r"venum|vendum|kudu|kudunga|kodu|kodunga|send)\b|உருவாக்கு|செய்|போடு|கொடு|வேண்டும்", re.I)
 PERCENT = re.compile(r"(\d{1,2}(?:\.\d+)?)\s*(?:%|percent\w*|per\s*cent|சதவீதம்)", re.I)
 FLAT = re.compile(r"(?:rs\.?|₹|inr)\s*(\d{1,5})|\b(\d{1,5})\s*(?:rs|rupees?|rupa\w*|ruba\w*|ரூபாய்|ரூ)\b", re.I)
 BUY_GET = re.compile(r"\bbuy\s*(\d+)\s*(?:get|and\s+get)\s*(\d+)(?:\s*free)?\b", re.I)
@@ -745,6 +745,50 @@ def starts_guided_offer(text: str) -> bool:
 
 _RESTART = re.compile(r"\b(new|puthu\w*|pudhu\w*|vera|veru|innoru|another|again|marubadi\w*|restart|start\s+over|"
                       r"first\s+(?:la\s+)?irundhu)\b|புது\S*|புதிய", re.I)
+
+
+_ORDINAL = [
+    (1, r"first|1st|muthal\w*|mudhal\w*|mudal\w*|modhal\w*|மொதல்\S*|முதல்\S*|onnu|ondru|ஒன்னு|ஒன்று"),
+    (2, r"second|2nd|rendaa?va\w*|irandaa?va\w*|rendu|two|ரெண்டாவது|இரண்டாவது|ரெண்டு|இரண்டு"),
+    (3, r"third|3rd|moonaa?va\w*|moonu|three|மூணாவது|மூன்றாவது|மூணு|மூன்று"),
+    (4, r"fourth|4th|naalaa?va\w*|naalu|four|நாலாவது|நான்காவது|நாலு"),
+    (5, r"fifth|5th|anjaa?va\w*|anju|five|அஞ்சாவது|ஐந்தாவது|அஞ்சு"),
+    (-1, r"last|kadaisi\w*|கடைசி\S*"),
+]
+_ORDINAL_RX = [(n, re.compile(rf"(?:{p})", re.I)) for n, p in _ORDINAL]
+# the words that may stand around an ordinal in a pick: "muthalla irukkira dish", "andha first one", "1st option podu"
+_PICK_WORD = re.compile(
+    r"(?:the|that|this|andha|antha|indha|intha|option|number|no|item|dish|one|adhu|athu|athe|adhe|thu|irukk\w*|"
+    r"iruk\w*|ulla|venum|vendum|edu\w*|pick|select|choose|podu|pannu|ok|okay|sari|seri|please|pls|thaan|than|ah|a|"
+    r"da|bro|boss|la|le|il|vathu|vadhu|aavathu|அந்த|இந்த|அது|அதே|இருக்கிற\S*|இருக்கு\S*|இருக்கும்\S*|உள்ள|வேணும்|"
+    r"வேண்டும்|போடு|எடு\S*|தான்|ல|டிஷ்|ஆப்ஷன்)", re.I)
+
+
+def pick_option(text: str, count: int) -> int | None:
+    """A reply to a numbered list -> the 0-based choice: "2", "option 2", "2nd", "first one", "muthalla irukkira",
+    "முதல்ல இருக்கிற", "kadaisi" (the last). None when the reply is not a pick (e.g. a dish name)."""
+    words = re.findall(r"[\w\u0B80-\u0BFF]+", (text or "").lower())
+    if not words or len(words) > 7 or count < 1:
+        return None
+    if words == ["one"]:                         # "one" alone = 1; "that one" names no position
+        return 0
+    pos, hits = None, 0
+    for w in words:
+        m = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th|vathu|vadhu|aavathu|வது)?", w)
+        if m:
+            n = int(m.group(1))
+        else:
+            n = next((k for k, rx in _ORDINAL_RX if rx.fullmatch(w)), None)
+            if n is None:
+                if _PICK_WORD.fullmatch(w):
+                    continue
+                return None                      # another word: a dish name or a new request, not a pick
+        hits += 1
+        pos = n if pos is None else pos
+    if hits == 0 or pos is None:
+        return None
+    i = count - 1 if pos == -1 else pos - 1
+    return i if 0 <= i < count else None
 
 
 def is_restart(text: str) -> bool:
@@ -945,8 +989,8 @@ class OfferMediaFlow:
                 return out or self._next(lang)
         if waiting == "dish":
             pick = text.strip().rstrip(".")
-            if p.get("options") and pick.isdigit():
-                i = int(pick) - 1
+            if p.get("options") and (pick.isdigit() or pick_option(text, len(p["options"])) is not None):
+                i = int(pick) - 1 if pick.isdigit() else pick_option(text, len(p["options"]))
                 if 0 <= i < len(p["options"]):
                     p["dish"], p["options"] = p["options"][i], []
                     return self._next(lang)

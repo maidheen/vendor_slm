@@ -48,6 +48,11 @@ def _money(v) -> str:
 ASKING = re.compile(r"\b(yaar\w*|yaru|who|evlo|ethana|ethun\w*|how\s+many|list|eppo|when|enna|what|which|aanavanga|aanaanga|"
                     r"aachaa?|aacha|aagiducha|pannitt?eengala|pannirukk?\w*|pannaanga|pannanga|status)\b|\?", re.I)
 INTERVIEW = re.compile(r"\b(inter\s*view\w*|interv[ie]?w\w*|intervew\w*|intrview\w*|intreview\w*|interveiw\w*|intervu\w*)\b|நேர்காணல்", re.I)
+# reading the interview list, not scheduling one: "my interviews", "எனது நேர்காணல்", "நேர்காணல் பட்டியல்", "interviews kaattu"
+INTERVIEW_READ = re.compile(
+    r"^\s*(?:(?:my|en|ennoda|enoda|enakku|our|namma|enga|upcoming|scheduled|all|ella|ellaa|எனது|என்|என்னுடைய|எங்க|"
+    r"நம்ம|எல்லா)\s+)*(?:interviews?|நேர்காணல்\S*)(?:\s+(?:list|kaattu|kaatunga|show|details?|sollu|ellam|ellaam|"
+    r"பட்டியல்|காட்டு|விவரம்|எல்லாம்))*\s*[?.!]*\s*$", re.I)
 SHORTLIST = re.compile(r"\bshort\s*list\w*\b", re.I)
 REJECT = re.compile(r"\breject\w*\b|\bvendaam\b|நிராகரி", re.I)
 HIRE = re.compile(r"\b(hire|hiring|select|eduk\w*|edu|appoint\w*)\b|வேலைக்கு எடு", re.I)
@@ -433,7 +438,8 @@ class HrEditor:
         if RESULT.search(text) and not any(rx.search(text) for rx in (SHORTLIST, REJECT, HIRE, LAYOFF, CANDIDATE)) \
                 and not _name_in(text, [a["name"] for a in self._applicants()]):
             return self.results_text(lang)
-        if ASKING.search(text) and not re.search(r"\b(pannu|pannidu|pannunga|podu|vai|fix|set)\b", text, re.I):
+        if ASKING.search(text) and not re.search(r"\b(pannu|pannidu|pannunga|podu|vai|fix|set)\b", text, re.I) \
+                or INTERVIEW_READ.match(text) and not re.fullmatch(r"\s*interview\s*[?.!]*\s*", text, re.I):
             return None
         if EDIT.search(text) and (F_NAME.search(text) or F_ROLE.search(text) or F_PHONE.search(text)) and not HOWTO.search(text):
             edited = self._start_edit(text, lang)  # "Maidhee peru Maidheen nu maathu"

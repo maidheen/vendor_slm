@@ -617,7 +617,7 @@ BIG_BILL = _rx(r"\b(costly|costliest|biggest|highest|largest|max(imum)?|periya|t
 PAY_METHOD = _rx(r"\b(cash|upi|gpay|g pay|phonepe|online payment|card|payment method|payment mode|payment type)\b|"
                  r"ரொக்கம்|யுபிஐ|கட்டண முறை")
 ORDER_SOURCE = _rx(r"\b(qr|counter|order source|order type|scan)\b")
-PENDING = _rx(r"\b(pending|unpaid|not paid|balance|baaki|baki|bakki|nilu\w*|kaasu varala|varala kaasu)\b|நிலுவை|பாக்கி")
+PENDING = _rx(r"\b(pending|unpaid|not paid|balance|baaki|baki|bakki|nilu\w*|kaasu varala|varala kaasu)\b|நிலுவை|பாக்கி|பெண்டிங்")
 BILL_NO = _rx(r"\bbills?\s*(?:number|no\.?|num|id|#)\s*(\d+)\b|\bbill\s+#?(\d+)\s*(?:details?|enna|kaattu)")
 RECENT_BILL = _rx(r"\b(?:last|latest|kadaisi\w*)\s+(?:(\d{1,2})\s+)?(bills?|orders?)\b")
 FUTURE = _rx(r"\b(tomorrow|naalaiku|nalaiku|naalaikku|next (?:week|month|year)|adutha\s+(?:vaaram|maasam|varusam|naal))\b|நாளை|அடுத்த")

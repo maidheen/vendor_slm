@@ -276,9 +276,10 @@ class OfferEditor:
                           "Oru number sollunga" + (" (1 la irundhu 90 varaikkum)." if d["otype"] == "percentage" else ", udharanam 50."))
             d["value"] = v
         elif p.waiting == "target":
-            m = re.fullmatch(r"\s*(\d{1,2})\s*", text)
-            if p.options and m and 1 <= int(m.group(1)) <= len(p.options):
-                d["target"] = p.options[int(m.group(1)) - 1]
+            from media_bridge import pick_option        # "2", "first one", "muthalla irukkira", "முதல்ல"
+            i = pick_option(text, len(p.options)) if p.options else None
+            if i is not None:
+                d["target"] = p.options[i]
             else:
                 target, options = self._find_target(text)
                 if target:

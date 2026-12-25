@@ -1132,6 +1132,94 @@ def deep_tests():
     return out
 
 
+def voice_route_tests():
+    """Live-screenshot fixes: Tamil-script voice for pending bills / walk-ins / interviews, "kuduka" = kodu (the
+    offer video flow), and "first one" / "muthalla irukkira" / "முதல்ல" picking option 1. Nothing is written."""
+    import tanglish_normalizer as TN
+    from media_bridge import pick_option
+    out = []
+
+    def add(label, answer, check):
+        res = check(answer)
+        out.append((label, answer, lambda _a, res=res: res))
+
+    # 1. pending bills, also as Whisper writes it (பெட்டிங் / வெண்டிங்): Accounting, never the Sales total
+    add("[voice] பெட்டிங் பில் -> பெண்டிங் பில்", TN.phonetic("பெட்டிங் பில்"), lambda a: (a == "பெண்டிங் பில்", a))
+    add("[voice] பெட்டிங் alone is left alone", TN.phonetic("பெட்டிங்"), lambda a: (a == "பெட்டிங்", a))
+    for role in ("sales", "secretary", "hr", "admin"):
+        for q in ("பெண்டிங் பில்ஸ்", "பெண்டிங் பில்", "பெட்டிங் பில்", "வெண்டிங் பில்ஸ்"):
+            s = Secretary(2, role)
+            a = s.ask(q)
+            add(f"[pending] [{role}] {q} -> Accounting", a,
+                lambda a, s=s: (s.switch_to == "accounting" and "109 பில்கள்" not in a, f"switch_to={s.switch_to}"))
+    for q in ("பெண்டிங் பில்ஸ்", "பெட்டிங் பில்", "வெண்டிங் பில்ஸ் எவ்வளவு"):
+        s = Secretary(2, "accounting")
+        add(f"[pending] [accounting] {q}", s.ask(q),
+            lambda a, s=s: ("நிலுவை" in a and "ரூ." in a and s.switch_to is None, "pending bills answered here"))
+    # 2. walk-ins: வாக்கிங் / வாக்-இன் / வாக் இன் -> Admin
+    for q in ("வாக்கிங் எவ்வளவு", "வாக்-இன் எவ்வளவு", "வாக் இன் எவ்வளவு"):
+        add(f"[voice] {q} -> வாக்-இன்", TN.phonetic(q), lambda a: (a.startswith("வாக்-இன் "), a))
+    for role in ("hr", "sales", "secretary"):
+        s = Secretary(2, role)
+        a = s.ask("இன்னைக்கு வாக்கிங் எவ்வளவு இருக்கு?")
+        add(f"[walk-in] [{role}] இன்னைக்கு வாக்கிங் எவ்வளவு இருக்கு? -> Admin", a,
+            lambda a, s=s: (s.switch_to == "admin" and "காலியிட" not in a, f"switch_to={s.switch_to}"))
+    for q in ("இன்னைக்கு வாக்கிங் எவ்வளவு இருக்கு?", "வாக்-இன் எவ்வளவு", "வாக் இன் எவ்வளவு"):
+        s = Secretary(2, "admin")
+        add(f"[walk-in] [admin] {q}", s.ask(q), lambda a: ("நேரில் வந்தவர்கள்" in a, "walk-in count"))
+    # 3. a numbered dish list: "first one" / "muthalla irukkira" / "முதல்ல இருக்கிற" = 1, "kadaisi" = the last
+    for t, want in [("1", 0), ("2nd", 1), ("option 3", 2), ("first one", 0), ("muthalla irukkira", 0),
+                    ("muthalla irukkira dish", 0), ("முதல்ல இருக்கிற", 0), ("முதல்ல", 0), ("second one", 1),
+                    ("rendavathu", 1), ("kadaisi", 4), ("last one", 4), ("one", 0), ("that one", None),
+                    ("Chicken Biryani", None), ("biryani first", None), ("9", None)]:
+        add(f"[pick] {t!r} of 5", str(pick_option(t, 5)), lambda a, want=want: (a == str(want), f"{a}, expected {want}"))
+    for pick in ("muthalla irukkira", "முதல்ல இருக்கிற", "first one", "kadaisi"):
+        s = Secretary(2, "secretary")
+        s.ask("biryani offer video podu")
+        opts = list((s.media_flow.pending or {}).get("options") or [])
+        s.ask(pick)
+        got = (s.media_flow.pending or {}).get("dish")
+        want = opts[-1] if pick == "kadaisi" else (opts[0] if opts else None)
+        add(f"[pick] offer video: {pick!r}", f"{got} (options {len(opts)})",
+            lambda a, got=got, want=want, n=len(opts): (n > 1 and got == want, f"{got}, expected {want}"))
+        s.ask("cancel")
+        s = Secretary(2, "secretary")
+        s.ask("biryani ku 10% offer kodu")
+        opts = list(s.offer.pending.options) if s.offer.pending else []
+        s.ask(pick)
+        got = ((s.offer.pending.data if s.offer.pending else {}) or {}).get("target")
+        want = opts[-1] if pick == "kadaisi" else (opts[0] if opts else None)
+        add(f"[pick] app offer: {pick!r}", f"{got and got.get('name')} (options {len(opts)})",
+            lambda a, got=got, want=want, n=len(opts): (n > 1 and got == want, f"{got}, expected {want}"))
+        s.ask("cancel")
+    # 4. "kuduka" = kodu: "offer video kuduka" starts the offer video, never an app offer / the offers list
+    add("[voice] offer video kuduka -> kodu", TN.phonetic("offer video kuduka"), lambda a: (a == "offer video kodu", a))
+    for q, word in (("offer video kuduka", "video"), ("offer video kodu", "video"), ("offer poster kodu", "poster")):
+        s = Secretary(2, "secretary")
+        a = s.ask(q)
+        add(f"[media] {q}", a, lambda a, s=s, word=word: ((f"offer {word}" in a.lower() or f"ku {word}" in a.lower())
+                                                          and s.media_flow.active and "Kuduka" not in a
+                                                          and not re.search(r"expired|mudinj", a, re.I), "media flow"))
+        s.ask("cancel")
+    s = Secretary(2, "secretary")
+    add("[offer] biryani ku 10% offer kodu stays an app offer", s.ask("biryani ku 10% offer kodu"),
+        lambda a: (bool(s.offer.pending) and not s.media_flow.active, "app offer"))
+    s.ask("cancel")
+    # "எனது சந்திப்பு" (heard for "my interview") -> the interview list in HR, never a refusal or a new schedule
+    add("[voice] எனது சந்திப்பு -> எனது நேர்காணல்", TN.phonetic("எனது சந்திப்பு"), lambda a: (a == "எனது நேர்காணல்", a))
+    s = Secretary(2, "secretary")
+    add("[interview] [secretary] எனது சந்திப்பு -> HR", s.ask("எனது சந்திப்பு"), lambda a: (s.switch_to == "hr", f"switch_to={s.switch_to}"))
+    for q in ("எனது சந்திப்பு", "நேர்காணல் பட்டியல்", "my interviews"):
+        s = Secretary(2, "hr")
+        add(f"[interview] [hr] {q} -> the list", s.ask(q),
+            lambda a, s=s: (bool(re.search(r"நேர்காணல்|interview", a, re.I)) and not re.search(r"யாருக்கு|with whom|yaaruku", a, re.I)
+                            and not s._busy(), "interview list"))
+    s = Secretary(2, "hr")
+    add("[interview] [hr] 'interview kuduka' still schedules", s.ask("interview kuduka"),
+        lambda a: (bool(re.search(r"yaaruku|with whom|யாருக்கு", a, re.I)), "asks the candidate"))
+    s.ask("cancel")
+    return out
+
 def escape_tests():
     """Self-correction inside a flow: a real business question while a flow waits for a dish / price / offer /
     Yes-No drops the flow, says sorry once and answers in the right tab. Every flow ends without a write."""
@@ -1333,6 +1421,9 @@ def main():
         record(label, answer, check)
     print("\n===== deep upgrade: gates, names, comparisons, voice, clean Tamil, 3B training =====")
     for label, answer, check in deep_tests():
+        record(label, answer, check)
+    print("\n===== voice routing: pending bills, walk-ins, interviews, kuduka, first-one picks (never written) =====")
+    for label, answer, check in voice_route_tests():
         record(label, answer, check)
     print("\n===== self-correction: a real question inside a flow escapes it (never written) =====")
     for label, answer, check in escape_tests():

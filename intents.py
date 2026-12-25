@@ -239,7 +239,7 @@ PROFILE_KEYS = [
                     r"neram|thirakkum|moodum)\b|நேரம்")),
     ("name", _rx(r"\b(shop name|business name|store name|kadai peru|kadai peyar|my name)\b")),
     ("category", _rx(r"\b(category|business type|type of business)\b")),
-    ("status", _rx(r"\b(verified|verification|status|approved)\b")),
+    ("status", _rx(r"\b(verified|verification|verify|verifi\w*|status|approved)\b")),
     # "shop details" / "kadai vivaram": the whole shop card (last, so "kadai address details" stays the address)
     ("details", _rx(r"\b(shop|kadai|store|business|restaurant|hotel)\s+(details?|info|information|vivaram\w*)\b|"
                     r"\b(details?|info|information)\s+(of|about)\s+(my|our|the)\s+(shop|store|business|restaurant)\b|"
@@ -588,7 +588,11 @@ NOT_STORED = [
     (_rx(r"\b(customer|customers)\b.*\b(phone|number|mobile|contact|email)\b"), "customer contact"),
     (_rx(r"\b(phone|mobile|contact)\s*(numbers?|no|num)\b"), "phone number"),
 ]
-COMPARE = _rx(r"\b(compare|comparison|vs|versus|ompare|matrum pona)\b|ஒப்பிடு|ஒப்பீடு")
+COMPARE = _rx(r"\b(compare|comparison|vs|versus|ompare|matrum pona|difference|diff|different|differ|vidhyasam|"
+              r"vithiyasam|vithyasam|vidhiyasam|verupadu)\b|ஒப்பிடு|ஒப்பீடு|வித்தியாசம்|வேறுபாடு")
+# where a second period starts when there is no "vs" between them: "pona maasam indha maasam evlo difference"
+_PERIOD_START = re.compile(r"(?=\b(?:this|last|previous|indha|intha|pona|pōna|today|inniku|innaiku|yesterday|nethu|"
+                           r"neththu)\b)", re.I)
 TOP_SELL = _rx(r"\b(top|best|most|adhigam|adhigama|athigam|nalla)\s*(selling|sold|ordered|vith\w*|vik\w*|order\w*)\b|"
                r"\bbest\s*-?\s*sellers?\b|\bbestsellers?\b|"           # "best seller enna": what sells most (bills)
                r"\b(popular|famous)\s*(dish|dishes|items?|food)\b|\btop\s+(\d+\s+)?(dish|dishes|items?|foods?)\b|"
@@ -933,6 +937,12 @@ def sales_special(original: str, t: str, tt: str, count_q: bool, skip=()):
             c = _time_filter(p, "created_at")
             if c:
                 periods.setdefault(c[0], p)
+        if len(periods) < 2 and COMPARE.search(t):
+            periods = {}
+            for p in _PERIOD_START.split(tt):
+                c = _time_filter(p, "created_at") if p.strip() else None
+                if c:
+                    periods.setdefault(c[0], p)
         if len(periods) == 2 and not REVIEWS.search(t):
             return ("py", "compare_periods", {"periods": list(periods.items())})
     if PEAK_HOUR.search(t) and (selling or re.search(r"\b(customers?|busy|peak|rush|adhigam|crowd|koottam)\b", t, re.I)):
@@ -1370,7 +1380,7 @@ def owner(spec, text: str) -> set[str]:
 ROLE_HINTS = [   # for questions no rule matched: guess the owning tab from its words
     ("accounting", _rx(r"\b(salary|salaries|sambalam|wages?|payments? history|paid staff|unpaid|pending bills?|cash|upi|"
                        r"payment method|subscription payments?|plan payments?)\b|சம்பள|நிலுவை")),
-    ("admin", _rx(r"\b(verified|verification|subscription|plan|expiry|expire|renew|walk.?ins?|followers?|follows?|"
+    ("admin", _rx(r"\b(verified|verification|verify|subscription|plan|expiry|expire|renew|walk.?ins?|followers?|follows?|"
                   r"shares?|directions?|profile visits?|visitors?)\b|சந்தா|பின்தொடர்")),
     ("hr", _rx(r"\b(staff|employees?|workers?|attendance|present|absent|leave|hiring|hire|jobs?|applicants?|"
                r"candidates?|interviews?|resign\w*|layoffs?|calls?)\b|ஊழியர்|வருகை|விடுப்பு|நேர்காணல்")),

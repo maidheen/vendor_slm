@@ -2,28 +2,46 @@
 
 | File | What it is |
 |---|---|
-| `ziddu_tanglish_train.jsonl` | 2,312 Alpaca rows (`instruction` / `input` / `output`): routing to the 5 managers, Tanglish → English, Tamil script → Tanglish, SQL, warm replies |
-| `build_dataset.py` | Rebuilds the dataset from the tests, the normalizer, the SQL examples and 596 paraphrases (`python training\build_dataset.py`; needs MySQL; nothing is written to ziddu_db) |
-| `Modelfile` | `ziddu-tanglish` for this PC right now: qwen3:1.7b + a Tamil/Tanglish shop glossary inside every prompt |
-| `finetune_ziddu_tanglish.py` | Google Colab (free T4, about 15 min): Unsloth 4-bit LoRA → `ziddu-vendor-q4_k_m.gguf` + `Modelfile.gguf` |
+| `ziddu_tanglish_train.jsonl` | 5,404 Alpaca rows (`instruction` / `input` / `output`), see the table below |
+| `build_dataset.py` | Rebuilds the dataset from the tests, the normalizer, the SQL examples and 1,092 paraphrases (`python training\build_dataset.py`; needs MySQL; nothing is written to ziddu_db) |
+| `Modelfile` | Glossary-only model (qwen3:1.7b + a Tamil/Tanglish shop glossary in every prompt), used only when there is no fine-tune |
+| `Modelfile.gguf` + `ziddu-vendor-q4_k_m.gguf` | **Active now:** the 1.5B fine-tune (`ziddu-tanglish`) |
+| `finetune_ziddu_tanglish.py` | Google Colab: Unsloth 4-bit LoRA of **Qwen2.5-3B-Instruct**, 3 epochs → `ziddu-vendor-3b-q4_k_m.gguf` + `Modelfile.gguf` |
+
+What the dataset teaches (rows per task):
+
+| Task | Rows | Example |
+|---|---|---|
+| route to the 5 managers | 2,682 | `inniku kalla evlo` → `sales`, noisy voice `umm iniku sels evalo ??` → `sales` |
+| Tanglish / Tamil → English | 1,119 | `போன மாசம் இந்த மாசம் எவ்வளவு டிஃபரெண்ட் வருது` → compare this month with last month |
+| warm replies (made-up figures) | 567 | 240 period comparisons with the exact rupee difference and % |
+| several questions in one message | 415 | `kadai timing enna apram inniku yaaru varala` → `secretary: …` / `hr: …` |
+| Tamil-script speech → Tanglish | 321 | `சேலை இருக்கு எவ்வளவு` (misheard) → `sales irukku evlo` |
+| inside a flow: ANSWER or NEW request | 126 | at "vilai evlo?": `120` → `ANSWER`, `inniku sales evlo` → `NEW: sales` |
+| small talk / advice / question | 118 | `eppadi irukka` → `smalltalk` |
+| read-only SQL | 56 | the tested few-shot queries |
+
+No real ziddu_db figure is in any answer: replies copy the made-up numbers given in their input.
 
 ## Now (already done on this PC)
 
-```
-ollama create ziddu-tanglish -f Modelfile.gguf
-```
-
-**Active now: the fine-tune.** `ziddu-tanglish` is built from `Modelfile.gguf` and answers everything: Tanglish
+**Active now: the 1.5B fine-tune.** `ziddu-tanglish` is built from `Modelfile.gguf` and answers Tanglish
 understanding, SQL and worded replies (`config.MODEL` = `config.SQL_MODEL` = ziddu-tanglish). `web.py` (services.py)
-always builds it from `Modelfile.gguf` when that file and its .gguf are here: if the model is missing, and also if the
-installed one is the old glossary model. The glossary `Modelfile` is used only when there is no fine-tune.
-Fallbacks: `set SLM_SQL_MODEL=qwen3:1.7b` (SQL / replies on the base model); a missing model falls back to qwen3:1.7b.
+builds it from `Modelfile.gguf` only when that file **and the .gguf it names** are here, so a new `Modelfile.gguf`
+without its .gguf never breaks the running model. Tamil-script replies never come from the model: Tamil answers are
+always rendered from the verified figures with fixed Tamil wording.
 
-## After the Colab fine-tune
+## Upgrade to the 3B fine-tune (Colab)
 
-1. Colab → Runtime → T4 GPU → upload `finetune_ziddu_tanglish.py` and `ziddu_tanglish_train.jsonl` → `!python finetune_ziddu_tanglish.py`
-2. Put the downloaded `ziddu-vendor-q4_k_m.gguf` and `Modelfile.gguf` in this folder.
-3. `ollama create ziddu-tanglish -f Modelfile.gguf` (replaces the glossary model with the fine-tuned one)
-4. Restart `python web.py --dev` and run `python tests\test_edge_cases.py` and `python tests\final_250_audit.py`.
+1. Rebuild the data if you changed anything: `python training\build_dataset.py`
+2. colab.research.google.com → Runtime → Change runtime type → **T4 GPU** → upload `finetune_ziddu_tanglish.py` and
+   `ziddu_tanglish_train.jsonl` → run `!python finetune_ziddu_tanglish.py`.
+   Time: 3 epochs over 5,400 rows is about 25-35 min on a T4 (about 15 min on an L4 / A100). For a faster T4 run:
+   `!ZIDDU_EPOCHS=2 python finetune_ziddu_tanglish.py`. Out of GPU memory: `ZIDDU_BATCH=8`.
+3. Put the downloaded `ziddu-vendor-3b-q4_k_m.gguf` (~1.9 GB) and the new `Modelfile.gguf` in this folder.
+4. `ollama create ziddu-tanglish -f Modelfile.gguf` (replaces the 1.5B model; the installed model is not rebuilt
+   automatically while it is a fine-tune, so this step is needed).
+5. Restart `python web.py --dev` and run `python tests\test_edge_cases.py` and `python tests\final_250_audit.py`.
 
-To go back to the glossary model: move `Modelfile.gguf` out of this folder, then `ollama create ziddu-tanglish -f Modelfile`.
+Back to the 1.5B model: restore the old `Modelfile.gguf` (`FROM ./ziddu-vendor-q4_k_m.gguf`) and run step 4 again.
+Back to the glossary model: move `Modelfile.gguf` out of this folder, then `ollama create ziddu-tanglish -f Modelfile`.

@@ -368,6 +368,11 @@ DOMAIN_WORDS_RE = re.compile(
     r"reviews?|ratings?|hiring|hired|jobs?|applicants?|candidates?|calls?|staff|employees?|salary|"
     r"salaries|attendance|walk-?ins?|visits?|categor(y|ies)|layoffs?|resign\w*)\b", re.I)
 ASKING_MEDIA = media_bridge.ASKING        # a question, not an answer to the poster / video flow
+BARE_NO_RE = re.compile(r"\W*(?:no+|nope|nah|no\s+thanks?|not\s+now|illa+|illai|ille|venam|vendam|venaam|vendaam|"
+                        r"vaenam|vaendam|இல்லை|இல்ல|வேண்டாம்|வேணாம்)"
+                        r"(?:\s+(?:da|bro|boss|pa|ma|nga|sir|thanks?|nandri|ippo))?\W*", re.I)
+NO_ROWS = {L.EN: "No matching records were found.", L.TA: "பொருந்தும் விவரம் எதுவும் இல்லை.",
+           L.TANGLISH: "Match aagura details edhuvum illa."}
 # flow steps that take free text ("velaiku olunga varala" as the layoff reason, "price ah 120 aakku" as the change)
 FREE_TEXT_STEPS = {"reason", "change", "change_value"}
 # a question word: what makes "today sales evlo" a question and "Chicken 65" an answer inside a flow
@@ -1244,12 +1249,20 @@ class Secretary:
             self._answer_en = english
             return english if lang == L.EN else self._render_single(cols, rows[0], lang)
         self._answer_en = english
+        # clean-Tamil guarantee: Tamil script never comes from the model - the verified values are rendered with
+        # the fixed Tamil labels instead ("tamil la sollu" later does the same)
+        self._turn["render"] = lambda lg, e=english: e if lg == L.EN else (
+            self._render_single(cols, rows[0], lg) if rows else NO_ROWS[lg])
+        if lang == L.TA:
+            return self._render_single(cols, rows[0], L.TA) if rows else NO_ROWS[L.TA]
         # facts first in English (most reliable), then rewrite in the vendor's language
         if lang == L.EN:
             return english
         translated = self._translate(english, lang)
-        if rows and not self._numbers_ok(translated, rows):
-            return self._render_single(cols, rows[0], lang)
+        if L.TAMIL_SCRIPT_RE.search(translated or "") or not (translated or "").strip() or (
+                rows and not self._numbers_ok(translated, rows)):
+            # Tamil script (or nothing, or a wrong number) from the model: the verified values, fixed wording
+            return self._render_single(cols, rows[0], lang) if rows else NO_ROWS[lang]
         return translated
 
     # ---------------------------------------------------------------- warm, business-partner layer (warmth.py)
@@ -1755,6 +1768,13 @@ class Secretary:
                     self.switch_to, self.switch_question, self.switch_lang = suggested["role"], cmd, sl
                     return W.yes_reply(sl, L.ROLE_NAMES[suggested["role"]][sl])
                 question, self._force_lang = cmd, sl
+        # a bare "no" / "illa" / "venam" with nothing waiting: a friendly okay, never a refusal or a guessed list
+        if not self._busy() and BARE_NO_RE.fullmatch(question):
+            lg = L.TA if L.TAMIL_SCRIPT_RE.search(question) else (
+                L.EN if re.fullmatch(r"\W*(no|nope|nah|no thanks?|not now)\W*", question, re.I)
+                and getattr(self, "last_lang", L.EN) == L.EN else L.TANGLISH)
+            self.last_lang = lg
+            return W.no_reply(lg)
         # before the multi-question splitter: "what is your name HR name and sales manager name ..." is ONE question
         # about the assistants (never "sales" figures), and "டேய் இருக்கிறாயா" is a hello, in every tab
         social = self._social(question) or self._smalltalk(question)
@@ -2115,7 +2135,16 @@ class Secretary:
             key, kw = value
             return L.msg(key, target, **kw)
         if kind == "text" and value:
-            return value if target == L.EN else self._translate(value, target)
+            if target == L.TA:
+                # never the model's Tamil: the facts of the last single-row answer with the fixed Tamil labels
+                ctx = getattr(self, "ctx", None) or {}
+                if ctx.get("cols") and len(ctx.get("rows") or []) == 1:
+                    return self._render_single(ctx["cols"], ctx["rows"][0], L.TA)
+                return "இதைத் தமிழில் சரியாகச் சொல்ல முடியவில்லை - ஆங்கிலத்தில்:\n" + value
+            if target == L.EN:
+                return value
+            out = self._translate(value, target)
+            return value if L.TAMIL_SCRIPT_RE.search(out or "") or not (out or "").strip() else out
         return L.msg("no_previous", target)
 
     def _ask(self, question: str, show_sql: bool) -> str:
@@ -2203,6 +2232,8 @@ class Secretary:
 
         # an unfinished offer poster / video (waiting for the dish, poster-or-video, the offer)
         mf = getattr(self, "media_flow", None)
+        if mf and mf.active and mf.awaiting_yes_no and not mf.answers_confirm(question):
+            mf.cancel()                  # "offer create pannu" / "hmm" at the Yes / No gate: a new message, no loop
         if mf and mf.active:
             if lang == L.EN and mf.pending.get("lang", L.EN) != L.EN:
                 lang = self.last_lang = mf.pending["lang"]          # "Chicken Biryani", "2": keep the flow's language

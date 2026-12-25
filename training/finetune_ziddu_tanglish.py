@@ -1,20 +1,25 @@
 # -*- coding: utf-8 -*-
-"""Ziddu Tanglish LoRA fine-tune -> ziddu-vendor-q4_k_m.gguf + Modelfile  (free Google Colab T4, ~15 min)
+"""Ziddu Tanglish LoRA fine-tune of Qwen2.5-3B-Instruct -> ziddu-vendor-3b-q4_k_m.gguf + Modelfile.gguf
+(free Google Colab T4: 3 epochs over the 5,400-example dataset; about 15 min on an L4 / A100, 25-35 min on a T4 -
+set ZIDDU_EPOCHS=2 for a faster run)
 
 HOW TO RUN (one click):
   1. colab.research.google.com -> New notebook -> Runtime -> Change runtime type -> T4 GPU.
   2. Upload this file and ziddu_tanglish_train.jsonl (Files panel on the left), then run in a cell:
          !python finetune_ziddu_tanglish.py
      (or paste this file into a cell; the "# %%" markers split it into cells in VS Code / Jupyter).
-  3. Download ziddu-vendor-q4_k_m.gguf and Modelfile.gguf into D:\\vendor_slm\\training (the script offers the download at the end).
+  3. Download ziddu-vendor-3b-q4_k_m.gguf (~1.9 GB) and Modelfile.gguf into D:\\vendor_slm\\training (the script
+     offers the download at the end; Modelfile.gguf replaces the 1.5B one, the old .gguf can stay).
 
 ON THE PC (D:\\vendor_slm\\training):
          ollama create ziddu-tanglish -f Modelfile.gguf
      then restart web.py --dev (config.MODEL / SLM_MODEL = ziddu-tanglish, the default).
 
 Options (environment variables):
-  ZIDDU_BASE    unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit (default) or unsloth/Qwen3-1.7B-bnb-4bit
-  ZIDDU_EPOCHS  2       ZIDDU_DATA  ziddu_tanglish_train.jsonl       ZIDDU_OUT  ziddu-vendor
+  ZIDDU_BASE    unsloth/Qwen2.5-3B-Instruct-bnb-4bit (default = Qwen/Qwen2.5-3B-Instruct, 4-bit for the T4);
+                unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit for the small, faster model
+  ZIDDU_EPOCHS  3       ZIDDU_DATA  ziddu_tanglish_train.jsonl       ZIDDU_OUT  ziddu-vendor-3b
+  ZIDDU_BATCH   16 (per step; lower it to 8 if the GPU runs out of memory)
 """
 # %% 0. install (Colab only; skipped elsewhere if unsloth is already installed)
 import importlib.util
@@ -33,11 +38,12 @@ import random
 import shutil
 import time
 
-BASE = os.getenv("ZIDDU_BASE", "unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit")
+BASE = os.getenv("ZIDDU_BASE", "unsloth/Qwen2.5-3B-Instruct-bnb-4bit")     # Qwen/Qwen2.5-3B-Instruct, pre-quantized
 DATA = os.getenv("ZIDDU_DATA", "ziddu_tanglish_train.jsonl")
-OUT = os.getenv("ZIDDU_OUT", "ziddu-vendor")
-EPOCHS = float(os.getenv("ZIDDU_EPOCHS", "2"))
-MAX_LEN = 1024
+OUT = os.getenv("ZIDDU_OUT", "ziddu-vendor-3b")
+EPOCHS = float(os.getenv("ZIDDU_EPOCHS", "3"))
+BATCH = int(os.getenv("ZIDDU_BATCH", "16"))
+MAX_LEN = 768                     # the longest example is ~840 characters (~400 tokens): short sequences train faster
 GGUF_NAME = f"{OUT}-q4_k_m.gguf"
 QWEN3 = "qwen3" in BASE.lower()
 
@@ -66,7 +72,7 @@ from trl import SFTConfig, SFTTrainer  # noqa: E402
 model, tokenizer = FastLanguageModel.from_pretrained(model_name=BASE, max_seq_length=MAX_LEN, load_in_4bit=True,
                                                      dtype=None)
 model = FastLanguageModel.get_peft_model(
-    model, r=16, lora_alpha=32, lora_dropout=0, bias="none",
+    model, r=32, lora_alpha=64, lora_dropout=0, bias="none",          # 3B: a wider adapter for 5 tasks x 3 languages
     target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
     use_gradient_checkpointing="unsloth", random_state=3407)
 
@@ -82,8 +88,8 @@ def chatml(r: dict, with_answer: bool = True) -> str:
 train_ds = Dataset.from_list([{"text": chatml(r)} for r in train_rows])
 
 # %% 4. train (only the assistant's answers are learned, not the prompts)
-cfg = dict(dataset_text_field="text", max_seq_length=MAX_LEN, per_device_train_batch_size=8,
-           gradient_accumulation_steps=2, num_train_epochs=EPOCHS, learning_rate=2e-4, warmup_steps=10,
+cfg = dict(dataset_text_field="text", max_seq_length=MAX_LEN, per_device_train_batch_size=BATCH,
+           gradient_accumulation_steps=1, num_train_epochs=EPOCHS, learning_rate=1.5e-4, warmup_steps=30,
            lr_scheduler_type="linear", optim="adamw_8bit", weight_decay=0.01, logging_steps=10, seed=3407,
            fp16=not torch.cuda.is_bf16_supported(), bf16=torch.cuda.is_bf16_supported(), output_dir="outputs",
            report_to="none", save_strategy="no")
@@ -98,7 +104,7 @@ t0 = time.time()
 trainer.train()
 print(f"trained in {(time.time() - t0) / 60:.1f} min")
 
-# %% 5. quick check on the held-out examples (routing accuracy + a few answers)
+# %% 5. quick check on the held-out examples (routing / flow / kind accuracy + a few answers)
 FastLanguageModel.for_inference(model)
 
 
@@ -112,7 +118,10 @@ def generate(r: dict, max_new: int = 160) -> str:
 route = [r for r in eval_rows if r["output"] in ("secretary", "hr", "sales", "accounting", "admin")]
 ok = sum(generate(r, 4).split()[0:1] == [r["output"]] for r in route)
 print(f"routing on held-out messages: {ok}/{len(route)} correct")
-for r in [r for r in eval_rows if r not in route][:6]:
+short = [r for r in eval_rows if r["output"] in ("ANSWER", "smalltalk", "advice", "question") or r["output"].startswith("NEW:")]
+ok2 = sum(generate(r, 8).strip() == r["output"] for r in short)
+print(f"flow ANSWER/NEW + small talk / advice / question on held-out messages: {ok2}/{len(short)} correct")
+for r in [r for r in eval_rows if r not in route and r not in short][:6]:
     print(f"\nIN : {r['input'][:120]}\nOUT: {generate(r)[:200]}\nREF: {r['output'][:200]}")
 
 # %% 6. export: GGUF q4_k_m + Modelfile for Ollama

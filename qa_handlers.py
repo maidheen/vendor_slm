@@ -98,21 +98,55 @@ def online_orders(cur, lang: str, time_cond: str | None, label: str, extra: str 
 _PAID = "payment_status IN ('paid', 'success')"
 
 
+def _change_line(lang: str, new_label: str, new_n: int, new_s: float, old_label: str, old_n: int, old_s: float) -> str:
+    """The difference between two periods: exact rupees, percentage up / down, and the bill counts."""
+    diff, bills = new_s - old_s, new_n - old_n
+    b = f"{bills:+d}"
+    if not diff:
+        return _t(lang, f"No difference: both Rs.{_money(new_s)} (bills {new_n} vs {old_n}).",
+                  f"வித்தியாசம் இல்லை: இரண்டும் ரூ.{_money(new_s)} (பில்கள் {new_n} / {old_n}).",
+                  f"Difference illa: rendum Rs.{_money(new_s)} (bills {new_n} vs {old_n}).")
+    up = diff > 0
+    if old_s:
+        pct = f"{abs(diff) / old_s * 100:.1f}%"
+        return _t(lang,
+                  f"Difference: {new_label} is {'up' if up else 'down'} Rs.{_money(abs(diff))} ({pct} {'more' if up else 'less'}) "
+                  f"than {old_label}; bills {new_n} vs {old_n} ({b}).",
+                  f"வித்தியாசம்: {old_label}-ஐ விட {new_label} ரூ.{_money(abs(diff))} {'அதிகம்' if up else 'குறைவு'} "
+                  f"({pct} {'உயர்வு' if up else 'சரிவு'}); பில்கள் {new_n} / {old_n} ({b}).",
+                  f"Difference: {old_label} vida {new_label} Rs.{_money(abs(diff))} {'adhigam' if up else 'kammi'} "
+                  f"({pct} {'up' if up else 'down'}); bills {new_n} vs {old_n} ({b}).")
+    return _t(lang, f"Difference: {new_label} is up Rs.{_money(abs(diff))} ({old_label} had no sales); bills {new_n} vs {old_n} ({b}).",
+              f"வித்தியாசம்: {new_label} ரூ.{_money(abs(diff))} அதிகம் ({old_label} விற்பனை இல்லை); பில்கள் {new_n} / {old_n} ({b}).",
+              f"Difference: {new_label} Rs.{_money(abs(diff))} adhigam ({old_label} la sales illa); bills {new_n} vs {old_n} ({b}).")
+
+
+def _latest_day(cur, cond: str):
+    """The latest calendar day a period covers (works for a period without bills), to tell which one is newer."""
+    try:
+        (d,), = _rows(cur, "WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM d WHERE n < 1500) "
+                           "SELECT MAX(created_at) FROM (SELECT CURDATE() - INTERVAL n DAY + INTERVAL 12 HOUR AS created_at "
+                           f"FROM d) x WHERE {cond}")
+        return d
+    except Exception:
+        return None
+
+
 def compare_periods(cur, lang: str, periods: list[tuple[str, str]]) -> str:
-    """'october vs november sales': both totals and the difference (second compared with first)."""
-    out, totals = [], []
+    """'october vs november sales', 'inniku vs nethu': both totals, then the newer period against the older one
+    (exact rupee difference, percentage up / down, bill counts)."""
+    out, vals = [], []
     for cond, label in periods:
         (n, total), = _rows(cur, f"SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE {_PAID} AND {cond}")
-        totals.append(float(total))
+        vals.append((label, int(n or 0), float(total or 0), _latest_day(cur, cond)))
         out.append(_t(lang, f"{label}: {n} bills, Rs.{_money(total)}", f"{label}: {n} பில்கள், ரூ.{_money(total)}",
                       f"{label}: {n} bills, Rs.{_money(total)}"))
-    hi = 0 if totals[0] >= totals[1] else 1
-    diff = abs(totals[0] - totals[1])
-    if not diff:
-        out.append(_t(lang, "Both are the same.", "இரண்டும் சமம்.", "Rendum onnu dhaan."))
+    a, b = vals
+    if a[3] is not None and b[3] is not None and a[3] != b[3]:
+        new, old = (a, b) if a[3] > b[3] else (b, a)
     else:
-        out.append(_t(lang, f"{periods[hi][1]} is higher by Rs.{_money(diff)}.", f"{periods[hi][1]} ரூ.{_money(diff)} அதிகம்.",
-                      f"{periods[hi][1]} dhaan Rs.{_money(diff)} adhigam."))
+        new, old = b, a                                     # unknown order: the second compared with the first
+    out.append(_change_line(lang, new[0], new[1], new[2], old[0], old[1], old[2]))
     return "\n".join(out)
 
 
@@ -265,18 +299,11 @@ def compare_months(cur, lang: str) -> str:
         "AND created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01') THEN total_price END), 0) "
         "FROM bills WHERE payment_status IN ('paid', 'success')"))
     tb, lb, ts, ls = int(tb or 0), int(lb or 0), float(ts or 0), float(ls or 0)
-    if ls > 0:
-        pct = (ts - ls) / ls * 100
-        trend = _t(lang, f"{'up' if pct >= 0 else 'down'} {abs(pct):.0f}%",
-                   f"{abs(pct):.0f}% {'அதிகம்' if pct >= 0 else 'குறைவு'}",
-                   f"{abs(pct):.0f}% {'adhigam' if pct >= 0 else 'kammi'}")
-    else:
-        trend = _t(lang, "no sales last month to compare", "ஒப்பிட கடந்த மாதம் விற்பனை இல்லை",
-                   "compare panna pona maasam sales illa")
-    return _t(lang,
-              f"This month: {tb} bills, Rs.{_money(ts)}\nLast month: {lb} bills, Rs.{_money(ls)}\nChange: {trend}",
-              f"இந்த மாதம்: {tb} பில்கள், ரூ.{_money(ts)}\nகடந்த மாதம்: {lb} பில்கள், ரூ.{_money(ls)}\nமாற்றம்: {trend}",
-              f"Indha maasam: {tb} bills, Rs.{_money(ts)}\nPona maasam: {lb} bills, Rs.{_money(ls)}\nMaatram: {trend}")
+    return _t(lang, f"This month: {tb} bills, Rs.{_money(ts)}\nLast month: {lb} bills, Rs.{_money(ls)}\n",
+              f"இந்த மாதம்: {tb} பில்கள், ரூ.{_money(ts)}\nகடந்த மாதம்: {lb} பில்கள், ரூ.{_money(ls)}\n",
+              f"Indha maasam: {tb} bills, Rs.{_money(ts)}\nPona maasam: {lb} bills, Rs.{_money(ls)}\n") + _change_line(
+        lang, _t(lang, "this month", "இந்த மாதம்", "indha maasam"), tb, ts,
+        _t(lang, "last month", "கடந்த மாதம்", "pona maasam"), lb, ls)
 
 
 # ---------------------------------------------------------------- menu

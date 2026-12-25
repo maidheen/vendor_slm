@@ -38,6 +38,11 @@ def one(sql, *a):
         return r[0] if r else None
 
 
+def _money(v):
+    v = float(v or 0)
+    return f"{v:,.0f}" if v == int(v) else f"{v:,.2f}"
+
+
 def nums(text):
     return {float(n.replace(",", "")) for n in re.findall(r"-?\d[\d,]*(?:\.\d+)?", text)}
 
@@ -546,12 +551,12 @@ def scenarios():
         ("november 9 yaaru varala", lacks("Unga staff", "innum podala")),
     ]
     yield 2, "sales", [
-        ("inniku sales evlo", has("Inniku")), ("october vs november sales", lacks("adhigam", "higher")),
+        ("inniku sales evlo", has("Inniku")), ("october vs november sales", lacks("kammi", "higher", "is down")),
         ("periya bill ethu", lambda a: (a.startswith(f"Periya bill: Bill {bigb} - Rs."), "the biggest bill as one sentence")),
         ("inniku sales evlo → 0 october sales evlo → 83 bills", has("Onnu onna")),
         ("inniku sales evlo\nevlo staff irukanga", every("Inniku", "HR Manager")),
     ]
-    yield 2, "sales", [("october vs november sales", has("higher by")), ("pona maasam sales evlo", has("maasam"))]
+    yield 2, "sales", [("october vs november sales", has("is down Rs.", "is up Rs.")), ("pona maasam sales evlo", has("maasam"))]
     yield 2, "accounting", [
         ("yaaruku salary tharanum", every("Arun - Manager - ", "Arun - Biryani Master - ")),
         ("periya pending bill ethu", lambda a: (a.startswith(f"Periya bill: Bill {bigp} - "), "the biggest pending bill first")),
@@ -998,6 +1003,129 @@ def warm_tests():
     return out
 
 
+def deep_tests():
+    """No loops at Yes / No gates, filler never a name, period comparisons from ziddu_db, voice mishearings, the
+    clean-Tamil guarantee, a bare "no", and the 3B training pipeline. Nothing is written."""
+    out = []
+
+    def add(label, answer, check):
+        res = check(answer)
+        out.append((label, answer, lambda _a, res=res: res))
+
+    def mrange(back):
+        return (f"created_at >= DATE_FORMAT(CURDATE() - INTERVAL {back} MONTH, '%Y-%m-01') AND "
+                f"created_at < DATE_FORMAT(CURDATE() - INTERVAL {back - 1} MONTH, '%Y-%m-01')") if back else \
+            "created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')"
+    paid = "vendor_id = 2 AND payment_status IN ('paid', 'success')"
+    tm_n, tm_s = one(f"SELECT COUNT(*) FROM bills WHERE {paid} AND {mrange(0)}"), float(one(f"SELECT COALESCE(SUM(total_price), 0) FROM bills WHERE {paid} AND {mrange(0)}"))
+    lm_n, lm_s = one(f"SELECT COUNT(*) FROM bills WHERE {paid} AND {mrange(1)}"), float(one(f"SELECT COALESCE(SUM(total_price), 0) FROM bills WHERE {paid} AND {mrange(1)}"))
+    diff = abs(tm_s - lm_s)
+    pct = f"{diff / lm_s * 100:.1f}%" if lm_s else None
+    down = tm_s < lm_s
+
+    def compare_ok(lang_words):
+        def c(a):
+            need = [f"{_money(tm_s)}", f"{_money(lm_s)}", f"{_money(diff)}"] + ([pct] if pct else [])
+            miss = [n for n in need if n not in a]
+            if miss:
+                return False, f"missing {miss}"
+            word = lang_words[0] if down else lang_words[1]
+            return (word in a and str(tm_n) in a and str(lm_n) in a), f"needs {word!r} and both bill counts"
+        return c
+    for role_q, words in [("this month vs last month sales", ("down", "up")),
+                          ("pona maasam vs indha maasam evlo difference", ("kammi", "adhigam")),
+                          ("போன மாசம் இந்த மாசம் எவ்வளவு டிஃபரெண்ட் வருது", ("குறைவு", "அதிகம்")),
+                          ("indha maasam pona maasam sales compare pannu", ("kammi", "adhigam"))]:
+        s = Secretary(2, "sales")
+        add(f"[compare] {role_q}", s.ask(role_q), compare_ok(words))
+    s = Secretary(2, "sales")
+    a = s.ask("inniku vs nethu sales")
+    add("[compare] inniku vs nethu: both days + the difference line", a,
+        lambda a: (a.count("bills") >= 2 and bool(re.search(r"Difference|difference|வித்தியாசம்", a)), "two days + difference"))
+    # Yes / No gates: anything else drops the gate at once, never the same prompt again
+    for q, want in [("offer create pannu", r"Endha dish ku offer"), ("hmm", r"help|venum|kelunga"),
+                    ("menu kaattu", r"dishes|Unga dishes"), ("staff list", None)]:
+        s = Secretary(2, "secretary")
+        s.ask("paneer tikka ku offer poster podu")
+        a = s.ask(q)
+        add(f"[gate] menu-add Yes/No -> {q!r}: no loop", a,
+            lambda a, want=want, s=s: (("Yes illa No" not in a and "add pannava" not in a.lower())
+                                       and (re.search(want, a, re.I) if want else s.switch_to == "hr")
+                                       and not (s.media_flow and s.media_flow.awaiting_yes_no), "gate dropped, new request run"))
+        s.ask("cancel")
+    s = Secretary(2, "secretary")
+    s.ask("paneer tikka ku offer poster podu")
+    a = s.ask("no")
+    add("[gate] 'no' still answers the gate", a, lambda a: ("add pannala" in a.lower() or "சேர்க்கப்படவில்லை" in a, "cancelled"))
+    s = Secretary(2, "secretary")
+    s.ask("add masala dosa for 80 in Tiffin")
+    a = s.ask("inniku sales evlo")
+    add("[gate] menu confirm -> 'inniku sales evlo' -> Sales, nothing added", a, lambda a: (s.switch_to == "sales" and not s._busy(), "escaped"))
+    # filler / promotion words are never a person's name
+    s = Secretary(2, "hr")
+    s.ask("layoff")
+    a = s.ask("ippo namma")
+    add("[hr name] 'ippo namma' at 'whom to lay off' is no name", a,
+        lambda a: ("Ippo" not in a and "Namma" not in a and s._busy(), "asks the name again"))
+    s.ask("cancel")
+    s = Secretary(2, "hr")
+    a = s.ask("podalaama ah interview ku koopdu")
+    add("[hr name] 'podalaama' is no candidate", a, lambda a: ("Podalaama" not in a, "no name from filler"))
+    s.ask("cancel")
+    # a bare no with nothing waiting: friendly, never a refusal or a list
+    for role, q in [("hr", "no"), ("hr", "illa"), ("sales", "venam"), ("secretary", "வேண்டாம்"), ("accounting", "illa boss")]:
+        s = Secretary(2, role)
+        add(f"[bare no] [{role}] {q}", s.ask(q),
+            lambda a: (bool(re.search(r"no problem|பரவாயில்லை", a, re.I)) and not re.search(r"Mannikkavum|Apologies|மன்னிக்கவும்|\n1\.", a),
+                       "friendly okay"))
+    # voice mishearings resolve to the right question
+    for role, q, check in [("sales", "சேலை இருக்கு எவ்வளவு", lambda a: ("ரூ." in a and "உணவுகள் உள்ளன" not in a, "sales, not the menu")),
+                           ("sales", "சாலா எவ்வளவு", lambda a: ("ரூ." in a, "sales figure")),
+                           ("secretary", "ஆஃப்டர் போடு", lambda a: ("எந்த உணவுக்கு ஆஃபர்" in a, "offer flow")),
+                           ("admin", "வெண்டர் ஐடி என்ன", lambda a: ("2" in a and "வாடிக்கையாளர்கள்" not in a, "vendor id")),
+                           ("admin", "பண்டாரம் ஐடி என்ன", lambda a: ("2" in a and "வாடிக்கையாளர்கள்" not in a, "vendor id")),
+                           ("sales", "inniku sales evlo...", lambda a: ("Rs." in a, "trailing dots ignored")),
+                           ("sales", "\"inniku sales evlo ??\"", lambda a: ("Rs." in a, "quotes / doubled marks ignored")),
+                           ("secretary", "masala dosa add pannu", lambda a: ("Masala Dosa" in a, "மசாலா / masala untouched"))]:
+        s = Secretary(2, role)
+        add(f"[voice] [{role}] {q}", s.ask(q), check)
+        s.ask("cancel")
+    import tanglish_normalizer as TN
+    add("[voice] whole words only: மசாலா keeps its சாலா", TN.phonetic("மசாலா தோசை"), lambda a: (a == "மசாலா தோசை", a))
+    # clean-Tamil guarantee: the model never writes Tamil script; Tamil comes from the verified values
+    s = Secretary(2, "sales")
+    s._ensure_conn()
+    s._turn = {}
+    real_chat, called = S.chat, []
+    S.chat = lambda *a, **k: "You have 5 special items."
+    s._translate = lambda text, lang: called.append(lang) or "மொழிமயவாவியை குழப்பம்"
+    try:
+        ta = s._answer("special items", "SELECT 'x'", ["special_items"], [("5",)], L.TA, "சிறப்பு உணவு எத்தனை")
+        tg = s._answer("special items", "SELECT 'x'", ["special_items"], [("5",)], L.TANGLISH, "special items evlo")
+        again = s._turn["render"](L.TA)
+    finally:
+        S.chat = real_chat
+    add("[clean Tamil] a model answer in Tamil is rendered from the values, never translated by the model", ta,
+        lambda a: ("மொழிமய" not in a and "5" in a and L.TA not in called, f"translate called for {called}"))
+    add("[clean Tamil] 'tamil la sollu' on it: the same clean render", again, lambda a: (a == ta, a))
+    add("[clean Tamil] Tanglish may still use the model (numbers checked)", tg, lambda a: ("5" in a, a))
+    # the training pipeline: 4,000+ examples and the 3B Colab script
+    tr = Path(__file__).resolve().parents[1] / "training"
+    rows = [json.loads(l) for l in (tr / "ziddu_tanglish_train.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    tasks = {k: sum(1 for r in rows if r["instruction"].startswith(k)) for k in
+             ("The restaurant owner asked several", "The assistant is in the middle", "Is the owner's message",
+              "This is speech-to-text")}
+    cmp_rows = [r for r in rows if "difference and percentage" in r["instruction"]]
+    add("[training] 4,000+ examples with comparison / voice / multi-intent / flow / kind rows",
+        f"{len(rows)} rows, tasks={tasks}, comparisons={len(cmp_rows)}",
+        lambda a: (len(rows) >= 4000 and all(v >= 40 for v in tasks.values()) and len(cmp_rows) >= 200, a))
+    src = (tr / "finetune_ziddu_tanglish.py").read_text(encoding="utf-8")
+    add("[training] Colab script: Qwen2.5-3B-Instruct, 3 epochs, ziddu-vendor-3b-q4_k_m.gguf + Modelfile.gguf",
+        "ok" if all(x in src for x in ('Qwen2.5-3B-Instruct', '"ZIDDU_EPOCHS", "3"', '"ziddu-vendor-3b"', 'Modelfile.gguf')) else "missing",
+        lambda a: (a == "ok", a))
+    return out
+
+
 def escape_tests():
     """Self-correction inside a flow: a real business question while a flow waits for a dish / price / offer /
     Yes-No drops the flow, says sorry once and answers in the right tab. Every flow ends without a write."""
@@ -1196,6 +1324,9 @@ def main():
         record(label, answer, check)
     print("\n===== warm, business-partner replies (figures from ziddu_db) =====")
     for label, answer, check in warm_tests():
+        record(label, answer, check)
+    print("\n===== deep upgrade: gates, names, comparisons, voice, clean Tamil, 3B training =====")
+    for label, answer, check in deep_tests():
         record(label, answer, check)
     print("\n===== self-correction: a real question inside a flow escapes it (never written) =====")
     for label, answer, check in escape_tests():

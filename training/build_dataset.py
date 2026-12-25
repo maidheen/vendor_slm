@@ -9,6 +9,11 @@ What the fine-tuned model learns: the jobs secretary.py gives the local model, i
   normalize  Tamil-script speech with English loanwords -> Tanglish (what the speech pipeline does)
   sql        a question -> one read-only MySQL query on that manager's tables (the few-shot examples + variants)
   reply      a query result -> a warm 2-4 sentence answer that copies every number exactly (the Ollama persona)
+  compare    period comparisons ("pona maasam vs indha maasam", "போன மாசம் இந்த மாசம் டிஃபரெண்ட்") with rupee / % figures
+  voice      noisy speech-to-text (misheard Tamil-script words, typos, fillers, doubled punctuation) -> the right manager
+  multi      several questions in one message -> one "manager: request" line each
+  flow       inside a step-by-step change: is the reply an ANSWER, or a NEW request for which manager (no traps)
+  kind       small talk / business advice / business question
 
 No real figure from ziddu_db is put in an answer: replies use made-up numbers given in the input, so the model
 learns to copy numbers, never to remember them. Real phrases come from the tests and the normalizer; the role
@@ -64,7 +69,8 @@ seen: set[tuple[str, str]] = set()
 
 def add(instruction: str, inp: str, out: str) -> None:
     inp, out = (inp or "").strip(), (out or "").strip()
-    key = (instruction[:40], inp.lower())
+    # the flow rows differ only after the first 40 characters (the question being answered): keep them apart
+    key = (instruction if instruction.startswith("The assistant is in the middle") else instruction[:40], inp.lower())
     if not inp or not out or key in seen:
         return
     seen.add(key)
@@ -286,7 +292,7 @@ def paraphrases() -> list[tuple[str, str, str]]:
     """(role, tanglish, english) - every template form at least once, with time / dish / person variants."""
     out = []
     for role, en, forms in TEMPLATES:
-        need = 16 if "{t}" in " ".join(forms) else 10
+        need = 30 if "{t}" in " ".join(forms) else 18
         for k in range(need):
             form = forms[k % len(forms)]
             t, T = TIMES[rng.randrange(len(TIMES))]
@@ -397,6 +403,201 @@ def reply_rows(n: int = 180) -> None:
         add(I_REPLY.format(lang=LANG_NAME[lang]), f"Question: {q}\nQuery result:\n{res}", a)
 
 
+
+# =================================================================== 6. period comparisons
+PERIODS = [  # (tanglish, tamil, english)
+    ("inniku", "இன்னைக்கு", "today"), ("nethu", "நேத்து", "yesterday"), ("indha maasam", "இந்த மாசம்", "this month"),
+    ("pona maasam", "போன மாசம்", "last month"), ("indha vaaram", "இந்த வாரம்", "this week"),
+    ("pona vaaram", "போன வாரம்", "last week")]
+PAIRS = [(0, 1), (2, 3), (4, 5), (1, 0), (3, 2), (5, 4)]
+CMP_TG = ["{a} vs {b} sales", "{a} vs {b} evlo difference", "{b} vida {a} sales eppadi", "{a} {b} compare pannu",
+          "{b} ah vida {a} koodirucha kammiyaacha", "{a} matrum {b} sales difference enna", "{b} {a} evlo different varudhu",
+          "{a} vs {b} evlo vithuchu", "{a} {b} kalla compare pannu", "{b} vs {a} bills evlo"]
+CMP_TA = ["{b} {a} எவ்வளவு டிஃபரெண்ட் வருது", "{a} {b} சேல்ஸ் வித்தியாசம் எவ்வளவு", "{b} விட {a} விற்பனை எப்படி",
+          "{a} மற்றும் {b} விற்பனை ஒப்பிடு", "{b} {a} சேல்ஸ் கம்பேர் பண்ணு"]
+CMP_EN = ["{A} vs {B} sales", "Compare {A} with {B}", "How did {A} do compared with {B}?",
+          "What is the difference between {A} and {B} sales?", "Are sales up or down {A} compared to {B}?"]
+
+
+def comparison_rows() -> None:
+    for i, j in PAIRS:
+        a, b = PERIODS[i], PERIODS[j]
+        slot = {"a": a[0], "b": b[0], "A": a[2], "B": b[2]}
+        eng = f"Compare my sales {a[2]} with {b[2]}: the rupee difference, the percentage change and the bill counts."
+        for f in CMP_TG:
+            q = f.format(**slot) + rng.choice(END)
+            add(I_ROUTE, q, "sales")
+            add(I_TRANSLATE, q, eng)
+        for f in CMP_TA:
+            q = f.format(a=a[1], b=b[1])
+            add(I_ROUTE, q, "sales")
+            add(I_TRANSLATE, q, eng)
+        for f in CMP_EN:
+            add(I_ROUTE, f.format(**slot), "sales")
+    # warm comparison replies with the figures given in the input (difference and percentage worked out here)
+    for k in range(240):
+        i, j = PAIRS[k % len(PAIRS)]
+        a, b = PERIODS[i], PERIODS[j]
+        lang = ["tanglish", "en", "ta"][k % 3]
+        nb, ob = rng.randint(0, 60), rng.randint(1, 60)
+        ns, os_ = round(nb * rng.uniform(150, 900)), round(ob * rng.uniform(150, 900))
+        if i % 2:                       # PERIODS: even index = the newer period of its pair (today, this month, this week)
+            nb, ob, ns, os_ = ob, nb, os_, ns
+        new, old = (a, b) if i % 2 == 0 else (b, a)
+        n_new, n_old, s_new, s_old = (nb, ob, ns, os_) if i % 2 == 0 else (ob, nb, os_, ns)
+        if not s_old:
+            s_old, n_old = 500, 1
+            if i % 2 == 0:
+                os_, ob = 500, 1
+            else:
+                ns, nb = 500, 1
+        diff, pct = s_new - s_old, abs(s_new - s_old) / s_old * 100
+        up = diff >= 0
+        q = {"tanglish": f"{a[0]} vs {b[0]} sales", "en": f"{a[2]} vs {b[2]} sales", "ta": f"{b[1]} {a[1]} எவ்வளவு டிஃபரெண்ட்"}[lang]
+        res = f"period | bills | total_sales\n{a[2]} | {nb} | {ns}\n{b[2]} | {ob} | {os_}"
+        ans = {"tanglish": f"{a[0].capitalize()}: {nb} bills, Rs.{_m(ns)}. {b[0].capitalize()}: {ob} bills, Rs.{_m(os_)}. "
+                           f"{old[0]} vida {new[0]} Rs.{_m(abs(diff))} {'adhigam' if up else 'kammi'} ({pct:.1f}% {'up' if up else 'down'}).",
+               "en": f"{a[2].capitalize()}: {nb} bills, Rs.{_m(ns)}; {b[2]}: {ob} bills, Rs.{_m(os_)}. "
+                     f"{new[2].capitalize()} is {'up' if up else 'down'} Rs.{_m(abs(diff))} ({pct:.1f}%) on {old[2]}.",
+               "ta": f"{a[1]}: {nb} பில்கள், ரூ.{_m(ns)}; {b[1]}: {ob} பில்கள், ரூ.{_m(os_)}. "
+                     f"{old[1]}-ஐ விட {new[1]} ரூ.{_m(abs(diff))} {'அதிகம்' if up else 'குறைவு'} ({pct:.1f}%)."}[lang]
+        add(I_REPLY.format(lang=LANG_NAME[lang]) + " The difference and percentage are given; copy them.",
+            f"Question: {q}\nQuery result:\n{res}\ndifference ({new[2]} - {old[2]}): {diff:+} ({pct:.1f}%)", ans)
+
+
+# =================================================================== 7. noisy voice transcription
+# what speech-to-text really writes: misheard Tamil-script words, dropped spaces, fillers, doubled punctuation
+MISHEARD_TA = [("சேலை இருக்கு எவ்வளவு", "sales"), ("சாலா எவ்வளவு", "sales"), ("இன்னைக்கு சேலை எவ்வளவு", "sales"),
+               ("ஆஃப்டர் போடு", "secretary"), ("ஆப்டர் போஸ்டர் போடு", "secretary"), ("வெண்டர் ஐடி என்ன", "admin"),
+               ("பண்டாரம் ஐடி என்ன", "admin"), ("ஸ்டாப் லிஸ்ட் காட்டு", "hr"), ("சாலரி எவ்வளவு", "accounting"),
+               ("பெண்டிங் பில்ஸ் எவ்வளவு", "accounting"), ("எத்தனை பேரு இருக்காங்க", "hr"), ("நியாரு", "secretary"),
+               ("இன்றுக்கு யார் வரலை", "hr"), ("போன மாசம் இந்த மாசம் டிஃபரெண்ட்", "sales"),
+               ("கேஷ் எவ்வளவு வந்துச்சு", "accounting"), ("மெனு காட்டு", "secretary"), ("ஃபாலோவர்ஸ் எவ்வளவு", "admin")]
+FILLERS = ["", "", "umm ", "aaa ", "hmm ", "ok ", "sari ", "boss ", "hello ", "anna "]
+NOISE = [lambda q: q, lambda q: q + "...", lambda q: q + " ??", lambda q: q.replace(" ", "", 1),
+         lambda q: q.upper(), lambda q: q + " .", lambda q: q.lower() + "?", lambda q: "\"" + q + "\""]
+TYPO = {"evlo": ["evalo", "yevlo", "evvalo", "evlov"], "sales": ["sales", "sels", "saels", "sale"],
+        "staff": ["staf", "stuff", "staaf"], "inniku": ["iniku", "innaiku", "inikku", "innikki"],
+        "pending": ["pendig", "pending", "pendng"], "offer": ["ofer", "offar", "aafer", "after"],
+        "salary": ["salari", "salery", "sallary"], "followers": ["folowers", "fallowers", "followrs"]}
+
+
+def voice_rows() -> None:
+    import tanglish_normalizer as N
+    for src, role in MISHEARD_TA:
+        add(I_ROUTE, src, role)
+        clean = N.phonetic(src)
+        tg = N.from_tamil_script(clean)
+        if tg and not re.search(r"[\u0B80-\u0BFF]", tg):
+            add(I_NORMALIZE, src, tg)
+    base = [(tg, role) for role, _, forms in TEMPLATES for tg in forms if "{" not in tg]
+    for k in range(900):
+        tg, role = base[k % len(base)]
+        words = tg.split()
+        words = [rng.choice(TYPO[w]) if w in TYPO and rng.random() < 0.6 else w for w in words]
+        q = rng.choice(FILLERS) + " ".join(words)
+        q = rng.choice(NOISE)(q).strip()
+        add(I_ROUTE, q, role)
+
+
+# =================================================================== 8. several questions in one message
+I_MULTI = ("The restaurant owner asked several things in one message. Split it into separate requests, one per line, "
+           "each as 'manager: request in plain English'. Managers: secretary, hr, sales, accounting, admin.")
+SINGLE = [("sales", "inniku sales evlo", "What are my sales today?"), ("hr", "staff ethana peru", "How many staff do I have?"),
+          ("accounting", "pending bills evlo", "How much money is pending from bills?"),
+          ("admin", "followers evlo", "How many followers do I have?"), ("secretary", "kadai timing enna", "What are my shop timings?"),
+          ("hr", "inniku yaaru varala", "Who did not come today?"), ("sales", "top selling dish edhu", "Which dish sells the most?"),
+          ("accounting", "salary evlo baaki", "How much salary is still due?"), ("admin", "plan eppo mudiyum", "When does my plan end?"),
+          ("secretary", "active offers enna", "Show my active offers."), ("sales", "nethu evlo bill", "How many bills yesterday?"),
+          ("secretary", "menu kaattu", "Show my menu."), ("hr", "cook job ku yaaru apply pannanga", "Who applied for the cook job?")]
+JOIN = [" and ", " apram ", " matrum ", ", ", " also ", " kooda ", " - "]
+
+
+def multi_rows() -> None:
+    for k in range(420):
+        a, b = rng.sample(SINGLE, 2)
+        parts = [a, b] + ([rng.choice([x for x in SINGLE if x not in (a, b)])] if k % 4 == 0 else [])
+        q = parts[0][1]
+        for x in parts[1:]:
+            q += rng.choice(JOIN) + x[1]
+        add(I_MULTI, q + rng.choice(END), "\n".join(f"{r}: {e}" for r, _, e in parts))
+
+
+# =================================================================== 9. answer, or a new request? (no flow traps)
+I_FLOW = ("The assistant is in the middle of a step-by-step change and asked: \"{ask}\". Is the owner's reply an "
+          "answer to that question, or a new request? Output ANSWER, or NEW: <manager> (secretary, hr, sales, "
+          "accounting, admin).")
+FLOW_ASKS = [("Masala Dosa oda vilai evlo (rupees la)?", ["120", "Rs.80", "90 rupees", "150 vechikalaam"]),
+             ("'Paneer Tikka' unga menu la illa. Add pannava? (Yes / No)", ["yes", "aama", "no", "venam", "cancel", "Paneer Biryani"]),
+             ("Endha dish ku offer podanum?", ["Chicken Biryani", "Masala Dosa", "parotta ku", "Veg Biryani"]),
+             ("Enna offer poda poringa? (Example: 20% Off, Rs.50 Off, Buy 1 Get 1)", ["20% off", "Rs.50 off", "buy 1 get 1", "15 percent"]),
+             ("Masala Dosa ah entha category la add pannanum?", ["Tiffin", "Main Course", "2", "Starters"]),
+             ("Whom should I lay off? Please say the name.", ["Arun", "Raashid", "Rif"]),
+             ("Cook ku salary evlo?", ["15000 maasam", "600 naal ku", "12000"])]
+NEW_REQ = [(q, r) for r, q, _ in SINGLE] + [("offer create pannu", "secretary"), ("staff list", "hr"),
+                                           ("today sales evlo", "sales"), ("இன்று சேல்ஸ் எவ்வளவு?", "sales"),
+                                           ("indha maasam vs pona maasam", "sales"), ("vendor id enna", "admin")]
+
+
+def flow_rows() -> None:
+    for ask, answers in FLOW_ASKS:
+        for a in answers:
+            add(I_FLOW.format(ask=ask), a, "ANSWER")
+        for q, r in rng.sample(NEW_REQ, min(len(NEW_REQ), 14)):
+            add(I_FLOW.format(ask=ask), q, f"NEW: {r}")
+
+
+# =================================================================== 10. pure Tamil questions (routing + translation)
+TAMIL_Q = [
+    ("sales", "இன்று விற்பனை எவ்வளவு?", "What are my sales today?"), ("sales", "நேற்று எத்தனை பில்கள்?", "How many bills yesterday?"),
+    ("sales", "அதிகம் விற்ற உணவு எது?", "Which dish sells the most?"), ("sales", "இந்த மாசம் எவ்வளவு வித்துச்சு", "What are my sales this month?"),
+    ("sales", "கடைசி ரிவ்யூக்கள் காட்டு", "Show my latest reviews."), ("sales", "சராசரி ரேட்டிங் என்ன", "What is my average rating?"),
+    ("hr", "எத்தனை ஊழியர்கள் உள்ளனர்?", "How many staff do I have?"), ("hr", "இன்று யார் வரவில்லை?", "Who did not come today?"),
+    ("hr", "சமையல்காரர் வேலைக்கு யார் விண்ணப்பித்தார்கள்?", "Who applied for the cook job?"),
+    ("hr", "ஊழியர் பட்டியல் காட்டு", "Show my staff list."),
+    ("accounting", "நிலுவை தொகை எவ்வளவு?", "How much money is pending from bills?"),
+    ("accounting", "இந்த மாசம் சம்பளம் எவ்வளவு கொடுத்தோம்", "What salary payments were made this month?"),
+    ("accounting", "யுபிஐ மூலம் எவ்வளவு வந்தது?", "How much came by UPI?"),
+    ("admin", "என் கடை சரிபார்க்கப்பட்டதா?", "Is my business verified?"), ("admin", "எத்தனை பின்தொடர்பவர்கள்?", "How many followers do I have?"),
+    ("admin", "என் திட்டம் எப்போது முடியும்?", "When does my plan end?"),
+    ("secretary", "கடை முகவரி என்ன?", "What is my shop address?"), ("secretary", "என் கடை எப்போ திறக்கும்", "What are my shop timings?"),
+    ("secretary", "பிரியாணி விலை என்ன?", "What is the price of biryani?"), ("secretary", "மெனு காட்டு", "Show my menu."),
+    ("secretary", "இப்போ என்ன ஆஃபர்", "Show my active offers."),
+]
+TA_END = ["", "", " சொல்லு", " சொல்லுங்க", " பா", " ங்க", " சார்"]
+
+
+def tamil_rows() -> None:
+    for k in range(3):
+        for role, q, en in TAMIL_Q:
+            v = q.rstrip("?") + TA_END[(k + len(q)) % len(TA_END)] + ("?" if k == 1 else "")
+            add(I_ROUTE, v, role)
+            add(I_TRANSLATE, v, en)
+
+
+# =================================================================== 11. small talk and advice (never a refusal)
+SMALL = [("eppadi irukka", "how"), ("எப்படி இருக்க", "how"), ("how are you", "how"), ("enna panra", "doing"),
+         ("என்ன பண்ற", "doing"), ("what's up", "doing"), ("sapteengala", "ate"), ("சாப்டீங்களா", "ate"),
+         ("nalla irukkiya", "how"), ("நல்லா இருக்கியா", "how"), ("சொல்லுப்பா", "tell"), ("hi da", "hello"),
+         ("ஹலோ", "hello"), ("vanakkam", "hello"), ("good morning boss", "hello")]
+ADVICE = ["sales kammiya irukku enna pannalam", "biryani ku offer pottaa eppadi irukkum", "which dish should I promote",
+          "இதைப் போட்டா எப்படி இருக்கும்", "endha dish ku offer podalaam", "business improve panna enna pannalam",
+          "what if I put an offer on parotta", "எந்த dish க்கு offer போடலாம்"]
+I_KIND = ("Is the owner's message small talk (a greeting or 'how are you'), a request for a business idea, or a "
+          "business question? Answer: smalltalk, advice or question.")
+
+
+def chat_kind_rows() -> None:
+    for q, _ in SMALL:
+        for e in ("", " da", " boss", "?"):
+            add(I_KIND, q + e, "smalltalk")
+    for q in ADVICE:
+        for e in ("", " boss", "?", " sollu"):
+            add(I_KIND, q + e, "advice")
+    for r, q, _ in SINGLE:
+        add(I_KIND, q, "question")
+        add(I_KIND, q + "?", "question")
+
 # =================================================================== main
 def main() -> None:
     use_db = "--no-db" not in sys.argv
@@ -416,7 +617,13 @@ def main() -> None:
         add(I_TRANSLATE, tg, en)
     tamil_script_rows()
     sql_rows()
-    reply_rows()
+    reply_rows(420)
+    comparison_rows()
+    voice_rows()
+    multi_rows()
+    flow_rows()
+    tamil_rows()
+    chat_kind_rows()
     rng.shuffle(rows)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with OUT.open("w", encoding="utf-8", newline="\n") as f:

@@ -122,6 +122,11 @@ _PHONETIC_TAMIL: list[tuple[re.Pattern, str]] = [(re.compile(p), r) for p, r in 
      r"(?:வந்து\s*)?(?:வரவில்லை|வரவல்லை|வரவில்ல|வரலேன்|வரல்ல|வரலை|வரலே|வரல)\S*", "இன்று யார் வரவில்லை"),
     # "with us": நம்ம கிட்ட / நமக்கிட்ட / எங்க கிட்ட -> எங்களிடம்
     (r"(?:நம்ம|நமக்|நம|எங்க)\s*கிட்ட(?:யே)?", "எங்களிடம்"),
+    # speech-to-text mishearings of the shop words (whole Tamil words only: "மசாலா" keeps its சாலா)
+    (r"(?<![\u0B80-\u0BFF])(?:சேலை|சேலே|சாலா|சாலஸ்|சேலஸ்|சேல்ஸு|ஷேல்ஸ்|செல்ஸ்)(?![\u0B80-\u0BFF])", "சேல்ஸ்"),
+    (r"(?<![\u0B80-\u0BFF])(?:ஆஃப்டர்|ஆப்டர்|ஆஃப்ட்டர்|ஆப்ட்டர்|ஆஃபீர்|ஹாஃபர்)(?![\u0B80-\u0BFF])", "ஆஃபர்"),
+    (r"(?<![\u0B80-\u0BFF])(?:பண்டாரம்|வெண்டர்|வென்டர்|வெண்டார்|வெண்டரு|வென்டார்)(?![\u0B80-\u0BFF])", "வெண்டர்"),
+    (r"(?<![\u0B80-\u0BFF])(?:டிஃபரெண்ட்|டிஃபரன்ட்|டிஃபரன்ஸ்|டிபரன்ஸ்|டிஃபரென்ஸ்|டிஃப்ரன்ஸ்|டிபரண்ட்)(?![\u0B80-\u0BFF])", "வித்தியாசம்"),
 ]]
 # the assistant's keywords: a spoken word one sound away from one of these is read as it ("attendence" ->
 # "attendance", "sambalm" -> "sambalam"). Short words, names and dishes never change (length / first letter / ratio).
@@ -171,6 +176,10 @@ def phonetic(text: str, fuzzy: bool = True) -> str:
     t = text or ""
     if not t.strip():
         return t
+    # voice-typing punctuation: "evlo...", "evlo ??", "evlo।" -> one mark; quotes / dots around the whole text go
+    t = re.sub(r"[।॥]+", ".", t)
+    t = re.sub(r"\s*([?!.])[?!.\s]*$", r"\1", t.strip().strip("\"'“”‘’"))
+    t = re.sub(r"^[\s.,!?]+", "", t)
     for rx, rep in _PHONETIC_TAMIL:
         t = rx.sub(rep, t)
     for rx, rep in _PHONETIC_LATIN:
@@ -185,6 +194,7 @@ def phonetic(text: str, fuzzy: bool = True) -> str:
 #   "எனக்கு ஆஃபர் போஸ்ட் கிரியேட் பண்ணு"  ->  "enakku offer poster create pannu"
 # English words written in Tamil script -> the English word (these decide that a sentence is Tanglish)
 TA_LOANWORDS: dict[str, str] = {
+    "வெண்டர்": "vendor", "ஐடி": "id", "கேஷ்": "cash", "கலெக்ஷன்": "collection", "டிஃபரெண்ட்": "difference",
     "ஆஃபர்": "offer", "ஆபர்": "offer", "ஆஃப்பர்": "offer", "ஆப்பர்": "offer", "ஆஃபர்ஸ்": "offers", "ஆப்ஃபர்": "offer",
     "போஸ்டர்": "poster", "போஸ்டர்ஸ்": "posters", "போஸ்ட்": "post", "போஸ்டு": "post", "போஸ்ட்ஸ்": "posts",
     "பேனர்": "banner", "வீடியோ": "video", "விடியோ": "video", "வீடியோஸ்": "videos", "ரீல்ஸ்": "reels", "ரீல்": "reel",

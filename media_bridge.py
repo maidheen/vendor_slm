@@ -799,6 +799,21 @@ class OfferMediaFlow:
     def awaiting_yes_no(self) -> bool:
         return bool(self.pending and self.pending.get("waiting") == "add_confirm")
 
+    def answers_confirm(self, text: str) -> bool:
+        """At the "add it to your menu? (Yes / No)" gate: yes, no, cancel, or a dish that IS on the menu ("Paneer
+        Biryani"). Anything else is a new message - the gate is dropped, never asked again in a loop."""
+        import language as L
+        t = (text or "").strip()
+        if L.YES_RE.match(t) or L.NO_RE.match(t) or CANCEL.match(t):
+            return True
+        other = _dish_from(t)
+        if not other or len(t.split()) > 6:
+            return False
+        try:
+            return bool(self.mb.menu_matches(self.vendor_id, other))
+        except Exception:
+            return False
+
     @property
     def mb(self) -> "MediaBridge":
         return self._mb or bridge()

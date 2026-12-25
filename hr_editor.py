@@ -263,7 +263,12 @@ def _name_in(text: str, names: list[str]) -> list[str]:
 _NOT_NAME = re.compile(r"^(naa|naan|nee|avan|aval|avanga|unga|enga|inniku\w*|innik\w*|naalai\w*|nall?ik\w*|naalanniku\w*|manikk?u\w*|"
                        r"interview|staff|job|salary|maasam|vaaram|naal|day|time|evening|morning|saayan\w*|kaalai|"
                        r"cook|chef|waiter|cashier|manager|cleaner|helper|master|biryani|parotta|tea|oru|rendu|yaar\w*|"
-                       r"pannu\w*|set|add|hire|reject|shortlist|layoff|vai|podu|irukk\w*|irruk\w*|the|a|an|to|for|ku+|ah|va|per)$", re.I)
+                       r"pannu\w*|set|add|hire|reject|shortlist|layoff|vai|podu|irukk\w*|irruk\w*|the|a|an|to|for|ku+|ah|va|per|"
+                       # conversation and promotion words, never a person's name ("ippo namma", "podalaama", "offer")
+                       r"ippo|ipo|ippa|ippove|namma|nama|naama|nammaku|nammakku|engaluku|ungalukku|neenga|"
+                       r"poda\w*|panna\w*|seyya\w*|kodu\w*|kudu\w*|edukka\w*|koopd\w*|koopid\w*|"
+                       r"offers?|discount\w*|promo\w*|poster|video|puthu\w*|pudhu\w*|new|create|vera|innoru|"
+                       r"sari|seri|ok|okay|hmm+|yes|no|illa|aama|venum|vendam|venam)$", re.I)
 _SUFFIX = r"(?:kk?u+|ukk?u+|ah|aa|va|ai|oda|ta|kitta)"
 # "help", "what can i ask", "vera ennalam onkitta kekalam nee ennalam pannuvaa": what this tab can do
 HELP_Q = re.compile(r"\b(help|what can (i|you) (ask|do)|what all can i ask|what do you do|kek\w*lam\w*|kekk?a\s+mudiyum\w*|"
@@ -1437,7 +1442,12 @@ class HrEditor:
             names = _name_in(text, [x["name"] for x in staff])
             self.pending = None
             if not names:
-                n = " ".join(w.title() for w in re.sub(r"[^\w\s஀-௿]|\d|_", " ", text).split())[:100] or "?"
+                n = " ".join(w.title() for w in re.sub(r"[^\w\s஀-௿]|\d|_", " ", text).split()
+                             if not _NOT_NAME.match(w))[:100]
+                if not n:                               # "ippo namma": no name in it - ask again, never "Ippo Namma"
+                    self.pending = p          # still waiting for the name
+                    return _t(lang, "Please say the name of the staff member.", "ஊழியரின் பெயரைச் சொல்லுங்கள்.",
+                              "Staff peru sollunga.")
                 known = ", ".join(dict.fromkeys(x["name"] for x in staff if x["staff_type"] == "ziddu")) or "-"
                 return _t(lang, f"{n} is not in your staff. Staff hired through Ziddu: {known}.",
                           f"{n} உங்கள் ஊழியர்களில் இல்லை. Ziddu மூலம் எடுத்தவர்கள்: {known}.",

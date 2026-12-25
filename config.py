@@ -1,6 +1,52 @@
 """Central configuration for the Vendor SLM (Personal Secretary)."""
 import os
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_env_file(path: str) -> None:
+    """vendor_slm/.env (copied from .env.example): KEY=VALUE lines. A value already set in the environment wins."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                key, sep, val = line.partition("=")
+                key = key.strip()
+                if sep and key and key not in os.environ:
+                    os.environ[key] = val.strip().strip('"').strip("'")
+    except OSError:
+        pass
+
+
+_load_env_file(os.path.join(HERE, ".env"))
+
+
+def _service_dir(env: str, *candidates: str) -> str:
+    """The first folder that exists: the env setting, then the deployment package's sibling folders
+    (../poster_service, ../video_service), then this PC's original locations. None found: the first candidate."""
+    if os.getenv(env):
+        return os.getenv(env)
+    for c in candidates:
+        if os.path.isdir(c):
+            return c
+    return candidates[0]
+
+
+_UP = os.path.dirname(HERE)
+POSTER_SERVICE_DIR = _service_dir("POSTER_SERVICE_DIR", os.path.join(_UP, "poster_service"), r"D:\SLM")
+VIDEO_SERVICE_DIR = _service_dir("VIDEO_SERVICE_DIR", os.path.join(_UP, "video_service"),
+                                 os.path.join(_UP, "video_service", "restaurant_cinimatic_ads"),
+                                 r"D:\agent\restaurant_cinimatic_ads_handover\restaurant_cinimatic_ads")
+# the shared HD dish-photo pipeline (poster_service/app/hd_food_photos.py) is used by this server and by both
+# services (they inherit this environment): point it at the folders found above, wherever they are installed
+for _key, _path in (("HD_FOOD_CACHE_DIR", os.path.join(POSTER_SERVICE_DIR, "static", "food_images")),
+                    ("HD_FOOD_MEDIA_DIR", os.path.join(VIDEO_SERVICE_DIR, "assets", "food_media")),
+                    ("SHARED_HD_PHOTOS_PY", os.path.join(POSTER_SERVICE_DIR, "app", "hd_food_photos.py"))):
+    if _key not in os.environ and os.path.exists(_path):
+        os.environ[_key] = _path
+
 
 def _load_shared_photo_keys(path: str) -> None:
     """The offer-video bridge makes the HD dish photo itself (shared pipeline, D:\\SLM\\app\\hd_food_photos.py), so it
@@ -17,7 +63,7 @@ def _load_shared_photo_keys(path: str) -> None:
         pass
 
 
-_load_shared_photo_keys(os.path.join(os.getenv("POSTER_SERVICE_DIR", r"D:\SLM"), ".env"))
+_load_shared_photo_keys(os.path.join(POSTER_SERVICE_DIR, ".env"))
 
 # --- Database -------------------------------------------------------------
 DB_HOST = os.getenv("SLM_DB_HOST", "localhost")
@@ -66,10 +112,8 @@ SLM_PUBLIC_URL = os.getenv("SLM_PUBLIC_URL", f"http://127.0.0.1:{os.getenv('SLM_
 # web.py starts these two services itself (as child processes) when their port is not already in use,
 # and stops them when it exits. Set SLM_MANAGE_SERVICES=0 to switch that off.
 MANAGE_SERVICES = os.getenv("SLM_MANAGE_SERVICES", "1").lower() not in ("0", "false", "no", "off")
-POSTER_SERVICE_DIR = os.getenv("POSTER_SERVICE_DIR", r"D:\SLM")
+# POSTER_SERVICE_DIR / VIDEO_SERVICE_DIR: found at the top of this file (env, ../poster_service, D:\SLM ...)
 POSTER_SERVICE_CMD = ["run_server.py"]
-VIDEO_SERVICE_DIR = os.getenv("VIDEO_SERVICE_DIR",
-                              r"D:\agent\restaurant_cinimatic_ads_handover\restaurant_cinimatic_ads")
 VIDEO_SERVICE_CMD = ["app.py"]
 SERVICE_START_TIMEOUT_S = int(os.getenv("SLM_SERVICE_START_TIMEOUT_S", "90"))
 MEDIA_ROLES = {"secretary"}            # only the Personal Secretary makes posters / videos

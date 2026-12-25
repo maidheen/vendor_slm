@@ -44,7 +44,8 @@ import voice_stt
 import voice_tts
 from secretary import NAME, Secretary
 
-HOST, PORT = "127.0.0.1", int(os.getenv("SLM_PORT", "8000"))
+# SLM_HOST=0.0.0.0 on a server so the Vendor App can reach the API (default: this machine only)
+HOST, PORT = os.getenv("SLM_HOST", "127.0.0.1"), int(os.getenv("SLM_PORT", "8000"))
 DEV = False   # set by `python web.py --dev`: enables the local test page and its /dev/ endpoints
 PAGE = (Path(__file__).parent / "chat.html").read_text(encoding="utf-8")
 LOG_FILE = Path(__file__).parent / "logs" / "chat.log"

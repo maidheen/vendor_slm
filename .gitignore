@@ -5,6 +5,7 @@ __pycache__/
 # secrets - never commit (Cloudflare / API keys live in .env files)
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 

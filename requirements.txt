@@ -1,0 +1,11 @@
+# Vendor SLM (web.py, port 8000). Python 3.10+ (tested on 3.12).
+# The Poster and Video services have their own requirements files (poster_service/requirements-serve.txt,
+# video_service/requirements.txt).
+PyMySQL>=1.1
+requests>=2.31
+pillow>=10.0
+psutil>=5.9
+faster-whisper>=1.0     # speech to text (/api/stt); brings ctranslate2, av, numpy
+edge-tts>=7.0           # neural voices (/api/tts)
+numpy>=1.26
+av>=12.0

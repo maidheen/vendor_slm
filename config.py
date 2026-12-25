@@ -76,7 +76,7 @@ MEDIA_ROLES = {"secretary"}            # only the Personal Secretary makes poste
 
 # --- Model (Ollama) -------------------------------------------------------
 OLLAMA_URL = os.getenv("SLM_OLLAMA_URL", "http://localhost:11434")
-# ziddu-tanglish = the LoRA fine-tune (training/Modelfile.gguf -> ziddu-vendor-q4_k_m.gguf, Qwen2.5-1.5B), the primary
+# ziddu-tanglish = the LoRA fine-tune (training/Modelfile.gguf -> ziddu-vendor-3b-q4_k_m.gguf, Qwen2.5-3B), the primary
 # model for Tanglish understanding, SQL and worded replies. web.py builds it from Modelfile.gguf (the glossary-only
 # training/Modelfile only when the fine-tune is not there); if it still cannot be used, BASE_MODEL answers instead.
 MODEL = os.getenv("SLM_MODEL", "ziddu-tanglish")            # understands the owner's Tamil / Tanglish

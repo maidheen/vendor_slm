@@ -1078,6 +1078,12 @@ def deep_tests():
         add(f"[bare no] [{role}] {q}", s.ask(q),
             lambda a: (bool(re.search(r"no problem|பரவாயில்லை", a, re.I)) and not re.search(r"Mannikkavum|Apologies|மன்னிக்கவும்|\n1\.", a),
                        "friendly okay"))
+    # data the app does not keep: always the fixed honest answer, whichever model is installed
+    for role, q in [("admin", "FSSAI license number"), ("admin", "license expiry eppo"), ("admin", "GST number enna"),
+                    ("accounting", "GST evlo kattanum"), ("accounting", "bank account details"), ("admin", "உரிமம் எண் என்ன")]:
+        s = Secretary(2, role)
+        add(f"[not stored] [{role}] {q}", s.ask(q),
+            lambda a: (bool(re.search(r"not stored|not connected|save aagala|சேமிக்கப்படவில்லை", a)) and not re.search(r"\d{4,}", a), "honest not stored"))
     # voice mishearings resolve to the right question
     for role, q, check in [("sales", "சேலை இருக்கு எவ்வளவு", lambda a: ("ரூ." in a and "உணவுகள் உள்ளன" not in a, "sales, not the menu")),
                            ("sales", "சாலா எவ்வளவு", lambda a: ("ரூ." in a, "sales figure")),

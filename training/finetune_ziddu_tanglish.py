@@ -9,7 +9,7 @@ HOW TO RUN (one click):
          !python finetune_ziddu_tanglish.py
      (or paste this file into a cell; the "# %%" markers split it into cells in VS Code / Jupyter).
   3. Download ziddu-vendor-3b-q4_k_m.gguf (~1.9 GB) and Modelfile.gguf into D:\\vendor_slm\\training (the script
-     offers the download at the end; Modelfile.gguf replaces the 1.5B one, the old .gguf can stay).
+     offers the download at the end; Modelfile.gguf replaces the previous one; the old .gguf can then be deleted).
 
 ON THE PC (D:\\vendor_slm\\training):
          ollama create ziddu-tanglish -f Modelfile.gguf

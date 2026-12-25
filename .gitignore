@@ -13,5 +13,7 @@ logs/
 
 # model weights: too big for GitHub (100 MB limit) - rebuild with training/finetune_ziddu_tanglish.py
 *.gguf
+!training/Modelfile.gguf
+# ^ the small text Modelfile that builds ziddu-tanglish from the .gguf is kept
 *.safetensors
 training/outputs/

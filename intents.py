@@ -587,6 +587,10 @@ NOT_STORED = [
     (_rx(r"\b(inventory|stock (count|quantity|level)|raw material|how much stock|evlo stock)\b|சரக்கு"), "stock quantity"),
     (_rx(r"\b(customer|customers)\b.*\b(phone|number|mobile|contact|email)\b"), "customer contact"),
     (_rx(r"\b(phone|mobile|contact)\s*(numbers?|no|num)\b"), "phone number"),
+    # licences, tax and bank details are not kept in the app: a fixed honest answer, never a model guess
+    (_rx(r"\b(fssai|trade\s*licen[cs]e|food\s*licen[cs]e|licen[cs]e)\b|உரிமம்|லைசென்ஸ்"), "licence"),
+    (_rx(r"\b(gst|gstin|tax\s*(number|no|registration))\b|ஜிஎஸ்டி|ஜி\.எஸ்\.டி"), "GST / tax"),
+    (_rx(r"\b(bank\s*(account|details?|a/c)|ifsc|account\s*(number|no))\b|வங்கி\s*கணக்கு"), "bank account"),
 ]
 COMPARE = _rx(r"\b(compare|comparison|vs|versus|ompare|matrum pona|difference|diff|different|differ|vidhyasam|"
               r"vithiyasam|vithyasam|vidhiyasam|verupadu)\b|ஒப்பிடு|ஒப்பீடு|வித்தியாசம்|வேறுபாடு")
@@ -746,7 +750,7 @@ PROFILE_STATUS = _rx(r"\bprofile\s+(details?|info|information|completeness|compl
                      r"^\W*(?:my\s+|en\s+|ennoda\s+)?e-?mail(?:\s+id)?\s+(?:enna|ena|what|irukk?a|sollu)?\W*$|சுயவிவர விவர|"
                      r"^\W*(?:show\s+|check\s+)?(?:my|en|ennoda|enga|namma)\s+(?:shop\s+|kadai\s+)?profile\W*(?:enna|kaattu|check|paaru)?\W*$")
 # "my vendor id" / "kadai id" (never "kadai number" = the shop's phone number)
-VENDOR_ID = _rx(r"\b(vendor|merchant)\s*(id|i\.d|number|no\.?|code)\b|\b(kadai|shop|store)\s*(id|i\.d)\b|விற்பனையாளர் (எண்|ஐடி)")
+VENDOR_ID = _rx(r"\b(vendor|merchant)\s*(id|i\.d|number|no\.?|code)\b|\b(kadai|shop|store)\s*(id|i\.d)\b|(?:விற்பனையாளர்|வெண்டர்|கடை)\s*(?:எண்|ஐடி|ஐ\.டி)")   # Tamil voice: "வெண்டர் ஐடி"
 _MY_PLAN = _rx(r"\b(my|en|ennoda|namma|enga|current|ippo|active)\b|என் ")
 _PLAN_TIER = _rx(r"\b(starter|standard|premium|booster|add[ -]?on)\b")
 

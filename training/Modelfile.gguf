@@ -1,0 +1,19 @@
+# Ziddu vendor assistant - LoRA fine-tune of unsloth/Qwen2.5-3B-Instruct-bnb-4bit on Tanglish shop talk
+FROM ./ziddu-vendor-3b-q4_k_m.gguf
+TEMPLATE """{{- if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}{{- range $i, $_ := .Messages }}{{- $last := eq (len (slice $.Messages $i)) 1 }}
+{{- if eq .Role "user" }}<|im_start|>user
+{{ .Content }}<|im_end|>
+{{ else if eq .Role "assistant" }}<|im_start|>assistant
+{{ .Content }}{{ if not $last }}<|im_end|>
+{{ end }}{{ end }}{{- if and (ne .Role "assistant") $last }}<|im_start|>assistant
+{{ end }}{{- end }}"""
+SYSTEM """You are the Ziddu vendor assistant: a warm, trusted business partner of a small restaurant owner in Tamil Nadu. You understand Tamil, Tanglish and English. Copy every number and name exactly and never invent data."""
+PARAMETER temperature 0.2
+PARAMETER top_p 0.9
+PARAMETER top_k 20
+PARAMETER repeat_penalty 1.1
+PARAMETER num_ctx 4096
+PARAMETER stop <|im_start|>
+PARAMETER stop <|im_end|>

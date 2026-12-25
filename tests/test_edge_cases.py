@@ -492,7 +492,7 @@ def scenarios():
         ("sales evlo", num(tb, ts)), ("naalaiku evlo sales varum", has("mudiyadhu")),
         ("zzyx evlo vithurukku", has("dish illa")), ("evlo customers vandhanga", has("guest")),
         ("good reviews evlo", num(one("SELECT COUNT(*) FROM vendor_reviews WHERE vendor_id=2 AND is_hidden=0 AND rating>=4"))),
-        ("adhigam kaasu kudutha dish ethu", has("Rs.")), ("sales improve panna idea sollu", has("kanakku")),
+        ("adhigam kaasu kudutha dish ethu", has("Rs.")), ("sales improve panna idea sollu", has("star dish")),
         ("inniku edhavathu vithudha", lambda a: ("dish illa" not in a, "not a dish name")),
     ]
     # ---- 20-question check of the Accounting Manager ----
@@ -998,6 +998,124 @@ def warm_tests():
     return out
 
 
+def escape_tests():
+    """Self-correction inside a flow: a real business question while a flow waits for a dish / price / offer /
+    Yes-No drops the flow, says sorry once and answers in the right tab. Every flow ends without a write."""
+    import menu_editor
+    out = []
+
+    def add(label, answer, check):
+        """judge now: the session moves on with the next question"""
+        res = check(answer)
+        out.append((label, answer, lambda _a, res=res: res))
+    today_n = one("SELECT COUNT(*) FROM bills WHERE vendor_id = 2 AND payment_status IN ('paid', 'success') AND DATE(created_at) = CURDATE()")
+    today_s = float(one("SELECT COALESCE(SUM(total_price), 0) FROM bills WHERE vendor_id = 2 AND payment_status IN ('paid', 'success') AND DATE(created_at) = CURDATE()"))
+    sorry_tg, sorry_ta = "Sorry, thappa purinjikitten!", "மன்னிக்கவும், தவறாகப் புரிந்துகொண்டேன்!"
+
+    def escaped(s, to, sorry=sorry_tg):
+        def c(a):
+            if not a.startswith(sorry):
+                return False, "no short apology first"
+            if s.switch_to != to:
+                return False, f"switch_to {s.switch_to}, expected {to}"
+            return (not s._busy()), "the stuck flow is still waiting"
+        return c
+
+    # trapped at "'Paneer Tikka' unga menu la illa ... Add pannava? (Yes / No)" -> "inniku sales evlo"
+    s = Secretary(2, "secretary")
+    a = s.ask("paneer tikka ku offer poster podu")
+    add("[escape] trapped at the menu-add Yes/No", a, lambda a: ("menu la illa" in a and "Yes" in a, "menu-add prompt"))
+    a = s.ask("inniku sales evlo")
+    add("[escape] 'inniku sales evlo' at the menu-add prompt -> sorry + Sales", a, escaped(s, "sales"))
+    add("[escape] ... and never added a dish", a, lambda a: ("add pann" not in a.lower() and "Paneer" not in a, "no add"))
+    sales = Secretary(2, "sales")
+    a = sales.ask(s.switch_question or "inniku sales evlo", lang=s.switch_lang)
+    add("[escape] the Sales tab then shows today's sales from ziddu_db", a, num(today_n, today_s))
+    # the menu editor waiting for a price / a category
+    s = Secretary(2, "secretary")
+    s.ask("masala dosa add pannu")
+    a = s.ask("inniku sales evlo")
+    add("[escape] menu add waiting for the price -> 'inniku sales evlo' -> Sales", a, escaped(s, "sales"))
+    s.ask("masala dosa add pannu"); s.ask("80")
+    a = s.ask("staff ethana peru")
+    add("[escape] menu add waiting for the category -> 'staff ethana peru' -> HR", a, escaped(s, "hr"))
+    s.ask("masala dosa add pannu")
+    a = s.ask("pending bills evlo")
+    add("[escape] menu add -> 'pending bills evlo' -> Accounting", a, escaped(s, "accounting"))
+    s.ask("masala dosa add pannu")
+    a = s.ask("offer podu")
+    add("[escape] menu add -> 'offer podu' starts the offer flow here", a,
+                lambda a: (a.startswith(sorry_tg) and "Endha dish ku offer" in a and not (s.menu and s.menu.pending),
+                           "sorry, then the offer flow, menu change dropped"))
+    s.ask("cancel")
+    # the poster flow waiting for the dish / the offer
+    s = Secretary(2, "secretary")
+    s.ask("ippo offer podu")
+    a = s.ask("today sales evlo")
+    add("[escape] poster flow waiting for the dish -> 'today sales evlo' is no dish", a,
+                lambda a: (escaped(s, "sales")(a)[0] and "menu la illa" not in a, "must escape to Sales, never a dish"))
+    s.ask("chicken biriyani ku offer poster podu")
+    a = s.ask("staff ethana peru")
+    add("[escape] poster flow waiting for the offer -> 'staff ethana peru' -> HR", a, escaped(s, "hr"))
+    s.ask("chicken biriyani ku offer poster podu")
+    a = s.ask("active offers enna")
+    add("[escape] poster flow -> 'active offers enna' answered right here", a,
+                lambda a: (a.startswith(sorry_tg) and "offer" in a.lower() and s.switch_to is None and not s._busy(),
+                           "sorry + the active offers, here"))
+    # the app offer form
+    s = Secretary(2, "secretary")
+    s.ask("oru offer kodu")
+    a = s.ask("inniku sales evlo")
+    add("[escape] offer form -> 'inniku sales evlo' -> Sales", a, escaped(s, "sales"))
+    # Tamil: the apology in Tamil
+    s = Secretary(2, "secretary")
+    s.ask("மசாலா தோசை சேர்")
+    if s._busy():
+        a = s.ask("இன்று சேல்ஸ் எவ்வளவு?")
+        add("[escape] Tamil flow -> 'இன்று சேல்ஸ் எவ்வளவு?' -> Tamil apology + Sales", a, escaped(s, "sales", sorry_ta))
+    s = Secretary(2, "secretary")
+    s.ask("ஆஃபர் போடப் போறேன்")
+    a = s.ask("இன்னைக்கு சேல்ஸ் எவ்வளவு")
+    add("[escape] Tamil poster flow -> Tamil apology + Sales", a, escaped(s, "sales", sorry_ta))
+    # real answers are never mistaken for questions
+    s = Secretary(2, "secretary")
+    s.ask("masala dosa add pannu")
+    a = s.ask("80")
+    add("[stay] '80' answers the price", a, lambda a: ("category" in a.lower() and s._busy(), "asks the category"))
+    a = s.ask("Tiffin")
+    add("[stay] 'Tiffin' answers the category", a, lambda a: ("Yes" in a and s._busy(), "asks to confirm"))
+    a = s.ask("no")
+    add("[stay] 'no' at the confirm: nothing added", a, lambda a: (not s._busy() and "Sorry" not in a, "cancelled"))
+    s = Secretary(2, "secretary")
+    s.ask("ippo offer podu")
+    a = s.ask("Chicken biriyani")
+    add("[stay] a dish name answers the dish question", a, lambda a: ("Sorry" not in a and s._busy(), "flow goes on"))
+    s.ask("cancel")
+    s.ask("chicken biriyani ku offer poster podu")
+    a = s.ask("20% off")
+    add("[stay] '20% off' answers the offer question", a, lambda a: ("Sorry" not in a and s.switch_to is None, "flow goes on"))
+    s.ask("cancel")
+    # offer / ஆஃபர் / discount never become a dish name
+    for q in ("ஆஃபர் போடப் போறேன்", "offer podu", "offer add pannu", "ஆஃபர் add pannu", "discount add pannu"):
+        s = Secretary(2, "secretary")
+        a = s.ask(q)
+        add(f"[offer word] {q!r} starts the offer flow", a,
+                    lambda a: (bool(re.search(r"Endha dish ku offer|எந்த உணவுக்கு ஆஃபர்", a)) and "illa" not in a.split("?")[0]
+                               and "இல்லை" not in a, "must ask the dish, never take a word as a dish"))
+        s.ask("cancel")
+    names = {w: menu_editor._clean_name(w) for w in ("offer", "ஆஃபர்", "தள்ளுபடி", "discount", "Biryani Offer")}
+    add("[offer word] never a menu dish name", str(names), lambda a: (all(v is None for v in names.values()), a))
+    try:
+        menu_editor.MenuEditor(2, None).add_dish("ஆஃபர்", 10, "Other")
+        refused = "added!"
+    except ValueError:
+        refused = "refused"
+    except Exception as e:      # noqa: BLE001
+        refused = f"other error {e!r}"
+    add("[offer word] add_dish refuses 'ஆஃபர்' before touching the database", refused, lambda a: (a == "refused", a))
+    return out
+
+
 def model_setup_tests():
     """The custom Ollama model + the fine-tuning files, and the rules that no longer depend on the model's guess."""
     import config as C
@@ -1078,6 +1196,9 @@ def main():
         record(label, answer, check)
     print("\n===== warm, business-partner replies (figures from ziddu_db) =====")
     for label, answer, check in warm_tests():
+        record(label, answer, check)
+    print("\n===== self-correction: a real question inside a flow escapes it (never written) =====")
+    for label, answer, check in escape_tests():
         record(label, answer, check)
     print("\n===== handoff to the right manager / new job post (always answered No) =====")
     for label, answer, check in handoff_job_tests():

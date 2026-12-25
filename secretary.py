@@ -24,6 +24,7 @@ import qa_handlers as H
 import nicknames
 import tanglish_normalizer
 import warmth as W
+import smalltalk
 import hr_editor
 import media_bridge
 import offer_editor
@@ -292,8 +293,11 @@ RELEVANCE_PROMPT = (
     "or a follow-up about such data.\n"
     "NO for anything else: general knowledge, poems, jokes, coding, news, sports, personal advice, chit-chat.")
 
-GREETING_RE = re.compile(r"^\s*(?:(?:hi|hello|hey|hai|vanakkam|good (morning|afternoon|evening)|who are you)\b|"
-                         r"வணக்கம்|நீங்கள் யார்)[\s\W]*", re.I)
+GREETING_RE = re.compile(r"^\s*(?:(?:hi+|hello+|helo|hlo|hey+|hai|hy|vanakkam|vanakam|vannakam|good (morning|afternoon|evening)|"
+                         r"gm|who are you)\b|காலை வணக்கம்|மாலை வணக்கம்|வணக்கம்|நீங்கள் யார்|ஹலோ|ஹல்லோ|ஹாய்|ஹாய|ஹை|ஹேய்)"
+                         # a voice / casual hello: "ஹலோ.", "hello da", "hi bro", "ஹாய் சார்"
+                         r"(?:[\s\W]*(?:da|di|dei|bro|boss|nga|sir|madam|anna|akka|ji|pa|ma|machan|all|there|"
+                         r"டா|பா|ங்க|சார்|மா|அண்ணா))*[\s\W]*", re.I)
 # handlers that only answer when the question names a staff member / dish / category
 NAME_HANDLERS = {"staff_person", "dish_price", "category_dishes", "dish_exists", "dish_description", "job_applicants", "joined"}
 
@@ -364,6 +368,14 @@ DOMAIN_WORDS_RE = re.compile(
     r"reviews?|ratings?|hiring|hired|jobs?|applicants?|candidates?|calls?|staff|employees?|salary|"
     r"salaries|attendance|walk-?ins?|visits?|categor(y|ies)|layoffs?|resign\w*)\b", re.I)
 ASKING_MEDIA = media_bridge.ASKING        # a question, not an answer to the poster / video flow
+# flow steps that take free text ("velaiku olunga varala" as the layoff reason, "price ah 120 aakku" as the change)
+FREE_TEXT_STEPS = {"reason", "change", "change_value"}
+# a question word: what makes "today sales evlo" a question and "Chicken 65" an answer inside a flow
+FLOW_ASK_RE = re.compile(r"\b(evlo|evvalavu|evalavu|ethana|ethanai|ethanna|enna|ennenna|yaaru|yaar|evvalo|how\s+many|"
+                         r"how\s+much|what|which|who|when|show|list|kaattu|kaatu|sollu|count|irukka|irukkaa|"
+                         r"irukkanga|irukaanga|peru|per|vandhanga|vanthanga|varala|pending|today|inniku|innaiku|"
+                         r"nethu|yesterday|this\s+month|indha\s+maasam|how\s+many|today)\b|\?|எவ்வளவு|எத்தனை|என்ன|"
+                         r"காட்டு|யார்|how\s+much|today", re.I)
 # "enna problem", "what happened", "why failed": asked right after a poster / video could not be made
 WHY_FAILED_RE = re.compile(r"\b(enna\s+(problem|prachanai|prachana|aachu|achu|issue|error)|problem\s+enna|what\s+(happened|went\s+wrong|is\s+the\s+(problem|issue|error))|"
                            r"why\s+(did\s+it\s+)?(fail\w*|not\s+work\w*|error)|why\s+no\s+(video|poster)|y\s+fail\w*|yen\s+(fail\w*|varala|aagala)|"
@@ -1745,7 +1757,7 @@ class Secretary:
                 question, self._force_lang = cmd, sl
         # before the multi-question splitter: "what is your name HR name and sales manager name ..." is ONE question
         # about the assistants (never "sales" figures), and "டேய் இருக்கிறாயா" is a hello, in every tab
-        social = self._social(question)
+        social = self._social(question) or self._smalltalk(question)
         if social:
             self.__dict__.pop("_force_lang", None)
             return social
@@ -1767,6 +1779,7 @@ class Secretary:
             else:
                 self._flow_lang = None
         except Exception as e:      # zero-crash: the vendor never sees an error, only a helpful clarification
+            self.__dict__.pop("_escaped", None)
             self._log_error(question, e)
             if self.menu:
                 self.menu.cancel()  # never leave a half-finished menu change waiting for "yes"
@@ -1795,10 +1808,19 @@ class Secretary:
         if not getattr(self, "_switching", False) and not self._turn.get("paged"):
             self._page = None            # "innum kaattu" belongs to the answer just before it
         self._switching = False
+        escaped = self.__dict__.pop("_escaped", None)
         sw = L.take_switch()
         if sw and answer and answer.strip() == sw[0].strip() and sw[1] in C.ROLES and sw[1] != self.role:
             self.switch_to = sw[1]
+            if escaped:
+                there = L.ROLE_NAMES[sw[1]][escaped]
+                return _t3(escaped, f"Sorry, I misunderstood! Asking your {there} now.",
+                           f"மன்னிக்கவும், தவறாகப் புரிந்துகொண்டேன்! {there} இடம் கேட்கிறேன்.",
+                           f"Sorry, thappa purinjikitten! {there} kitta kekkuren.")
             return answer
+        if escaped and answer:
+            answer = _t3(escaped, "Sorry, I misunderstood!", "மன்னிக்கவும், தவறாகப் புரிந்துகொண்டேன்!",
+                         "Sorry, thappa purinjikitten!") + "\n" + answer
         if answer and getattr(self, "hr", None) and not self.hr.pending:
             nudge = self.hr.result_nudge(getattr(self, "last_lang", L.EN))   # finished interviews with no result yet
             if nudge:
@@ -1851,6 +1873,55 @@ class Secretary:
         return bool((self.menu and self.menu.pending) or (getattr(self, "offer", None) and self.offer.pending)
                     or (getattr(self, "hr", None) and self.hr.pending)
                     or (mf and mf.pending and mf.pending.get("waiting") != "done"))
+
+    def _is_business_question(self, question: str) -> bool:
+        """While a flow waits for a dish / price / offer / Yes-No: is this reply really a question or command for
+        one of the managers ("inniku sales evlo", "staff ethana peru", "pending bills evlo", "offer podu")?
+        Yes / no / cancel, a number, an offer value ("20% off"), a plain name and a fix are answers, not questions."""
+        q = (question or "").strip()
+        if not q or L.YES_RE.match(q) or L.NO_RE.match(q) or media_bridge.CANCEL.match(q):
+            return False
+        t = tanglish_normalizer.from_tamil_script(q)
+        if re.fullmatch(r"[\s\d.,%₹/+-]*(?:rs\.?|rupees?|off)?[\s\d.,%₹/+-]*", t, re.I):
+            return False                                    # "80", "Rs.50", "20%"
+        if self._waiting_for() in FREE_TEXT_STEPS:
+            return False                                    # a reason / what to change is free text, never a question
+        mf = getattr(self, "media_flow", None)
+        media_on = bool(mf and mf.active)
+        if media_bridge.parse_offer(t) and media_on:
+            return False                                    # "20% off" / "buy 1 get 1" answers the offer question
+        if (self.menu and self.menu.pending and self.menu.is_correction(q)) or (
+                getattr(self, "hr", None) and self.hr.pending and self.hr.is_correction(q)):
+            return False
+        # a new offer / poster while the menu / HR / offer form waits ("offer podu" at "vilai evlo?")
+        if not media_on and (media_bridge.starts_guided_offer(t) or media_bridge.parse_media_command(t)):
+            return True
+        if not FLOW_ASK_RE.search(t) and not L.TAMIL_SCRIPT_RE.search(q):
+            return False                                    # no question word: a dish / person / category name
+        eng = L.tamil_to_english(q) if L.TAMIL_SCRIPT_RE.search(q) else t
+        if L.TAMIL_SCRIPT_RE.search(q) and not FLOW_ASK_RE.search(eng + " " + t):
+            return False
+        std = L.casual_to_standard(L.fix_spelling(t))
+        routed = tanglish_normalizer.normalize(std, for_routing=True)
+        if not (intents.has_topic(routed) or intents.has_topic(eng)):
+            return False
+        # the flow's own subject is still an answer: "vilai evlo vekkalaam?" at the price step
+        waiting = self._waiting_for()
+        if waiting in ("price", "value") and re.search(r"\b(price|vilai|rate|cost)\b|விலை", routed + " " + eng, re.I) \
+                and not re.search(r"\b(vith|vikk|sold|sales)", routed, re.I):
+            return False
+        try:
+            return intents.match(routed, eng) is not None or intents.match(std, eng) is not None
+        except Exception:
+            return False
+
+    def _waiting_for(self) -> str | None:
+        for ed in (self.menu, getattr(self, "offer", None), getattr(self, "hr", None)):
+            p = getattr(ed, "pending", None) if ed else None
+            if p:
+                return getattr(p, "waiting", None) or (p.get("waiting") if isinstance(p, dict) else None)
+        mf = getattr(self, "media_flow", None)
+        return mf.pending.get("waiting") if mf and mf.pending else None
 
     def _cancel_all(self) -> None:
         for ed in (self.menu, getattr(self, "offer", None), getattr(self, "hr", None), getattr(self, "media_flow", None)):
@@ -1976,6 +2047,59 @@ class Secretary:
                        f"Aama, ingae dhaan irukken! Naan {me}. Sollunga, enna help venum?")
         return None
 
+    def _talk_lang(self, question: str) -> str:
+        lang = L.detect(question)
+        if lang == L.EN and re.search(r"\b(dei|dey|da|di|machan|pa|nga|boss|eppadi|epdi|enna|panra|panringa|sollu\w*|"
+                                      r"nalla|irukk?\w*|saa?pt\w*|potta\w*|pannalaa?m|podalaa?m\w*|kammi\w*|ku|kku)\b",
+                                      question, re.I):
+            lang = L.TANGLISH
+        if lang == L.EN and getattr(self, "last_lang", L.EN) != L.EN and len(question.split()) <= 2:
+            lang = self.last_lang
+        return lang
+
+    def _smalltalk(self, question: str) -> str | None:
+        """'how are you' / 'enna panra' / 'எப்படி இருக்க' -> a warm reply and this manager's help. Business advice
+        ('offer pottaa eppadi irukkum', 'sales kammiya enna pannalam') -> ideas from the real sales data (Sales tab;
+        the other tabs hand the question to Sales, whose tables hold the figures)."""
+        if self._busy() or self.vendor_id is None:
+            return None
+        k = smalltalk.kind(question)
+        if k:
+            lang = self._talk_lang(question)
+            self.last_lang = lang
+            return smalltalk.reply(k, self.role, lang, L.ROLE_NAMES[self.role][lang], nicknames.get(self.vendor_id, self.role))
+        typed = tanglish_normalizer.from_tamil_script(question)
+        if not (smalltalk.is_advice(question) or smalltalk.is_advice(typed)):
+            return None
+        if self.role != "sales" and not (smalltalk.is_dish_advice(question) or smalltalk.is_dish_advice(typed)):
+            return None        # "business improve panna idea": this manager's own insight (warmth) answers it
+        lang = self._talk_lang(question)
+        self.last_lang = lang
+        if self.role != "sales":
+            self.switch_to, self.switch_question, self.switch_lang = "sales", question, lang
+            return _t3(lang, "Good question! For that I need your sales figures - asking your Sales Manager now.",
+                       "நல்ல கேள்வி! இதற்கு உங்கள் விற்பனை விவரங்கள் வேண்டும் - விற்பனை மேலாளரிடம் கேட்கிறேன்.",
+                       "Nalla kelvi boss! Idhukku unga sales data paakanum - Sales Manager kitta kekkuren.")
+        ctx_dish = (getattr(self, "ctx", None) or {}).get("dish")
+
+        def advice(lg: str):
+            self._ensure_conn()
+            self._apply_scope()                 # this vendor's rows only (fail closed: an error refuses below)
+            with self.conn.cursor() as cur:
+                return H.business_advice(cur, typed, lg, ctx_dish)
+        render = lambda lg: advice(lg)[0]
+        try:
+            text, dish = advice(lang)
+        except pymysql.MySQLError:
+            return L.msg("no_access", lang)
+        self.last_reply = ("render", render)            # "tamil la sollu" re-renders the same advice
+        self._turn["render"] = render
+        if dish:                                         # "yes" -> the Personal Secretary starts that poster
+            self._next = {"role": "secretary", "lang": lang, "do": {
+                L.EN: f"create an offer poster for {dish}", L.TANGLISH: f"{dish} ku offer poster create pannu",
+                L.TA: f"{dish} ku offer poster create pannu"}}
+        return text
+
     def _repeat_in(self, target: str) -> str:
         self._switching = True
         self.last_lang = target          # following short replies continue in this language
@@ -2036,6 +2160,13 @@ class Secretary:
                 and (finished or len((getattr(self, "ctx", None) or {}).get("rows") or []) > 1):
             return {L.EN: "That is the whole list. There is nothing more.", L.TA: "அவ்வளவுதான், வேறு எதுவும் இல்லை.",
                     L.TANGLISH: "Avlo dhaan, list mudinjuduchu."}[lang]
+
+        # the vendor asked a real business question in the middle of a flow ("inniku sales evlo" while the menu
+        # waits for a price): drop the flow, say sorry once and answer the question (in its own tab)
+        if self._busy() and self._is_business_question(question):
+            self._cancel_all()
+            self._escaped = lang
+            in_menu_flow = False
 
         # an unfinished menu change (waiting for a price, a Yes/No, ...)
         if self.menu and self.menu.pending:

@@ -606,7 +606,18 @@ _FILLER = re.compile(
     # talk around the request: "ippo ennukuu panipuri video create panni tha" -> "panipuri"
     r"ippo|ipo|ippa|ippove|innaiku|inniku|enaku|ennaku|enakku|ennakku|ennuku|ennukku|ennukuu|enukku|enakuu|"
     r"bro|boss|anna|naa|na|naan|nan|panni|pannitu|pannittu|tha|thaa|thaanga|thanga|tharu|tharuva|tharen|kodu|"
-    r"idhukku|idhuku|ithukku|ithuku|adhukku|adhuku|athukku|athuku|indha|intha|andha|antha|konjam|seekiram|now|just)\b|"
+    r"idhukku|idhuku|ithukku|ithuku|adhukku|adhuku|athukku|athuku|indha|intha|andha|antha|konjam|seekiram|now|just|"
+    # conversation, never a dish: "ippo namma offer podalaamaa?", "new offer podalaam", "oru offer kodu"
+    r"namma|nama|naama|nammaku|nammakku|nammala|engaluku|unga|ungalukku|neenga|nee|"
+    # "in our shop" ("kadai" alone stays: Kadai Paneer)
+    r"kadaila|kadaiyila|kadaiyil|kadaile|kadaikku|kadaiku|kadaiyoda|shopla|shoppula|shop|hotella|hotelukku|"
+    # "ஆஃபர் போடப் போறேன்" -> "offer podap poren", "offer add pannu": the verb, never a dish
+    r"podap|podapporen|podaporen|poren|porom|poraen|pogiren|poganum|pora|poradhu|add|adding|serthu|sethu|"
+    r"pannap|pannapporen|pannaporen|kudukka|kudukkap|kudukkalaam\w*|"
+    r"podalaam\w*|podalam\w*|podala|pottaa|potta|pottal|pottaal|poduvom\w*|podava|podanuma|podunga|"
+    r"pannalaam\w*|pannalam\w*|pannuvom\w*|pannava|pannanuma|seyyalaam\w*|seyyalam\w*|kodunga|kudukkalaam\w*|"
+    r"start|again|innoru|another|vera|puthusa|puthu|pudhu|pudhusa|eppadi|irukkum|irukum|nalla|idea|"
+    r"sari|seri|ok|okay|yes|aama|illa|ithai|idhai|ithu|idhu|let'?s|lets|shall|we|can|i|want|need)\b|"
     r"9\s*:\s*16|"
     r"வீடியோ|போஸ்டர்|ஆஃபர்|தமிழ்|உருவாக்கு\S*|போடு\S*|க்கு|[?.!,:;]", re.I)
 
@@ -732,6 +743,21 @@ def starts_guided_offer(text: str) -> bool:
     return bool(_VAGUE_OFFER.search(t) and _VAGUE_DO.search(t) and not parse_offer(t) and not ASKING.search(t))
 
 
+_RESTART = re.compile(r"\b(new|puthu\w*|pudhu\w*|vera|veru|innoru|another|again|marubadi\w*|restart|start\s+over|"
+                      r"first\s+(?:la\s+)?irundhu)\b|புது\S*|புதிய", re.I)
+
+
+def is_restart(text: str) -> bool:
+    """Inside a poster / video flow: "new offer podalaam", "vera offer podu", "offer create pannu" (no dish, no value)
+    start over. A reply that answers the question ("20% offer", "poster", a dish name) is not a restart."""
+    t = tanglish_normalizer.from_tamil_script(text or "")
+    if not _VAGUE_OFFER.search(t) or parse_offer(t) or ASKING.search(t):
+        return False
+    if _RESTART.search(t):
+        return True
+    return starts_guided_offer(t) and not _dish_from(t) and not _kind_in(t)
+
+
 def _menu_price(text: str) -> float | None:
     """"180", "Rs.180", "yes 180", "₹ 99.50" -> the price; None when there is no sensible number."""
     m = re.search(r"(\d{1,6}(?:\.\d{1,2})?)", (text or "").replace(",", ""))
@@ -846,6 +872,14 @@ class OfferMediaFlow:
         waiting = p["waiting"]
         import language as L
         import menu_editor
+        if not waiting.startswith("add_") and is_restart(text):
+            # "new offer podalaam" / "offer create pannu" in the middle: start again from the beginning
+            self.pending = None
+            res = self.start(text, lang)
+            if res.get("text"):
+                rest = re.sub(r"^(?:Sari|Sure|Okay|சரி)\s*[!,.]\s*", "", res["text"])
+                res["text"] = _t(lang, "Okay, starting fresh! ", "சரி, புதிதாகத் தொடங்கலாம்! ", "Sari, puthusa start pannalaam! ") + rest
+            return res
         if waiting == "dish" and L.NO_RE.match(text or "") and not p.get("suggest"):
             self.pending = None              # "no" / "illa" to "which dish?" is not a dish: stop
             return {"cancelled": _t(lang, "Okay, cancelled. No poster or video was made.",

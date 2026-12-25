@@ -166,11 +166,18 @@ def _updated(lang: str, name: str) -> str:
             "tanglish": f"Seri, peyar '{name}' nu maathitten. "}.get(lang, f"Got it, updated to {name}. ")
 
 
+# promotion words: never part of a dish added to the menu ("ஆஃபர் போடப் போறேன்", "offer add pannu")
+PROMO_WORD = re.compile(r"\b(offers?|discounts?|promo|promotion|deal|combo\s+offer|thallupadi|kazhivu)\b|ஆஃபர்|தள்ளுபடி|சலுகை",
+                        re.I)
+
+
 def _clean_name(s: str | None) -> str | None:
     if not s:
         return None
     s = re.sub(r"\s+", " ", str(s)).strip(" .'\"")
     words = s.lower().split()
+    if PROMO_WORD.search(s):
+        return None              # "offer", "ஆஃபர்", "discount", "தள்ளுபடி" start the offer flow, never a dish
     # "pandrathu", "add pannu", "a new dish" etc. are not dish names
     from language import GLOSSARY, TANGLISH_SUFFIX_RE, TANGLISH_WORDS
     if not words or all(w in TANGLISH_WORDS or w in GLOSSARY or _NOT_A_DISH.match(w) or TANGLISH_SUFFIX_RE.match(w)
@@ -194,7 +201,10 @@ pannikalam pannikiren seiyanum seiya venum vendum venumnu mudiyuma kooda puthu p
 serthu sethu serkka serkkanum sethudu podu podunga neekku neeku neekkanum thookku thooku thookkidu maathu maathanum
 maatru mathu irundhu irunthu sollu da nga""".split())
 # talk around the request that is never part of a dish name ("na ippo menula oru dish add panna poran")
-_GENERIC_WORDS = set("""ippo ipo ippa ipa ippove inniku innaiku menula menu-la menuvil menuku menukku menu-ku list-la
+_GENERIC_WORDS = set("""pannalaamaa pannalamaa pannalaama podalaam podalam podalama podalaama podalaamaa podalamaa
+seyyalaam seyyalam seyyalama seyyalaama serkalaam serkalaama serkkalaam serkkalaama sethudalaam sethudalaama
+vaikkalaam vaikkalaama shall lets let's we nammaku nammakku nammala neenga
+ippo ipo ippa ipa ippove inniku innaiku menula menu-la menuvil menuku menukku menu-ku list-la
 listla dish-a disha dishu item-a itema oru-dish poran poren porom porathu pogiren poganum pannapporen pannaporen
 pannapora pannuvom pannalaam pannalama pannuveen panniduven panniru pannirunga puthusaa pudhusaa puthiya pudhiya
 another one some something thing things item new-item i'm im gonna going will shall let lets let's me us just
@@ -217,13 +227,19 @@ _STRONG_VERB = re.compile(r"\b(add|adding|insert|remove|delete|edit|change|updat
                           r"sethu|neekk|neeku|thookk|thooku|maath|maatr|சேர்|நீக்க|மாற்று|மாத்து", re.I)
 
 
+# "add pannalaamaa", "podalaama", "serkkalaam": shall-we forms of a verb, never part of a dish name
+_SHALL_WE = re.compile(r"(?:panna|poda|seyya|serka|serkka|sethuda|vaikka|maatha|maathala|neekka|edukka)l+aa?m+\w*")
+
+
 def _strip_command(text: str) -> str:
     """'i want to add masala dosa in menu' -> 'masala dosa' (typed spelling of the name is kept)."""
     from language import fix_spelling
     words = re.findall(r"[^\s,.;:!?\"']+", text)
 
     def is_command(w):
-        return w.lower() in _COMMAND_WORDS or fix_spelling(w).lower() in _COMMAND_WORDS
+        lw = w.lower()
+        return (lw in _COMMAND_WORDS or fix_spelling(w).lower() in _COMMAND_WORDS or lw in _GENERIC_WORDS
+                or bool(_SHALL_WE.fullmatch(lw)))
     while words and is_command(words[0]):
         words.pop(0)
     while words and is_command(words[-1]):
@@ -776,6 +792,8 @@ class MenuEditor:
     def add_dish(self, name: str, price: float, category: str) -> dict:
         """Add one dish to THIS vendor's menu (used by the offer poster / video flow). Raises on a database error.
         The category is matched to an existing one (typos allowed) or created. Returns the new menu item."""
+        if not name or PROMO_WORD.search(name):
+            raise ValueError(f"not a dish name: {name!r}")       # "offer" / "ஆஃபர்" never goes into the menu
         v = self.vendor_id
         with self._conn() as conn:
             with conn.cursor() as cur:

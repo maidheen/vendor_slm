@@ -199,6 +199,11 @@ TAMIL_WORDS = {
     "பர்கர்": "burger", "தந்தூரி": "tandoori", "கிரேவி": "gravy", "ஃபேமிலி": "family", "குடும்ப": "family",
     "உள்ள": "with", "இல்லாத": "without", "தற்போதைய": "current", "தற்போது": "current", "நடப்பு": "current",
     "சரிபார்": "verified", "வெரிஃபை": "verified", "பிரபல": "popular", "அதிகம்": "most",
+    # spoken Tamil (voice typing) and English loanwords in Tamil letters
+    "சேல்ஸ்": "sales", "சேல்": "sales", "சேல்சு": "sales", "கலெக்ஷன்": "collection", "கலெக்சன்": "collection", "கல்லா": "sales",
+    "மாசம்": "month", "வாரத்துல": "week", "வித்துச்சு": "sold", "வித்தது": "sold", "விற்றது": "sold",
+    "வித்திருக்கு": "sold", "எந்த": "which", "இன்னிக்கு": "today", "நேத்து": "yesterday",
+    "போஸ்டர்": "poster", "வீடியோ": "video", "பிளான்": "plan", "பில்ஸ்": "bills", "ரிவ்யூஸ்": "reviews",
 }
 _TAMIL_STEMS = sorted(TAMIL_WORDS, key=len, reverse=True)
 _TAMIL_TOKEN = re.compile(r"[஀-௿]+")

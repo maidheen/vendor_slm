@@ -1417,3 +1417,128 @@ def staff_paid_total(cur, lang: str, cond: str | None, label: str) -> str:
     return _t(lang, f"{label}: Rs.{_money(total)} paid to staff through Ziddu ({n} payments). Payments made outside the app are not seen here.",
               f"{label}: Ziddu மூலம் ஊழியர்களுக்கு ரூ.{_money(total)} கொடுக்கப்பட்டது ({n} முறை). App-க்கு வெளியே கொடுத்தது இங்கே தெரியாது.",
               f"{label}: staff ku Ziddu moolama Rs.{_money(total)} kuduthurukkeenga ({n} payments). App ku veliya kuduthadhu inga theriyadhu.")
+
+
+# ---------------------------------------------------------------- business advice ("offer pottaa eppadi irukkum?")
+_ADVICE_SKIP = {"offer", "offers", "discount", "potta", "pottaa", "pottal", "eppadi", "irukkum", "irukum", "podalama",
+                "podalaama", "pannalam", "pannalaam", "sales", "kammiya", "increase", "should", "promote", "which", "dish",
+                "item", "items", "enna", "ithai", "idhai", "this", "combo", "would", "about", "good", "idea", "better",
+                "the", "for", "and", "you", "our", "how", "put", "run", "off", "kku", "ukku", "naa", "nan", "ena", "yen",
+                "what", "kudutha", "kuduthaa", "kodutha", "panna", "pannaa", "irukku", "iruku", "boss", "bro", "namma"}
+
+
+def _sold_per_item(cur, cond: str | None = None) -> dict[int, float]:
+    where = "payment_status IN ('paid', 'success')" + (f" AND {cond}" if cond else "")
+    qty: dict[int, float] = {}
+    for (products,) in _rows(cur, f"SELECT products FROM bills WHERE {where}"):
+        try:
+            for p in json.loads(products or "[]"):
+                qty[int(p.get("item_id"))] = qty.get(int(p.get("item_id")), 0) + float(p.get("quantity") or 0)
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return qty
+
+
+def _by_name(menu: list[tuple[int, str]], qty: dict[int, float]) -> dict[str, list]:
+    """dish name (lower case) -> [name as written, sold]: two menu rows with the same name are one dish."""
+    out: dict[str, list] = {}
+    for i, n in menu:
+        k = n.strip().lower()
+        row = out.setdefault(k, [n.strip(), 0.0])
+        row[1] += qty.get(i, 0)
+    return out
+
+
+def _advice_dish(text: str, dishes: dict[str, list]) -> tuple[str, float] | None:
+    """The dish the question names ("veg biryani ku offer ..."): the name matching the most asked words, then the
+    best seller among those. None when no dish is named."""
+    words = [w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) >= 3 and w not in _ADVICE_SKIP]
+    if not words:
+        return None
+    best, best_key = None, None
+    for k, (name, q) in dishes.items():
+        parts = re.findall(r"[a-z0-9]+", k)
+        score = sum(1 for w in words if difflib.get_close_matches(w, parts, n=1, cutoff=0.8))
+        if score and (best_key is None or (score, q) > best_key):
+            best, best_key = (name, q), (score, q)
+    return best
+
+
+_CLEAN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9 &'()-]{2,28}")
+
+
+def business_advice(cur, text: str, lang: str, ctx_dish: str | None = None) -> tuple[str, str | None]:
+    """A data-backed idea for 'what if I put an offer', 'sales kammiya enna pannalam', 'which dish should I promote':
+    the best seller, the dishes that do not move, this month against last month - every figure from the bills - then
+    the offer poster it suggests. -> (reply, dish the poster would be for)."""
+    menu = [(int(i), n) for i, n in _rows(cur, "SELECT id, product_name FROM menu_items")]
+    qty = _sold_per_item(cur)
+    dishes = _by_name(menu, qty)
+    ranked = sorted((v for v in dishes.values() if v[1] > 0), key=lambda v: v[1], reverse=True)
+    if not menu:
+        return _t(lang, "Your menu is empty, so there is nothing to suggest yet - add your dishes first.",
+                  "உங்கள் மெனு காலியாக உள்ளது - முதலில் உணவுகளைச் சேர்க்கவும்.",
+                  "Unga menu la innum dishes illa - mudhalla dishes add pannunga."), None
+    if not ranked:
+        dish = menu[0][1]
+        return _t(lang, f"There are no paid bills yet, so I cannot see what sells. A launch offer is a good start - "
+                        f"shall I make an offer poster for {dish}?",
+                  f"இன்னும் பில்கள் இல்லை, எது விற்கிறது என்று தெரியவில்லை. ஒரு தொடக்க ஆஃபர் நல்ல ஆரம்பம் - {dish} க்கு ஆஃபர் போஸ்டர் போடலாமா?",
+                  f"Innum bills edhuvum illa, edhu vikkudhu nu theriyala. Oru launch offer nalla start - {dish} ku offer poster podalama?"), dish
+    top, top_q = ranked[0]
+    unsold = [v[0] for v in dishes.values() if v[1] == 0]
+    (tm,), = _rows(cur, "SELECT COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status IN ('paid', 'success') "
+                        "AND created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')")
+    (lm,), = _rows(cur, "SELECT COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status IN ('paid', 'success') "
+                        "AND created_at >= DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m-01') "
+                        "AND created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01')")
+    tm, lm = float(tm or 0), float(lm or 0)
+    if lm > 0 and tm < lm:
+        trend = _t(lang, f" This month so far: Rs.{_money(tm)}, against Rs.{_money(lm)} last month - a push will help.",
+                   f" இந்த மாதம் இதுவரை ரூ.{_money(tm)}, கடந்த மாதம் ரூ.{_money(lm)} - கொஞ்சம் ஊக்கம் தேவை.",
+                   f" Indha maasam ippo varaikkum Rs.{_money(tm)}, pona maasam Rs.{_money(lm)} - konjam boost thevai.")
+    elif tm > 0 and tm >= lm:
+        trend = _t(lang, f" This month is going well: Rs.{_money(tm)} so far (last month Rs.{_money(lm)}).",
+                   f" இந்த மாதம் நன்றாகப் போகிறது: இதுவரை ரூ.{_money(tm)} (கடந்த மாதம் ரூ.{_money(lm)}).",
+                   f" Indha maasam nalla pogudhu: ippo varaikkum Rs.{_money(tm)} (pona maasam Rs.{_money(lm)}).")
+    else:
+        trend = ""
+    found = _advice_dish(text, dishes)
+    if not found and ctx_dish:
+        found = _advice_dish(ctx_dish, dishes)
+    ask = lambda d: _t(lang, f" Shall I make an offer poster for {d} right now?", f" {d} க்கு இப்போதே ஆஃபர் போஸ்டர் போடலாமா?",
+                       f" {d} ku ippove offer poster ready pannava?")
+    if found:
+        dish, q = found
+        rank = 1 + sum(1 for n, x in ranked if x > q)
+        if q and rank <= 3:
+            body = _t(lang, f"Good idea! {dish} is already one of your top {rank if rank > 1 else ''} dishes - {q:g} sold. "
+                            f"A small 10% offer on a popular dish brings even more orders.",
+                      f"நல்ல யோசனை! {dish} ஏற்கனவே உங்கள் சிறந்த உணவுகளில் ஒன்று - {q:g} விற்பனை. பிரபலமான உணவுக்கு 10% போன்ற சிறிய ஆஃபர் இன்னும் அதிக ஆர்டர்கள் கொண்டு வரும்.",
+                      f"Nalla idea boss! {dish} already unga top dishes la onnu - {q:g} vithurukku. Popular dish-ku 10% maadhiri chinna offer pottaa innum adhigam orders varum.").replace("top  dishes", "top dishes")
+        elif q:
+            body = _t(lang, f"{dish} has sold {q:g} so far (your best seller {top}: {top_q:g}). A 15-20% offer can lift it.",
+                      f"{dish} இதுவரை {q:g} விற்பனை (உங்கள் சிறந்த உணவு {top}: {top_q:g}). 15-20% ஆஃபர் அதை உயர்த்தும்.",
+                      f"{dish} ippo varaikkum {q:g} vithurukku (unga top dish {top}: {top_q:g}). 15-20% offer pottaa sales koodum.")
+        else:
+            body = _t(lang, f"{dish} has not sold yet. An offer, or a combo with your best seller {top}, gets customers to try it.",
+                      f"{dish} இன்னும் விற்கவில்லை. ஒரு ஆஃபர், அல்லது உங்கள் சிறந்த உணவு {top} உடன் காம்போ போட்டால் வாடிக்கையாளர்கள் முயற்சி செய்வார்கள்.",
+                      f"{dish} innum vikkala. Oru offer, illa unga top dish {top} oda combo pottaa customers try pannuvaanga.")
+        return body + trend + ask(dish), dish
+    slow = ""
+    if unsold:
+        few = ", ".join([n for n in unsold if _CLEAN_NAME.fullmatch(n)][:2])
+        few = f" ({few}...)" if few else ""
+        slow = _t(lang, f" {len(unsold)} dishes have not sold yet{few}.",
+                  f" {len(unsold)} உணவுகள் இன்னும் விற்கவில்லை{few}.",
+                  f" {len(unsold)} dishes innum vikkala{few}.")
+    idea = _t(lang, f" Idea: a 10-15% offer on {top} brings regulars back more often"
+                    + (", and a combo of " + top + " with a slow dish moves that one too." if unsold else "."),
+              f" யோசனை: {top} க்கு 10-15% ஆஃபர் போட்டால் வாடிக்கையாளர்கள் அடிக்கடி வருவார்கள்"
+              + (", மெதுவாக விற்கும் உணவுடன் காம்போ போட்டால் அதுவும் விற்கும்." if unsold else "."),
+              f" Idea: {top} ku 10-15% offer pottaa regular customers innum adhigama varuvaanga"
+              + ("; slow dish oda combo pottaa adhuvum move aagum." if unsold else "."))
+    head = _t(lang, f"From your data: {top} is your star dish - {top_q:g} sold.",
+              f"உங்கள் தரவின்படி: {top} தான் உங்கள் சிறந்த உணவு - {top_q:g} விற்பனை.",
+              f"Unga data paatha: {top} dhaan unga star dish - {top_q:g} vithurukku.")
+    return head + slow + trend + idea + ask(top), top

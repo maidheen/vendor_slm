@@ -388,7 +388,10 @@ async function uploadVoice(blob, role, lang) {
     const r = await fetch('/api/stt?lang=' + lang, { method: 'POST', headers: { 'Content-Type': blob.type || 'audio/webm' }, body: blob });
     res = await r.json().catch(() => ({ error: 'The speech service sent an unreadable reply.' }));
     if (!r.ok && !res.error) res.error = 'Speech service error (' + r.status + ').';
-  } catch (e) { res = { error: 'Could not reach the speech service. Is web.py running?' }; }
+  } catch (e) {
+    sttDown = true; setTimeout(() => { sttDown = false; sttSeen.at = 0; }, 60000);   // try the server again in a minute
+    res = { error: 'Could not reach the speech service - tap 🎤 again to use the browser voice.' };
+  }
   if (res.error) { micBanner('⚠️ ' + res.error, 'err'); return; }
   const text = (res.text || '').trim();
   if (!text) {                                   // empty / noise-only: nothing is sent, just a quiet note
@@ -436,9 +439,31 @@ let sr = null;                                  // the browser recognition in pr
 let srBroken = false;                           // the online service failed on this page: use faster-whisper
 const SR_FALLBACK = new Set(['network', 'not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported']);
 window.addEventListener('online', () => { srBroken = false; });
-function startVoice() {
+// PRIMARY: record clean audio here and let the server's faster-whisper (with the shop's own words as hints) read it.
+// The browser's own recognition is only the instant fallback when /api/stt cannot be reached.
+let sttSeen = { at: 0, ok: false }, sttDown = false;
+async function sttReady() {
+  if (sttDown) return false;
+  if (Date.now() - sttSeen.at < 20000) return sttSeen.ok;
+  let ok = false;
+  try {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 1500);
+    const r = await fetch('/api/health', { signal: c.signal }); clearTimeout(t);
+    const sp = (await r.json()).speech || {};
+    ok = r.ok && sp.status === 'ready';          // still loading / failed: the browser engine this time
+  } catch (e) { ok = false; }
+  sttSeen = { at: Date.now(), ok };
+  return ok;
+}
+async function startVoice() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (SR && navigator.onLine && !srBroken) startBrowserSR(SR); else startRec();
+  const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  if (canRecord && await sttReady()) return startRec();
+  if (SR && navigator.onLine && !srBroken) {
+    if (canRecord) toast('📴 Speech server not reachable - using the browser voice for now');
+    return startBrowserSR(SR);
+  }
+  startRec();
 }
 function startBrowserSR(SR) {
   const role = active, lang = $('micLang').value.startsWith('ta') ? 'ta-IN' : 'en-IN';
@@ -473,7 +498,11 @@ function startBrowserSR(SR) {
   r.onend = async () => {
     if (sr === s) sr = null;
     $('mic').classList.remove('rec'); $('mic').textContent = '🎤';
-    if (s.failed === 'fallback') { $('q').value = ''; toast('📴 Online voice unavailable - using offline speech engine'); return startRec(); }
+    if (s.failed === 'fallback') {
+      $('q').value = '';
+      if (sttDown) return micBanner('⚠️ Voice is not available right now - please type your question.', 'err');
+      toast('📴 Online voice unavailable - using offline speech engine'); return startRec();
+    }
     const heard = (s.final || s.interim).trim();
     if (!heard) {
       micBanner('');

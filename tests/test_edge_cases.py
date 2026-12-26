@@ -1497,6 +1497,35 @@ def idea_voice_tests():
     out.append(("[secretary] 'oru offer podu' still creates an offer", a + f" [switch_to={s.switch_to}]",
                 lambda a: (a.endswith("[switch_to=None]") and "dish" in a.lower(), "offer flow, not advice")))
     s.ask("cancel")
+    # conversation memory: the model's answer is only shown when every figure / dish / day is in the facts
+    import conversation as CV
+    facts = ["Sales this month so far: Rs.0 from 0 bills", "Sales last month: Rs.10,160 from 26 bills",
+             "Best sellers (all time): Chicken biriyani (60 sold)"]
+    menu = ["Chicken biriyani", "Vada", "Veg Biryani"]
+    for label, ans, want in [
+            ("grounded Tanglish answer kept", "Indha maasam Rs.0 dhaan boss, pona maasam Rs.10,160. Chicken biriyani ku 15% offer pottaa orders varum.", True),
+            ("invented figure thrown away", "Indha maasam Rs.5,000 vandhuchu boss.", False),
+            ("invented dish thrown away", "Vada ku offer podunga boss, adhu nalla vikkum.", False),
+            ("a day the facts do not mention thrown away", "Nethu Rs.0 sales boss, Chicken biriyani ku offer podunga.", False),
+            ("Tamil script in a Tanglish reply thrown away", "இந்த மாதம் Rs.0 sales boss.", False)]:
+        got = CV.check(ans, L.TANGLISH, facts, [], "yen kammi aachu?", menu)
+        out.append((f"[conversation check] {label}", str(got), lambda a, want=want: ((a != "None") == want, f"expected kept={want}")))
+    convo = [("entha maathiri offer podalam", "Unga data paatha: Chicken biriyani dhaan unga star dish - 60 vithurukku.")]
+    got = CV.resolve_pronoun("athukku 20% offer podu", convo, menu)
+    out.append(("[conversation] 'athukku' = the star dish of the last answer", str(got),
+                lambda a: (a == "Chicken biriyani ku 20% offer podu", "pronoun resolved")))
+    got = CV.resolve_pronoun("athukku 20% offer podu", [("biryani price", "Chicken biriyani Rs.250, Veg Biryani Rs.179")], menu)
+    out.append(("[conversation] two dishes in the last answer: not guessed", str(got), lambda a: (a == "None", "ambiguous")))
+    s = Secretary(2, "sales")
+    s.ask("entha maathiri offer podalam")
+    a = s.ask("athukku 20% offer podu")
+    out.append(("[sales] 'athukku 20% offer podu' goes to the Secretary with the dish", a + f" [{s.switch_to}|{s.switch_question}]",
+                lambda a: (a.endswith("[secretary|Chicken biriyani ku 20% offer podu]"), "handoff with the dish named")))
+    for q in ["yen kammi aachu?", "vera enna pannalam?"]:
+        a = s.ask(q)
+        out.append((f"[sales follow-up] {q}", a, lambda a: (bool(a) and not bad.search(a) and "puriyala" not in a.lower()
+                                                            and len(s.convo) <= CV.TURNS, "a real follow-up answer")))
+    out.append(("[sales] memory keeps the last 4 turns", str(len(s.convo)), lambda a: (a == "4", "4 turns")))
     for role, heard, rx in [("sales", "செய்து ஆயிருக்கும்னு சொல்லுவாஸ்டு", r"Rs\.[\d,]+"),
                             ("sales", "ஆமாம் போடலாம் எந்த மாதிரியை", r"star dish|idea"),
                             ("sales", "பாய் சொல்லலாம்", r"star dish|idea"),

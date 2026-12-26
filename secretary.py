@@ -23,6 +23,7 @@ import language as L
 import qa_handlers as H
 import nicknames
 import tanglish_normalizer
+import conversation
 import warmth as W
 import smalltalk
 import hr_editor
@@ -717,6 +718,7 @@ class Secretary:
         self.schema = "\n".join(l for l in load_schema(self.conn).splitlines() if l.split("(")[0] in self.allowed)
         self.columns = {t: c for t, c in load_columns(self.conn).items() if t in self.allowed}
         self.history: list[tuple[str, str]] = []   # (question, answer) for follow-ups
+        self.convo: list[tuple[str, str]] = []     # the last 4 turns as the vendor saw them (conversation.py)
         self.vendor_id = None if vendor_id in (None, "") else int(vendor_id)
         self.vendor_name = None
         if self.vendor_id is not None:
@@ -1769,7 +1771,79 @@ class Secretary:
             pass
 
     def ask(self, question: str, show_sql: bool = False, lang: str | None = None) -> str:
-        """lang: answer in this language whatever the words look like (a suggestion accepted in another tab)."""
+        """lang: answer in this language whatever the words look like (a suggestion accepted in another tab).
+        The vendor's question and the answer are remembered (last 4 turns) for follow-ups."""
+        depth = getattr(self, "_depth", 0)
+        self._depth = depth + 1
+        if depth == 0:
+            self._resolved_question = None
+        try:
+            answer = self._ask_turn(question, show_sql, lang)
+        finally:
+            self._depth = depth
+        if depth == 0:
+            resolved = self.__dict__.pop("_resolved_question", None)
+            if resolved and self.switch_to and not self.switch_question:
+                self.switch_question = resolved      # the other tab gets "Chicken biriyani ku ...", not "athukku ..."
+            conversation.remember(self.convo, question, answer)
+        return answer
+
+    def _resolve_followup(self, question: str) -> str | None:
+        """'athukku 20% offer podu' -> 'Chicken biriyani ku 20% offer podu' (the dish of the last answer)."""
+        if not self.convo or not conversation.PRONOUN.search(question) or not conversation.OFFERISH.search(question):
+            return None
+        try:
+            self._ensure_conn()
+            self._apply_scope()
+            with self.conn.cursor() as cur:
+                cur.execute("SELECT product_name FROM menu_items")
+                names = [r[0] for r in cur.fetchall() if r[0]]
+        except Exception:
+            return None
+        return conversation.resolve_pronoun(question, self.convo, names, getattr(self, "_advice_dish", None))
+
+    def _converse(self, question: str) -> str | None:
+        """'yen kammi aachu?', 'vera enna pannalam?': a natural 2-3 sentence answer by the local model, from this
+        vendor's facts and the last turns. None (the usual answer then) when the model is off or its answer fails
+        the check (a number not in the data, the wrong language, too long)."""
+        if not self.convo or self.vendor_id is None or self._busy() or not model_online():
+            return None
+        lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
+        if lang == L.EN and getattr(self, "last_lang", L.EN) != L.EN:
+            lang = self.last_lang                  # "why?" after a Tanglish talk stays Tanglish
+        try:
+            self._ensure_conn()
+            self._apply_scope()
+            with self.conn.cursor() as cur:
+                lines = conversation.facts(cur, self.role)
+                try:
+                    cur.execute("SELECT product_name FROM menu_items")
+                    dishes = [r[0] for r in cur.fetchall() if r[0]]
+                except Exception:
+                    dishes = []
+        except Exception:
+            return None
+        if not lines:
+            return None
+        msgs = [{"role": "system", "content": conversation.prompt(L.ROLE_NAMES[self.role][L.EN], self.vendor_name, lang, lines)}]
+        for q, a in self.convo[-conversation.TURNS:]:
+            msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
+        msgs.append({"role": "user", "content": question})
+        try:
+            out = chat(msgs, 0.3, model=C.MODEL)
+        except Exception:
+            return None
+        text = conversation.check(out, lang, lines, self.convo, question, dishes)
+        self._converse_raw = out                   # for the test log
+        if not text and conversation.WHY.match(question):
+            text = conversation.why_answer(lines, lang)        # the model's words failed the check: the facts themselves
+        if text:
+            self.last_lang = lang
+            self._answer_en = None
+            self.last_sql = "(conversation: local model, checked against this vendor's facts)"
+        return text
+
+    def _ask_turn(self, question: str, show_sql: bool = False, lang: str | None = None) -> str:
         if lang in (L.EN, L.TA, L.TANGLISH):
             self._force_lang = lang
         self.switch_question = self.switch_lang = None   # with switch_to: what the other tab is asked, in which language
@@ -1810,6 +1884,17 @@ class Secretary:
                 and getattr(self, "last_lang", L.EN) == L.EN else L.TANGLISH)
             self.last_lang = lg
             return W.no_reply(lg)
+        # a follow-up that points back: "athukku 20% offer podu" -> the dish of the last answer
+        if not self._busy() and self.vendor_id is not None:
+            fixed = self._resolve_followup(question)
+            if fixed:
+                question = self._resolved_question = fixed
+        # "yen kammi aachu?", "vera enna pannalam?": answered naturally from the facts and the last turns
+        if conversation.FOLLOW_UP.match(question) and not self._busy():
+            talk = self._converse(question)
+            if talk:
+                self.__dict__.pop("_force_lang", None)
+                return talk
         # before the multi-question splitter: "what is your name HR name and sales manager name ..." is ONE question
         # about the assistants (never "sales" figures), and "டேய் இருக்கிறாயா" is a hello, in every tab
         social = self._social(question) or self._smalltalk(question)
@@ -2151,6 +2236,7 @@ class Secretary:
         self.last_reply = ("render", render)            # "tamil la sollu" re-renders the same advice
         self._turn["render"] = render
         if dish:                                         # "yes" -> the Personal Secretary starts that poster
+            self._advice_dish = dish                     # "athukku 20% offer podu" means this dish
             self._next = {"role": "secretary", "lang": lang, "do": {
                 L.EN: f"create an offer poster for {dish}", L.TANGLISH: f"{dish} ku offer poster create pannu",
                 L.TA: f"{dish} ku offer poster create pannu"}}

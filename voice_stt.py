@@ -31,6 +31,24 @@ MAX_BYTES = 15 * 1024 * 1024          # ~ several minutes of webm / ogg
 # Tanglish words to listen for (English / Tanglish setting). A word list, not a sentence, so there is nothing for the
 # model to read back on a quiet mic (an initial_prompt was echoed: "Welcome to Tanglish chat with a restaurant assistant").
 HOTWORDS = "Tanglish inniku evlo enna ethu yaaru kaattu sollu pannu podu maasam pona staff list sales biryani dosa"
+# the shop's own words, so Whisper hears "offer poster" and "chicken biriyani", not look-alike Tamil words. Also used for
+# Tamil (SLM_STT_TA_HINTS=0 turns that off); an answer that is only these words read back is thrown away.
+DOMAIN_HINTS = os.getenv("SLM_STT_HINTS", "Ziddu vendor, chicken biriyani, sales, staff, attendance, offer poster, pending bills")
+TA_HINTS = os.getenv("SLM_STT_TA_HINTS", "1") == "1"
+_HINT_WORDS = {w.lower() for w in re.findall(r"[A-Za-z]+", HOTWORDS + " " + DOMAIN_HINTS)}
+
+
+def hints(lang: str | None) -> str | None:
+    """The hotwords for this language (None = none)."""
+    if lang == "ta":
+        return DOMAIN_HINTS if TA_HINTS else None
+    return f"{DOMAIN_HINTS} {HOTWORDS}"
+
+
+def _echo(text: str) -> bool:
+    """Whisper reading the hint list back on a quiet mic ("Ziddu vendor chicken biriyani sales staff")."""
+    words = [w.lower() for w in re.findall(r"[A-Za-z]+", text or "")]
+    return len(words) >= 3 and not re.search(r"[\u0B80-\u0BFF]", text or "") and sum(w in _HINT_WORDS for w in words) / len(words) > 0.8
 
 _model = None
 _state = {"status": "not loaded", "error": None, "load_s": None}
@@ -229,7 +247,7 @@ def _transcribe_now(audio: bytes, lang: str | None = None) -> dict:
                 compression_ratio_threshold=1.8, log_prob_threshold=-0.8, no_speech_threshold=0.65,
                 condition_on_previous_text=False, initial_prompt=None, without_timestamps=True,
                 temperature=(0.0, 0.2, 0.4),
-                hotwords=HOTWORDS if lang != "ta" else None)
+                hotwords=hints(lang))
             kept = []
             for s in segments:
                 if s.no_speech_prob >= 0.65:
@@ -240,7 +258,7 @@ def _transcribe_now(audio: bytes, lang: str | None = None) -> dict:
                     continue
                 kept.append(s.text)
             text = clean(" ".join(kept))
-            if text and not _hallucination(text, None) and not _looping(text):
+            if text and not _hallucination(text, None) and not _looping(text) and not _echo(text):
                 break
             rejected = rejected or bool(text)
             text = ""

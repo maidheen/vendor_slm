@@ -659,6 +659,7 @@ def _dish_from(text: str) -> str:
     t = PRICE_CLAUSE.sub(" ", text or "")
     dish = re.sub(r"\s+", " ", _FILLER.sub(" ", t))
     dish = re.sub(r"(?:\s+\d{3,6}(?:\.\d+)?)+$", "", dish).strip(" -")   # a stray price ("... 600"); "Chicken 65" stays
+    dish = tanglish_normalizer.clean_dish_name(dish)
     return dish.title() if dish.islower() else dish
 
 

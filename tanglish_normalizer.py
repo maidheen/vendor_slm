@@ -227,7 +227,10 @@ TA_LOANWORDS: dict[str, str] = {
     "அக்கவுன்ட்": "account", "பேங்க்": "bank", "பேலன்ஸ்": "balance", "ப்ராஃபிட்": "profit", "ப்ராபிட்": "profit",
     "டுடே": "today", "ஷோ": "show", "கேண்டிடேட்": "candidate", "கேண்டிடேட்ஸ்": "candidates",
     "இன்டர்வியூ": "interview", "இண்டர்வியூ": "interview", "அட்டெண்டன்ஸ்": "attendance", "அட்டென்டன்ஸ்": "attendance",
-    "ஆட்": "add", "டெலீட்": "delete", "டிலீட்": "delete", "ரிமூவ்": "remove", "அப்டேட்": "update",
+    "ஆட்": "add", "டெலீட்": "delete", "டிலீட்": "delete", "ரிமூவ்": "remove", "ரெமோ": "remove", "ரிமோ": "remove", "ரெமூவ்": "remove", "நீக்கு": "remove",
+    "நீக்கிடு": "remove", "எடுத்துடு": "remove", "எடுத்திடு": "remove", "தூக்கிடு": "remove", "தூக்கு": "remove",
+    "சப்பாத்தி": "chapathi", "சப்பாத்தியை": "chapathi", "சபாத்தி": "chapathi", "சபாத்தியை": "chapathi",
+    "சப்பாத்திய": "chapathi", "சபாத்திய": "chapathi", "கிரேவி": "gravy", "க்ரேவி": "gravy", "அப்டேட்": "update",
     "ஸ்டாக்": "stock", "ப்ரொஃபைல்": "profile", "ப்ரொபைல்": "profile", "லோகோ": "logo", "ப்ளீஸ்": "please",
     "ஓகே": "ok", "பர்சென்ட்": "percent", "பெர்சென்ட்": "percent", "பர்சண்ட்": "percent",
     "எக்ஸ்பென்ஸ்": "expense", "எக்ஸ்பென்சஸ்": "expenses", "கஸ்டமர்": "customer",
@@ -418,6 +421,22 @@ def repair_voice(text: str) -> str:
         out = rx.sub(rep, out)
     out = _TA_WORD.sub(lambda m: _ta_word(m.group(0)) or _romanize(m.group(0)), out)
     return re.sub(r"\s{2,}", " ", out).strip()
+
+
+# spoken verbs / fillers that are never part of a dish name ("Chicken Biryani Solren" -> "Chicken Biryani")
+_SPOKEN_VERB = re.compile(
+    r"\b(?:create|make|ready)\s+(?:panna|pannu|pannunga|pannidu|pannitu)\b|"
+    r"\b(?:solren|solran|solluren|sollren|sollu|sollunga|solunga|pannu|pannunga|pannidu|panna|podu|podunga|"
+    r"venum|vendum|kudu|kudunga|please|pls|plz)\b", re.I)
+_SPOKEN_TAIL = re.compile(r"(?:\s+\b(?:da|di|bro|boss|sir|anna|ji|ok|okay)\b)+\s*$", re.I)
+
+
+def clean_dish_name(name: str) -> str:
+    """A dish name with trailing / stray spoken verbs and fillers taken out, before it is matched against the menu."""
+    out = _SPOKEN_VERB.sub(" ", name or "")
+    out = re.sub(r"\s+", " ", out).strip(" -,.")
+    out = _SPOKEN_TAIL.sub("", " " + out).strip(" -,.")
+    return out or (name or "").strip()
 
 
 def from_tamil_script(text: str) -> str:

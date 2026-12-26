@@ -1497,6 +1497,40 @@ def idea_voice_tests():
     out.append(("[secretary] 'oru offer podu' still creates an offer", a + f" [switch_to={s.switch_to}]",
                 lambda a: (a.endswith("[switch_to=None]") and "dish" in a.lower(), "offer flow, not advice")))
     s.ask("cancel")
+    # spoken verbs never end up in the dish name; Tamil "ரெமோ பண்ணிடு" is a dish removal (never answered "yes")
+    import tanglish_normalizer as TN
+    import media_bridge as MB
+    cmd = MB.parse_media_command("chicken biryani ku 20% offer create pannu poster create panna solren")
+    out.append(("[voice] 'create panna solren' is not part of the dish", str(cmd and cmd["dish"]),
+                lambda a: (a == "Chicken Biryani", "dish = Chicken Biryani")))
+    for raw, want in [("Chicken Biryani Solren", "Chicken Biryani"), ("Veg Biryani podunga bro", "Veg Biryani"),
+                      ("Chicken 65 venum da", "Chicken 65"), ("Paneer Tikka please", "Paneer Tikka")]:
+        out.append((f"[dish name cleaner] {raw}", TN.clean_dish_name(raw), lambda a, w=want: (a == w, w)))
+    s = Secretary(2, "secretary")
+    a = s.ask("chicken biryani ku 20% offer create pannu poster create panna solren")
+    out.append(("[secretary voice] offer poster for 'chicken biryani ... solren'", a,
+                lambda a: ("Solren" not in a and "Chicken biriyani" in a, "the real dish, no 'Solren'")))
+    if s.media_flow:
+        s.media_flow.cancel()
+    heard = "எனக்கு இந்த சபாத்தியை விஷயம் ரெமோ பண்ணிடு"
+    out.append(("[normalizer] Whisper's 'ரெமோ பண்ணிடு' = remove", TN.from_tamil_script(heard),
+                lambda a: (a == "enakku intha chapathi vishayam remove pannidu", "remove")))
+    for w in ["ரெமோ", "ரிமூவ்", "நீக்கு", "எடுத்துடு", "தூக்கிடு"]:
+        out.append((f"[normalizer] {w} = remove", TN.from_tamil_script(f"சப்பாத்தியை {w} பண்ணிடு"),
+                    lambda a: (" remove" in a and "chapathi" in a, "remove")))
+    s = Secretary(2, "secretary")
+    a = s.ask(heard)
+    out.append(("[secretary voice] remove Chapathi (not on this menu) -> menu editor, not posts", a,
+                lambda a: ("Chapathi" in a and "http" not in a, "menu editor answer")))
+    a = s.ask("எனக்கு இந்த சிக்கன் கிரேவி விஷயம் ரெமோ பண்ணிடு")
+    asks = bool(s.menu and s.menu.awaiting_confirm)
+    if s.menu:
+        s.menu.cancel()                                   # ziddu_db: never answered "yes"
+    out.append(("[secretary voice] remove Chicken gravy asks to confirm", a + f" [confirm={asks}]",
+                lambda a: ("Chicken gravy" in a and a.endswith("[confirm=True]"), "confirmation")))
+    a = Secretary(2, "sales").ask(heard)
+    out.append(("[sales voice] remove a dish -> Secretary tab", a, lambda a: ("http" not in a and "இல்லை." != a.strip()[-6:]
+                                                                         or "Secretary" in a or "செயலாளர்" in a, "wrong tab")))
     # conversation memory: the model's answer is only shown when every figure / dish / day is in the facts
     import conversation as CV
     facts = ["Sales this month so far: Rs.0 from 0 bills", "Sales last month: Rs.10,160 from 26 bills",

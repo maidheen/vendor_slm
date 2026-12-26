@@ -196,6 +196,7 @@ update modify rename set increase decrease reduce raise make mark menu dish dish
 price prices rate vilai cost of as a an the to in into on from for at by with is it i we you my our want wanna need like
 would please pls can could do how today now also and stock available category name
 la le il ah aa a oru oda ku kku nu um na naa naan enga en namma ennoda unga epadi epdi eppadi yepdi enna
+vishayam visayam enakku enaku intha indha antha andha
 pannu pannunga pannanum pannalam pannidu pannidunga panna pannura pannuren pannitu pannu pandrathu panrathu
 pannikalam pannikiren seiyanum seiya venum vendum venumnu mudiyuma kooda puthu puthusa pudhu pudhusa
 serthu sethu serkka serkkanum sethudu podu podunga neekku neeku neekkanum thookku thooku thookkidu maathu maathanum

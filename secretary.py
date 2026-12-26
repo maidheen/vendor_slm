@@ -1890,6 +1890,23 @@ class Secretary:
             if fixed:
                 question = self._resolved_question = fixed
         # "yen kammi aachu?", "vera enna pannalam?": answered naturally from the facts and the last turns
+        # voice in Tamil script: "எனக்கு இந்த சபாத்தியை விஷயம் ரெமோ பண்ணிடு" = "chapathi remove pannidu" -> the menu
+        # editor, before the words "விஷயம்" / "இந்த" can send it to posts / counts
+        menu_asking = bool(self.menu and self.menu.pending and not self.menu.awaiting_confirm
+                           and not (getattr(self, "offer", None) and self.offer.pending))
+        if re.search(r"[\u0B80-\u0BFF]", question) and (not self._busy() or menu_asking):
+            norm = tanglish_normalizer.from_tamil_script(question)
+            if norm != question and REMOVE_RE.search(norm) and not COUNTING_RE.search(norm):
+                if not self.menu:
+                    if self.vendor_id is not None and self.role not in C.MENU_EDIT_ROLES:
+                        return L.wrong_role(self.role, "secretary", L.TA)
+                elif (self.menu.parse_change(norm, norm) or {}).get("item"):
+                    if menu_asking:
+                        self.menu.cancel()            # a new dish named: the earlier "which dish?" is dropped
+                    started = self.menu.start(norm, L.TA, question, typed=norm)
+                    if started:
+                        self.last_lang = L.TA
+                        return started
         if conversation.FOLLOW_UP.match(question) and not self._busy():
             talk = self._converse(question)
             if talk:

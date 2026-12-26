@@ -385,7 +385,7 @@ async function uploadVoice(blob, role, lang) {
   micBanner('🧠 Understanding...', 'busy');
   let res;
   try {
-    const r = await fetch('/api/stt?lang=' + lang, { method: 'POST', headers: { 'Content-Type': blob.type || 'audio/webm' }, body: blob });
+    const r = await fetch('/api/stt?lang=' + lang + (vendorId !== null ? '&vendor_id=' + vendorId : ''), { method: 'POST', headers: { 'Content-Type': blob.type || 'audio/webm' }, body: blob });
     res = await r.json().catch(() => ({ error: 'The speech service sent an unreadable reply.' }));
     if (!r.ok && !res.error) res.error = 'Speech service error (' + r.status + ').';
   } catch (e) {

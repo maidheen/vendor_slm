@@ -18,9 +18,11 @@ import time
 
 # "medium" (multilingual, int8 on CPU, ~1.5 GB download once, ~1-1.5 GB RAM): much better on Tamil / Tanglish.
 # "small" is used instead when there is not enough free memory or medium cannot be loaded; "base" = fastest, weakest.
-MODEL_NAME = os.getenv("SLM_STT_MODEL", "medium")
+# large-v3-turbo: large-v3 accuracy (Tamil / Tanglish) with 4 decoder layers, so it is about as quick as medium on CPU
+MODEL_NAME = os.getenv("SLM_STT_MODEL", "large-v3-turbo")
 FALLBACK_MODEL = os.getenv("SLM_STT_FALLBACK", "small")
 MEDIUM_MIN_FREE_GB = 2.5              # free RAM needed before medium is tried
+TURBO_MIN_FREE_GB = float(os.getenv("SLM_STT_TURBO_MIN_GB", "1.5"))   # large-v3-turbo int8 uses about 1 GB
 # Measured on Tamil clips: repetition_penalty 1.25 garbles Tamil ("சேல்ஸ்" -> "சேலஸ்", "offer poster podu" ->
 # "avarposdar poolu") and no_repeat_ngram_size 3 deleted a whole sentence, because one Tamil letter is several byte
 # tokens that legitimately repeat. Off by default; loops are stopped by the compression-ratio / log-prob retries
@@ -36,6 +38,87 @@ HOTWORDS = "Tanglish inniku evlo enna ethu yaaru kaattu sollu pannu podu maasam 
 DOMAIN_HINTS = os.getenv("SLM_STT_HINTS", "Ziddu vendor, chicken biriyani, sales, staff, attendance, offer poster, pending bills")
 TA_HINTS = os.getenv("SLM_STT_TA_HINTS", "1") == "1"
 _HINT_WORDS = {w.lower() for w in re.findall(r"[A-Za-z]+", HOTWORDS + " " + DOMAIN_HINTS)}
+
+
+# ---- the logged-in vendor's own dish names, as Whisper's initial_prompt (read from ziddu_db, cached 60 s per vendor)
+MENU_TTL_S = 60
+PROMPT_MAX_CHARS = 420
+MENU_MAX = 40                           # Whisper's prompt is cut at ~224 tokens: the first dishes only
+ACTIONS = "sales evlo, offer poster podu, staff attendance, pending bills, dish remove pannu, price maathu"
+_menu_cache: dict[int, tuple[float, list[str]]] = {}
+_menu_lock = threading.Lock()
+
+
+def _clean_dish(name: str) -> str | None:
+    """A menu row as a dish name, or None for an OCR scrap ("5:50 ＊◎5G 1", "toast, and your choice of meat.")."""
+    n = re.sub(r"\s+", " ", (name or "")).strip(" .-$")
+    n = re.sub(r"^\d+\.\s*", "", n)                                    # "3. Greek Burger"
+    if not (2 < len(n) <= 40) or not re.fullmatch(r"[A-Z\u0B80-\u0BFF][A-Za-z0-9\u0B80-\u0BFF &'()/-]*", n):
+        return None
+    if not re.fullmatch(r"[A-Za-z\u0B80-\u0BFF][A-Za-z0-9\u0B80-\u0BFF &'()/-]*", n):
+        return None
+    return n if len(n.split()) <= 5 else None
+
+
+def menu_names(vendor_id: int | None) -> list[str]:
+    """This vendor's dish names (never another vendor's). [] when unknown / the database is down. Never raises."""
+    if vendor_id is None:
+        return []
+    now = time.time()
+    with _menu_lock:
+        hit = _menu_cache.get(vendor_id)
+        if hit and now - hit[0] < MENU_TTL_S:
+            return hit[1]
+    names: list[str] = []
+    try:
+        import pymysql
+        import config as C
+        conn = pymysql.connect(host=C.DB_HOST, port=C.DB_PORT, user=C.DB_USER, password=C.DB_PASSWORD,
+                               database=C.DB_NAME, charset="utf8mb4", connect_timeout=3, read_timeout=3)
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT product_name FROM menu_items WHERE vendor_id = %s ORDER BY id", (int(vendor_id),))
+                seen = set()
+                for (raw,) in cur.fetchall():
+                    n = _clean_dish(raw)
+                    if n and n.lower() not in seen:
+                        seen.add(n.lower())
+                        names.append(n)
+        finally:
+            conn.close()
+    except Exception:
+        names = []
+    names = names[:MENU_MAX]
+    with _menu_lock:
+        _menu_cache[vendor_id] = (now, names)
+    return names
+
+
+def prompt_for(vendor_id: int | None) -> str | None:
+    """Whisper's initial_prompt: the shop words, common actions and this vendor's dishes (None = no vendor known)."""
+    dishes = menu_names(vendor_id)
+    if not dishes:
+        return None
+    head = f"{DOMAIN_HINTS}. {ACTIONS}. Menu: "
+    keep = []
+    for d in dishes:                                  # Whisper keeps only ~224 prompt tokens: stop at ~420 chars
+        if len(head) + len(", ".join(keep + [d])) > PROMPT_MAX_CHARS:
+            break
+        keep.append(d)
+    return head + ", ".join(keep) + "."
+
+
+def _prompt_echo(text: str, prompt: str | None) -> bool:
+    """Whisper reading the prompt back (a quiet mic): almost every word of the answer is a prompt word, and there
+    is no action / question word of its own."""
+    if not prompt:
+        return False
+    words = [w.lower() for w in re.findall(r"[A-Za-z]+", text or "")]
+    pw = {w.lower() for w in re.findall(r"[A-Za-z]+", prompt)}
+    if len(words) < 3 or re.search(r"[\u0B80-\u0BFF]", text or ""):
+        return False
+    return sum(w in pw for w in words) / len(words) > 0.85 and ("menu" in words or len(words) >= 6
+                                                                   and text.count(",") >= 2)
 
 
 def hints(lang: str | None) -> str | None:
@@ -74,7 +157,8 @@ def _free_gb() -> float | None:
 def _candidates() -> list[str]:
     """The models to try, best first: medium only when there is room for it."""
     names = [MODEL_NAME]
-    if MODEL_NAME in ("medium", "large-v2", "large-v3", "large") and (_free_gb() or 99) < MEDIUM_MIN_FREE_GB:
+    need = TURBO_MIN_FREE_GB if MODEL_NAME in ("large-v3-turbo", "turbo") else MEDIUM_MIN_FREE_GB
+    if MODEL_NAME in ("medium", "large-v2", "large-v3", "large", "large-v3-turbo", "turbo") and (_free_gb() or 99) < need:
         names = []                       # memory is constrained: go straight to the fallback
         _state["note"] = f"{MODEL_NAME} skipped: only {_free_gb():.1f} GB RAM free"
     if FALLBACK_MODEL and FALLBACK_MODEL not in names:
@@ -208,13 +292,13 @@ def _worker():
         return _executor
 
 
-def transcribe(audio: bytes, lang: str | None = None) -> dict:
+def transcribe(audio: bytes, lang: str | None = None, vendor_id: int | None = None) -> dict:
     """{"text", "language", "seconds", "audio_s", "peak", "model"[, "reason": "silent" | "no_words" | "noise"]}.
     Raises RuntimeError when the model is not available, ValueError when the upload is not audio."""
-    return _worker().submit(_transcribe_now, audio, lang).result()
+    return _worker().submit(_transcribe_now, audio, lang, vendor_id).result()
 
 
-def _transcribe_now(audio: bytes, lang: str | None = None) -> dict:
+def _transcribe_now(audio: bytes, lang: str | None = None, vendor_id: int | None = None) -> dict:
     if not audio:
         raise ValueError("No audio received.")
     if len(audio) > MAX_BYTES:
@@ -232,12 +316,14 @@ def _transcribe_now(audio: bytes, lang: str | None = None) -> dict:
         return out
     # laptop mic arrays often record very quietly: bring the loudest part up to ~90% before recognising
     samples = samples * min(30.0, 0.9 / peak)
+    prompt = prompt_for(vendor_id)                   # this vendor's dish names (read before the model lock)
     t0 = time.time()
     rejected = False
     with _run_lock:
         # 1) with voice detection (skips silence and noise); 2) if that found nothing, the whole recording.
-        # No initial_prompt: on quiet laptop mics Whisper reads a prompt back ("Welcome to Tanglish chat ...").
-        for vad in (True, False):
+        # The prompt is this vendor's dishes + shop words. On a quiet mic Whisper can read a prompt back: such an
+        # answer is thrown away (_prompt_echo / _echo) and the recording is read again WITHOUT the prompt.
+        for vad, use_prompt in ((True, True), (False, True), (True, False)) if prompt else ((True, False), (False, False)):
             segments, info = _model.transcribe(
                 samples, language=lang, task="transcribe", beam_size=1, best_of=1, vad_filter=vad,   # greedy: fast on CPU
                 vad_parameters={"threshold": 0.3, "min_silence_duration_ms": 500, "speech_pad_ms": 300} if vad else None,
@@ -245,7 +331,7 @@ def _transcribe_now(audio: bytes, lang: str | None = None) -> dict:
                 # A pass that loops (compression ratio) or is unsure (log prob) is decoded again a little warmer.
                 repetition_penalty=REPETITION_PENALTY, no_repeat_ngram_size=NO_REPEAT_NGRAM,
                 compression_ratio_threshold=1.8, log_prob_threshold=-0.8, no_speech_threshold=0.65,
-                condition_on_previous_text=False, initial_prompt=None, without_timestamps=True,
+                condition_on_previous_text=False, initial_prompt=prompt if use_prompt else None, without_timestamps=True,
                 temperature=(0.0, 0.2, 0.4),
                 hotwords=hints(lang))
             kept = []
@@ -258,7 +344,8 @@ def _transcribe_now(audio: bytes, lang: str | None = None) -> dict:
                     continue
                 kept.append(s.text)
             text = clean(" ".join(kept))
-            if text and not _hallucination(text, None) and not _looping(text) and not _echo(text):
+            if text and not _hallucination(text, None) and not _looping(text) and not _echo(text) \
+                    and not _prompt_echo(text, prompt if use_prompt else None):
                 break
             rejected = rejected or bool(text)
             text = ""
@@ -290,8 +377,14 @@ _HALLUCINATED = re.compile(r"^(thank(s| you)( (so much|very much|for watching))?
                            r"please subscribe.*|see you (next time|in the next video).*)\W*$", re.I)
 
 
+# Whisper's subtitle-credit habit on hiss ("Altyazı M.K", "Sous-titres", "Untertitel", "字幕"), and letters of
+# another language (ı, ş, ü, é ...): a Tamil / Tanglish / English shop question has none of them
+_CREDIT = re.compile(r"altyaz|sous-?titr|untertit|sottotitol|legendas?\b|субтит|字幕|amara\.org", re.I)
+_ALIEN = re.compile(r"[^\x00-\x7F\u0B80-\u0BFF\u20B9\u2018-\u201D\u2026\u00A0]")
+
+
 def _hallucination(text: str, prompt: str) -> bool:
-    return bool(_HALLUCINATED.match(text.lower().strip(" .?!")))
+    return bool(_HALLUCINATED.match(text.lower().strip(" .?!")) or _CREDIT.search(text) or _ALIEN.search(text))
 
 
 # Tanglish words as Whisper tends to spell them -> the spelling the assistant understands

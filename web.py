@@ -410,8 +410,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not (DEV or hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode())):
                     return self._send(401, {"error": "Invalid or missing X-API-Key."})
                 audio, lang = self._audio_body()
+                from urllib.parse import parse_qs, urlparse
+                vid = (parse_qs(urlparse(self.path).query).get("vendor_id") or [self.headers.get("X-Vendor-Id", "")])[0]
+                vid = int(vid) if str(vid).isdigit() else None     # only used for that vendor's dish names
                 try:
-                    return self._send(200, voice_stt.transcribe(audio, lang))
+                    return self._send(200, voice_stt.transcribe(audio, lang, vid))
                 except RuntimeError:
                     return self._send(503, {"error": "The speech model is not ready yet. Please try again in a moment.",
                                             "speech": voice_stt.status()})

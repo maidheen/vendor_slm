@@ -287,5 +287,32 @@ class TestCleanTyping(unittest.TestCase):
         self.assertEqual(T.clean_typing("Veg biriyani price"), "Veg biryani price")
 
 
+class TestVoiceRepair(unittest.TestCase):
+    """Tamil speech-to-text mishearings -> the Tanglish that was said; plain Tamil is never touched."""
+
+    def test_screenshot_mishearings(self):
+        for heard, said in [("செய்து ஆயிருக்கும்னு சொல்லுவாஸ்டு", "sales evlo aayirukku sollu"),
+                            ("ஆமாம் போடலாம் எந்த மாதிரியை", "offer podalam entha maathiri"),
+                            ("பாய் சொல்லலாம்", "idea sollalam"),
+                            ("யார் யாரெல்லாம் அப்படியே காண் சொல்ல முடியுமா", "yaar yaar ellaam irukkaanga list sollu")]:
+            self.assertEqual(T.repair_voice(heard), said, heard)
+
+    def test_offer_post_becomes_poster(self):
+        self.assertEqual(T.from_tamil_script("ஆஃப் போஸ்ட் போடலாம்"), "offer poster podalam")
+        self.assertEqual(T.from_tamil_script("ஆப் போஸ்ட் போடலாம்"), "offer poster podalam")
+
+    def test_plain_tamil_untouched(self):
+        for t in ["நான் வேலை செய்து முடித்தேன்", "இன்று விற்பனை எவ்வளவு", "சாம்பார் போடலாம்", "எந்த மாதிரி உணவு",
+                  "ஆமாம்", "பாய் வாங்கணும்", "யார் வந்தார்கள்"]:
+            self.assertEqual(T.repair_voice(t), t, t)
+            self.assertEqual(T.from_tamil_script(t), t, t)
+
+    def test_latin_untouched(self):
+        self.assertEqual(T.repair_voice("inniku sales evlo"), "inniku sales evlo")
+
+    def test_loanwords_still_work(self):
+        self.assertEqual(T.from_tamil_script("எனக்கு ஆஃபர் போஸ்ட் கிரியேட் பண்ணு"), "enakku offer poster create pannu")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -402,7 +402,29 @@ async function uploadVoice(blob, role, lang) {
   }
   await sendVoiceText(text, role);
 }
+// unsure recognition: the words wait in the box for a few seconds - tap the box to fix them, or let them go
+const VOICE_SURE = 0.6, REVIEW_S = 4;
+let review = null;
+function cancelReview(keepText) {
+  if (!review) return;
+  clearInterval(review.timer); review = null;
+  micBanner(keepText ? '✏️ Fix the words, then press Send' : '', keepText ? 'busy' : undefined);
+}
+function reviewVoice(text, role) {
+  cancelReview(false);
+  $('q').value = text;
+  let left = REVIEW_S;
+  const show = () => micBanner('🤔 Not sure I heard right: "' + text + '" - tap the box to fix it, or it sends in ' + left + 's', 'busy');
+  show();
+  review = { role, timer: setInterval(() => {
+    if (--left > 0) return show();
+    const r = review; cancelReview(false);
+    const t = $('q').value.trim();
+    if (t && r) sendVoiceText(t, r.role);
+  }, 1000) };
+}
 async function sendVoiceText(text, role) {        // recognized words -> the active agent (spoken back by ask())
+  cancelReview(false);
   if (busy[role]) { micBanner(''); $('q').value = text; toast('✋ Still answering - your words are in the box'); return; }
   $('q').value = '';
   try { await ask(role, text); } finally { if (!rec && !sr) micBanner(''); }
@@ -424,14 +446,18 @@ function startBrowserSR(SR) {
   let r;
   try { r = new SR(); } catch (e) { srBroken = true; return startRec(); }
   r.lang = lang; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-  const s = sr = { r, role, lang, final: '', interim: '', failed: false };
+  const s = sr = { r, role, lang, final: '', interim: '', failed: false, conf: 1 };
   $('mic').classList.add('rec'); $('mic').textContent = '⏹';
   micBanner('🎤 Listening...', 'rec');
   r.onresult = e => {
     let fin = '', mid = '';
     for (let i = 0; i < e.results.length; i++) {
       const t = e.results[i][0].transcript;
-      if (e.results[i].isFinal) fin += t; else mid += t;
+      if (e.results[i].isFinal) {
+        fin += t;
+        const c = e.results[i][0].confidence;      // 0..1 (some browsers always give 0 = unknown)
+        if (c > 0) s.conf = Math.min(s.conf, c);
+      } else mid += t;
     }
     s.final = fin.trim(); s.interim = mid.trim();
     const live = (s.final + ' ' + s.interim).trim();
@@ -456,12 +482,14 @@ function startBrowserSR(SR) {
                                         : '🤔 Didn\'t catch the words - tap 🎤 and say it again');
     }
     micBanner('🧠 Understanding...', 'busy');
-    let text = heard;
-    try {                                        // same Tamil-script loanword cleanup as faster-whisper output
+    let text = heard, repaired = false;
+    try {                                        // same Tamil-script loanword + mishearing cleanup as faster-whisper output
       const n = await fetch('/api/stt/normalize', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                                                     body: JSON.stringify({ text: heard, lang: s.lang }) });
-      if (n.ok) text = ((await n.json()).text || heard).trim() || heard;
+      if (n.ok) { const j = await n.json(); text = (j.text || heard).trim() || heard; repaired = !!j.repaired; }
     } catch (e) { /* keep the browser's words */ }
+    if (repaired && text !== heard) toast('🧹 Heard "' + heard + '" → understood "' + text + '"');
+    if (s.conf < VOICE_SURE && !(repaired && text !== heard)) return reviewVoice(text, s.role);   // unsure: show it first
     await sendVoiceText(text, s.role);
   };
   try { r.start(); }
@@ -626,13 +654,15 @@ async function open(id) {
 }
 
 $('loginForm').onsubmit = e => { e.preventDefault(); open($('vid').value.trim()); };
-$('ask').onsubmit = e => { e.preventDefault(); ask(active, $('q').value); };
+$('ask').onsubmit = e => { e.preventDefault(); cancelReview(false); if (!rec && !sr) micBanner(''); ask(active, $('q').value); };
 // Enter sends, Shift+Enter starts a new line; pasted lines stay separate questions
-$('q').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(active, $('q').value); } };
+$('q').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); cancelReview(false); if (!rec && !sr) micBanner(''); ask(active, $('q').value); } };
 $('change').onclick = async () => {
   if (vendorId !== null) await post('/dev/reset', { vendor_id: vendorId });
   vendorId = null; $('login').style.display = 'grid'; $('vid').value = ''; $('vid').focus();
 };
+$('q').addEventListener('focus', () => cancelReview(true));      // the vendor wants to fix the heard words
+$('q').addEventListener('input', () => cancelReview(true));
 $('voiceToggle').onclick = () => setVoice(!voiceOn);
 setVoice(voiceOn); setupMic();
 if (window.speechSynthesis) speechSynthesis.getVoices();      // loads the browser voices for the offline fallback

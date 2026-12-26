@@ -118,15 +118,34 @@ _PROMOTE = re.compile(
     r"எந்த\s*(?:உணவு|டிஷ்|dish|item|food)\S*\s*.*(?:விளம்பர|ப்ரமோட்|ஆஃபர்|offer|promote)", re.I)
 
 
+_KIND = r"(?:entha|endha|enna|edhu|ethu|what|which)\s+(?:maathiri\w*|mathiri\w*|madhiri\w*|maadhiri\w*|type|kind|vagai\w*|sort)"
+_IDEA = re.compile(
+    # "entha maathiri offer podalam", "offer post podalam entha maathiri podalam", "what kind of offer should I run"
+    rf"\b{_KIND}\b.*\b(?:offers?|discounts?|combos?|posts?|posters?|deals?)\b|\b(?:offers?|discounts?|combos?|posts?|posters?|deals?)\b.*\b{_KIND}\b|"
+    r"எந்த\s*மாதிரி\S*.*(?:ஆஃபர்|ஆபர்|offer|போஸ்ட்|டிஸ்கவுண்ட்)|(?:ஆஃபர்|ஆபர்|offer|போஸ்ட்)\S*.*எந்த\s*மாதிரி|"
+    # "epdi sales boost pannalam", "how to increase sales", "sales adhigam panna enna pannalam"
+    r"\b(?:eppadi|epdi|eppdi|epadi|how)\b.*\b(?:sales?|vyabaram|orders?|customers?)\b.*"
+    r"\b(?:boost\w*|increase\w*|improve\w*|grow\w*|adhigam\w*|athigam\w*|jaasthi\w*|koot\w*|kooda\w*|more)\b|"
+    r"\b(?:sales?|orders?)\s+(?:boost|increase|improve|grow)\s+(?:panna\w*|seyya\w*|seiya\w*)\b|"
+    # "oru offer idea sollu", "offer suggestion venum"
+    r"\b(?:offers?|discounts?|combos?|posts?|posters?)\s+(?:ideas?|suggestions?|yosanai|tips?)\b|"
+    r"\b(?:ideas?|suggestions?|yosanai|tips?)\s+(?:for\s+)?(?:an?\s+)?(?:offers?|discounts?|combos?|posts?)\b", re.I)
+# a bare "idea sollu" / "suggestion kudu" / "give me ideas"
+BARE_IDEA = re.compile(
+    r"^\s*(?:(?:oru|some|any|nalla|good|konjam)\s+)?(?:ideas?|suggestions?|yosanai|tips?|ஐடியா|யோசனை)\s*"
+    r"(?:sollu\w*|sollalam\w*|kudu\w*|venum|vendum|please|pls|tha|thaa|tharuviya|give|சொல்லு\S*|கொடு\S*)?\s*[?.!]*\s*$|"
+    r"^\s*(?:give|tell|share)\s+(?:me\s+)?(?:some\s+)?(?:ideas?|suggestions?|tips?)\s*[?.!]*\s*$", re.I)
+
+
 def is_advice(text: str) -> bool:
     """'biryani ku offer pottaa eppadi irukkum', 'இதைப் போட்டா எப்படி இருக்கும்', 'sales kammiya irukku enna
     pannalam', 'which dish should I promote': the owner asks for an idea, not for a figure."""
     t = text or ""
-    return bool(_WHAT_IF.search(t) or _BOOST.search(t) or _PROMOTE.search(t))
+    return bool(_WHAT_IF.search(t) or _BOOST.search(t) or _PROMOTE.search(t) or _IDEA.search(t) or BARE_IDEA.search(t))
 
 
 def is_dish_advice(text: str) -> bool:
     """The idea is about a dish or an offer ("biryani ku offer pottaa eppadi irukkum", "which dish should I promote",
     "sales kammiya irukku"), not a general "business improve panna idea" (which every manager answers from its own data)."""
     t = text or ""
-    return bool(_WHAT_IF.search(t) or _PROMOTE.search(t) or re.search(r"\bsales?\b|\bvi[kc]\w*|\bvy?aabaar\w*|விற்பனை|சேல்ஸ்", t, re.I))
+    return bool(_WHAT_IF.search(t) or _PROMOTE.search(t) or _IDEA.search(t) or re.search(r"\bsales?\b|\bvi[kc]\w*|\bvy?aabaar\w*|விற்பனை|சேல்ஸ்", t, re.I))

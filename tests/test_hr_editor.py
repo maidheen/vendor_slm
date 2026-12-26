@@ -82,6 +82,10 @@ def staff_count(vendor: int) -> int:
 def main() -> None:
     before = checksums()
     reset_test_db.main()
+    # the copy follows the real data: a person the tests use as a NEW name (e.g. a "Mani" added in a live demo)
+    # is renamed in the copy only, so every run starts from the same names; ziddu_db is never touched
+    db("ziddu_test").execute("UPDATE employees e JOIN applicants a ON a.employee_id = e.id SET e.name = CONCAT('Zz Demo ', e.id) "
+                              "WHERE a.vendor_id IN (1, 2, 58) AND LOWER(e.name) IN ('mani', 'suhil', 'maidheen', 'dharshini', 'yamuna')")
     # test copy only: one open post per role for vendor 2 (the tests say "cook" and expect one match; newer live posts are not removed from ziddu_db)
     db("ziddu_test").execute("DELETE h FROM hiring_posts h JOIN hiring_posts o ON o.vendor_id=h.vendor_id AND LOWER(o.job_role)=LOWER(h.job_role) "
                              "AND o.is_jobavailable=1 AND o.id<h.id WHERE h.vendor_id=2 AND h.is_jobavailable=1 "

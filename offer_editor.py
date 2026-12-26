@@ -30,7 +30,7 @@ LOG_FILE = os.getenv("SLM_OFFER_LOG") or os.path.join(os.path.dirname(os.path.ab
 OFFER = re.compile(r"\b(offers?|ofer\w*|discount\w*|dicount\w*|thallupadi|deal)\b|தள்ளுபடி|சலுகை|ஆஃபர்", re.I)
 DO = re.compile(r"\b(podu|poda\w*|podu\w*|potu\w*|podunga|create\w*|add|new|pudhu|puthu|set|venum|vendum|kudu|kudunga|"
                 r"pann\w*|make|give|start|launch|run)\b|போடு|கொடு", re.I)
-ASKING = re.compile(r"\b(enna|evlo|ethana|list|show|kaat\w*|active|eppo|when|what|which|how\s+many|irukk?a|irukk?u|"
+ASKING = re.compile(r"\b(maathiri\w*|mathiri\w*|madhiri\w*|maadhiri\w*|ideas?|suggest\w*|yosanai|tips?|kind|type|podalama\w*|eppadi|epdi|boost\w*|enna|evlo|ethana|list|show|kaat\w*|active|eppo|when|what|which|how\s+many|irukk?a|irukk?u|"
                     r"yaaru|ethu|edhu|status|expire\w*|mudi\w*)\b|\?|என்ன|எவ்வளவு", re.I)
 HOWTO = re.compile(r"\b(eppadi|epadi|epdi|eppdi|epudi|how)\b|எப்படி", re.I)
 PERCENT = re.compile(r"(\d{1,2}(?:\.\d)?)\s*(%|percent\w*|per\s*cent|sathaveetham|sadhaveedham)|சதவீத", re.I)

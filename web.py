@@ -396,7 +396,11 @@ class Handler(BaseHTTPRequestHandler):
                 text = str(req.get("text") or "")[:2000].strip()
                 lang = "ta" if str(req.get("lang") or "").startswith("ta") else "en"
                 try:
-                    return self._send(200, {"text": voice_stt.normalize(text, lang)})
+                    import tanglish_normalizer
+                    clean = voice_stt.normalize(text, lang)
+                    # repaired: a known mishearing was fixed ("செய்து ஆயிருக்கு" -> "sales evlo aayirukku"), so the page
+                    # shows what it understood
+                    return self._send(200, {"text": clean, "repaired": tanglish_normalizer.repair_voice(text) != text})
                 except Exception:
                     return self._send(200, {"text": text})
 

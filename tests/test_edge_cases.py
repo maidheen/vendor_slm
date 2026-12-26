@@ -1434,6 +1434,9 @@ def main():
     print("\n===== handoff to the right manager / new job post (always answered No) =====")
     for label, answer, check in handoff_job_tests():
         record(label, answer, check)
+    print("\n===== business ideas from the vendor's own sales + Tamil voice mishearings =====")
+    for label, answer, check in idea_voice_tests():
+        record(label, answer, check)
     after = hr_checksum()
     record("ziddu_db HR tables unchanged by the whole run", "unchanged" if after == HR_BEFORE else f"changed: {after}",
            lambda a: (a == "unchanged", a))
@@ -1465,6 +1468,46 @@ def hr_checksum():
 
 
 HR_BEFORE = hr_checksum()
+
+
+def idea_voice_tests():
+    """'entha maathiri offer podalam', 'idea sollu', 'epdi sales boost pannalam': a real idea from this vendor's best
+    seller and slow dishes (Sales tab; the other tabs hand it over), never a post count or 'not in Ziddu data'.
+    Garbled Tamil voice text is repaired before routing."""
+    import voice_stt
+    out = []
+    bad = re.compile(r"\b(posts? irukku|not in (?:the )?ziddu|ziddu data la illa|menu la illa|section-la irukku)\b", re.I)
+
+    def idea(a, s):
+        ok = bool(re.search(r"star dish|top dish|idea|offer", a, re.I)) and bool(re.search(r"\d", a)) and not bad.search(a)
+        return ok and "poster" in a.lower(), "a data-backed idea with a poster offer"
+    for q in ["entha maathiri offer podalam?", "entha maathiri offer podalam", "idea sollu", "epdi sales boost pannalam?",
+              "offer post podalam entha maathiri podalam?", "what kind of offer should I run", "how to increase my sales"]:
+        s = Secretary(2, "sales")
+        a = s.ask(q)
+        out.append((f"[sales idea] {q}", a, lambda a, s=s: idea(a, s)))
+    for role in ("secretary", "hr", "accounting", "admin"):
+        for q in ["entha maathiri offer podalam", "idea sollu", "epdi sales boost pannalam?"]:
+            s = Secretary(2, role)
+            a = s.ask(q)
+            out.append((f"[{role} idea] {q} -> Sales", a + f" [switch_to={s.switch_to}]",
+                        lambda a: (a.endswith("[switch_to=sales]") and not bad.search(a), "handed to Sales for the idea")))
+    s = Secretary(2, "secretary")
+    a = s.ask("oru offer podu")
+    out.append(("[secretary] 'oru offer podu' still creates an offer", a + f" [switch_to={s.switch_to}]",
+                lambda a: (a.endswith("[switch_to=None]") and "dish" in a.lower(), "offer flow, not advice")))
+    s.ask("cancel")
+    for role, heard, rx in [("sales", "செய்து ஆயிருக்கும்னு சொல்லுவாஸ்டு", r"Rs\.[\d,]+"),
+                            ("sales", "ஆமாம் போடலாம் எந்த மாதிரியை", r"star dish|idea"),
+                            ("sales", "பாய் சொல்லலாம்", r"star dish|idea"),
+                            ("hr", "யார் யாரெல்லாம் அப்படியே காண் சொல்ல முடியுமா", r"staff \(\d+\)"),
+                            ("secretary", "ஆஃப் போஸ்ட் போடலாம்", r"poster")]:
+        s = Secretary(2, role)
+        n = voice_stt.normalize(heard, "ta")
+        a = s.ask(n)
+        out.append((f"[{role} voice] {heard} -> {n}", a,
+                    lambda a, rx=rx: (bool(re.search(rx, a, re.I)) and not bad.search(a), f"expected /{rx}/")))
+    return out
 
 
 def handoff_job_tests():

@@ -2126,7 +2126,8 @@ class Secretary:
         typed = tanglish_normalizer.from_tamil_script(question)
         if not (smalltalk.is_advice(question) or smalltalk.is_advice(typed)):
             return None
-        if self.role != "sales" and not (smalltalk.is_dish_advice(question) or smalltalk.is_dish_advice(typed)):
+        bare_idea = bool(smalltalk.BARE_IDEA.search(question) or smalltalk.BARE_IDEA.search(typed))
+        if self.role != "sales" and not bare_idea and not (smalltalk.is_dish_advice(question) or smalltalk.is_dish_advice(typed)):
             return None        # "business improve panna idea": this manager's own insight (warmth) answers it
         lang = self._talk_lang(question)
         self.last_lang = lang

@@ -368,6 +368,58 @@ def has_ta_loanword(text: str) -> bool:
     return bool(_media_guesses(text))
 
 
+# ---------------------------------------------------------------- browser / Whisper voice mishearings (Tamil script)
+# Spoken Tanglish that speech-to-text writes as different, real Tamil words. Each rule needs the words AROUND the
+# misheard one ("செய்து" alone is the ordinary word "did"; only "செய்து ஆயிருக்கு" is "sales aayirukku"), so plain
+# Tamil sentences are never rewritten.
+_VC = lambda pairs: tuple((re.compile(rx), out) for rx, out in pairs)
+# a sure sign of a mishearing (the words around it make it one)
+VOICE_TRIGGERS = _VC((
+    # "sales aayirukku sollu" -> "செய்து ஆயிருக்கும்னு சொல்லுவாஸ்டு"
+    (r"(?:செய்து|சேல்ஸ்|சேல்)\s*(?=ஆயிருக்கு|ஆகிருக்கு|ஆச்சு)", "sales evlo "),
+    (r"(?:செய்து|சேல்ஸ்|சேல்)\s*(?=எவ்வளவு|எவ்ளோ|எவ்வளோ)", "sales "),
+    (r"சொல்லுவாஸ்டு|சொல்லுவாஸ்ட்|சொல்லுவாஸ்|சொல்லுவாஸா|சொல்லுபாஸ்", "sollu"),
+    # "offer podalam entha maathiri" -> "ஆமாம் போடலாம் எந்த மாதிரியை"; "offer post" -> "ஆஃப் போஸ்ட்" / "ஆப் போஸ்ட்"
+    (r"ஆமாம்\s*(?=போடலாம்\S*\s*எந்த\s*மாதிரி|போடலாமா\S*\s*எந்த\s*மாதிரி)", "offer "),
+    (r"(?:ஆஃப்|ஆப்|ஆப்ப்|ஆஃபு|ஆபு)\s*(?=போஸ்ட்|போஸ்டர்|போஸ்ட)", "offer "),
+    # "idea sollalam" -> "பாய் சொல்லலாம்" (a whole short sentence only: "பாய்" is also "mat" / "bye")
+    (r"^\s*(?:ஐடியா|பாய்|ஐடியால்)\s*சொல்லலாம்\S*\s*$", "idea sollalam"),
+    # "yaar yaar ellaam irukkaanga" -> "யார் யாரெல்லாம் அப்படியே காண் சொல்ல முடியுமா"
+    (r"(?<=யாரெல்லாம்)\s*அப்படியே\s*காண்\S*", " irukkaanga list"),
+))
+# the rest of such a sentence (only after a trigger: alone these are ordinary Tamil words)
+VOICE_FOLLOW = _VC((
+    (r"ஆயிருக்கும்னு|ஆயிருக்குன்னு|ஆயிருக்கும்|ஆயிருக்கு", "aayirukku"),
+    (r"போஸ்டர்\S*", "poster"), (r"போஸ்ட்\S*|போஸ்ட", "post"),
+    (r"போடலாமா", "podalama"), (r"போடலாம்", "podalam"),
+    (r"எந்த\s*மாதிரி\S*", "entha maathiri"),
+    (r"ஐடியா\S*", "idea"),
+    (r"யார்\s*யாரெல்லாம்", "yaar yaar ellaam"),
+    (r"சொல்ல\s*முடியுமா\S*", "sollu"),
+))
+
+
+def repair_voice(text: str) -> str:
+    """Known speech-to-text mishearings in Tamil script -> the Tanglish that was said:
+        "செய்து ஆயிருக்கும்னு சொல்லுவாஸ்டு"            -> "sales aayirukku sollu"
+        "ஆமாம் போடலாம் எந்த மாதிரியை"                  -> "offer podalam entha maathiri"
+        "யார் யாரெல்லாம் அப்படியே காண் சொல்ல முடியுமா" -> "yaar yaar ellaam irukkaanga list sollu"
+    Text with no such phrase comes back unchanged. When something was repaired, the rest of the sentence is written
+    in Latin too, so it reads as one Tanglish sentence."""
+    t = text or ""
+    if not _TA_WORD.search(t):
+        return t
+    out = t
+    for rx, rep in VOICE_TRIGGERS:
+        out = rx.sub(rep, out)
+    if out == t:
+        return t
+    for rx, rep in VOICE_FOLLOW:
+        out = rx.sub(rep, out)
+    out = _TA_WORD.sub(lambda m: _ta_word(m.group(0)) or _romanize(m.group(0)), out)
+    return re.sub(r"\s{2,}", " ", out).strip()
+
+
 def from_tamil_script(text: str) -> str:
     """Tanglish spoken / written in Tamil script -> Latin Tanglish:
         "எனக்கு ஆஃபர் போஸ்ட் கிரியேட் பண்ணு" -> "enakku offer poster create pannu"
@@ -376,10 +428,14 @@ def from_tamil_script(text: str) -> str:
     it is, because the assistant reads (and answers) pure Tamil natively."""
     # Whisper sometimes writes the "f" sound with the Arabic letter ف inside a Tamil word ("ஆفர்" = ஆஃபர்)
     t = re.sub(r"ف", "ஃப", text or "")
-    if not _TA_WORD.search(t) or not has_ta_loanword(t):
+    fixed = repair_voice(t)                  # known voice mishearings first ("செய்து ஆயிருக்கு" -> "sales evlo aayirukku")
+    if fixed != t:
+        out = fixed                          # already all Latin
+    elif not _TA_WORD.search(t) or not has_ta_loanword(t):
         return text or ""
-    guesses = _media_guesses(t)
-    out = _TA_WORD.sub(lambda m: _ta_word(m.group(0)) or guesses.get(m.group(0)) or _romanize(m.group(0)), t)
+    else:
+        guesses = _media_guesses(t)
+        out = _TA_WORD.sub(lambda m: _ta_word(m.group(0)) or guesses.get(m.group(0)) or _romanize(m.group(0)), t)
     # "offer post" / "post create pannu" spoken for a poster -> "poster"; a job post stays "job post"
     if not re.search(r"\b(job|jobs|vela|velai|hiring|vacancy)\b", out, re.I):
         out = re.sub(r"\b(offer|discount|dish|biryani|dosa|video)(\s+)post\b", r"\1\2poster", out, flags=re.I)

@@ -18,3 +18,6 @@ logs/
 # ^ the small text Modelfile that builds ziddu-tanglish from the .gguf is kept
 *.safetensors
 training/outputs/
+
+# learned speech fixes come from a shop's own voice transcripts: kept local
+data/learned_speech_fixes.json

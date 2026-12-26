@@ -63,5 +63,84 @@ class TestEchoAndHallucination(unittest.TestCase):
             self.assertTrue(V._hallucination(junk, None), junk)
 
 
+class TestSpeechLearning(unittest.TestCase):
+    """speech_learn: only verified, recurring corrections are learned, and fix_speech applies them as whole words."""
+
+    def setUp(self):
+        import importlib
+        import os
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["SLM_VOICE_LOG_DIR"] = self.tmp.name
+        os.environ["SLM_SPEECH_FIXES"] = str(Path(self.tmp.name) / "fixes.json")
+        import speech_learn
+        self.SL = importlib.reload(speech_learn)
+        V._LEARNED.update(mtime=None, rx=None, map={})
+
+    def tearDown(self):
+        import os
+        os.environ.pop("SLM_VOICE_LOG_DIR", None)
+        os.environ.pop("SLM_SPEECH_FIXES", None)
+        import importlib
+        import speech_learn
+        importlib.reload(speech_learn)
+        V._LEARNED.update(mtime=None, rx=None, map={})
+        self.tmp.cleanup()
+
+    def _log(self, cleaned, sent, n=1):
+        for _ in range(n):
+            self.SL.log_transcript({"heard": cleaned, "cleaned": cleaned, "sent": sent, "engine": "browser", "lang": "ta-IN"})
+
+    def test_three_same_corrections_are_learned(self):
+        self._log("inniku salsu evlo", "inniku sales evlo", 3)
+        self.assertEqual(self.SL.learn(self.SL.read_log(), protected=set()), {"salsu": "sales"})
+
+    def test_two_are_not_enough(self):
+        self._log("inniku salsu evlo", "inniku sales evlo", 2)
+        self.assertEqual(self.SL.learn(self.SL.read_log(), protected=set()), {})
+
+    def test_inconsistent_corrections_are_not_learned(self):
+        self._log("salsu kaattu", "sales kaattu", 3)
+        self._log("salsu kaattu", "staff kaattu", 2)
+        self.assertEqual(self.SL.learn(self.SL.read_log(), protected=set()), {})
+
+    def test_real_words_are_never_learned(self):
+        self._log("biryani price evlo", "dosa price evlo", 4)           # a different dish, not a mishearing
+        self.assertEqual(self.SL.learn(self.SL.read_log(), protected={"biryani"}), {})
+        self._log("vadai venum", "vadai venum", 3)                        # "vadai" is also sent as it is
+        self._log("vadai price", "dosa price", 3)
+        self.assertNotIn("vadai", self.SL.learn(self.SL.read_log(), protected=set()))
+
+    def test_unrelated_messages_and_numbers_are_ignored(self):
+        self._log("inniku sales evlo", "staff list kaattu yaaru varala", 5)   # a new question
+        self._log("10 percent offer", "20 percent offer", 4)
+        self.assertEqual(self.SL.learn(self.SL.read_log(), protected=set()), {})
+
+    def test_tamil_mishearing_learned_and_applied(self):
+        self._log("இன்னிக்கு செல்ஸ் எவ்வளவு", "இன்னிக்கு சேல்ஸ் எவ்வளவு", 3)
+        fixes = self.SL.learn(self.SL.read_log(), protected=set())
+        self.assertEqual(fixes, {"செல்ஸ்": "சேல்ஸ்"})
+        self.SL.save_fixes(fixes)
+        self.assertEqual(V.fix_speech("இன்னிக்கு செல்ஸ் எவ்வளவு", "ta"), "inniku sales evlo")
+        self.assertEqual(V.fix_speech("நான் வேலை செய்து முடித்தேன்", "ta"), "நான் வேலை செய்து முடித்தேன்")
+
+    def test_fix_speech_whole_words_only(self):
+        self.SL.save_fixes({"salsu": "sales"})
+        self.assertEqual(V.fix_speech("salsu evlo", "en"), "sales evlo")
+        self.assertEqual(V.fix_speech("salsuvaa", "en"), "salsuvaa")
+        self.assertEqual(V.fix_speech("inniku galla evlo", "en"), "inniku galla evlo")
+
+    def test_saved_fixes_are_kept(self):
+        self.SL.save_fixes({"salsu": "sales"})
+        self.SL.save_fixes({"staf": "staff"})
+        self.assertEqual(self.SL.load_fixes(), {"salsu": "sales", "staf": "staff"})
+
+    def test_log_is_text_only(self):
+        self.SL.log_transcript({"heard": "a", "cleaned": "a", "sent": "b", "audio": "RIFF....", "phone": "9876543210"})
+        e = self.SL.read_log()[0]
+        self.assertNotIn("audio", e)
+        self.assertNotIn("phone", e)
+
+
 if __name__ == "__main__":
     unittest.main()

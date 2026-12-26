@@ -349,7 +349,7 @@ def _transcribe_now(audio: bytes, lang: str | None = None, vendor_id: int | None
                 break
             rejected = rejected or bool(text)
             text = ""
-    out.update(text=normalize(text, info.language), language=info.language, seconds=round(time.time() - t0, 2),
+    out.update(text=fix_speech(text, info.language), heard=text, language=info.language, seconds=round(time.time() - t0, 2),
                model=_loaded_name)
     if not text:
         out["reason"] = "noise" if rejected else "no_words"
@@ -399,6 +399,35 @@ _SPELLING = {
     "irukku": "irukku", "iruku": "irukku", "irukka": "irukka", "iruka": "irukka", "leve": "leave", "lave": "leave",
     "praise": "price", "sails": "sales", "salry": "salary", "staffs": "staff",
 }
+
+
+_LEARNED: dict = {"mtime": None, "rx": None, "map": {}}
+
+
+def _learned() -> tuple:
+    """The fixes speech_learn.py verified (data/learned_speech_fixes.json), re-read when the file changes."""
+    import speech_learn
+    try:
+        m = speech_learn.FIXES_FILE.stat().st_mtime
+    except OSError:
+        m = None
+    if m != _LEARNED["mtime"]:
+        fixes = speech_learn.load_fixes() if m else {}
+        rx = re.compile(r"(?<![\w\u0B80-\u0BFF])(" + "|".join(sorted(map(re.escape, fixes), key=len, reverse=True))
+                        + r")(?![\w\u0B80-\u0BFF])", re.I) if fixes else None
+        _LEARNED.update(mtime=m, rx=rx, map=fixes)
+    return _LEARNED["rx"], _LEARNED["map"]
+
+
+def fix_speech(text: str, language: str | None = None) -> str:
+    """Every cleanup for recognized speech (browser or faster-whisper): the learned mishearings of this shop's
+    vendors (whole words only), then the known Tamil-script repairs and Whisper spellings (normalize)."""
+    if not text:
+        return text
+    rx, fixes = _learned()
+    if rx:
+        text = rx.sub(lambda m: fixes.get(m.group(0).lower(), m.group(0)), text)
+    return normalize(text, language)
 
 
 def normalize(text: str, language: str | None) -> str:

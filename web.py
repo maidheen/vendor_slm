@@ -397,12 +397,24 @@ class Handler(BaseHTTPRequestHandler):
                 lang = "ta" if str(req.get("lang") or "").startswith("ta") else "en"
                 try:
                     import tanglish_normalizer
-                    clean = voice_stt.normalize(text, lang)
+                    clean = voice_stt.fix_speech(text, lang)
                     # repaired: a known mishearing was fixed ("செய்து ஆயிருக்கு" -> "sales evlo aayirukku"), so the page
                     # shows what it understood
                     return self._send(200, {"text": clean, "repaired": tanglish_normalizer.repair_voice(text) != text})
                 except Exception:
                     return self._send(200, {"text": text})
+
+            if self.path == "/api/stt/log":
+                # one voice message as text (never audio): heard -> cleaned -> what was finally sent. A vendor's
+                # corrections teach speech_learn.py the shop's recurring mishearings.
+                key = self.headers.get("X-API-Key", "")
+                if not (DEV or hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode())):
+                    return self._send(401, {"error": "Invalid or missing X-API-Key."})
+                req = self._json()
+                if str(req.get("sent") or "").strip():
+                    import speech_learn
+                    speech_learn.log_transcript(req)
+                return self._send(200, {"ok": True})
 
             if self.path.split("?")[0] == "/api/stt":
                 # recorded mic audio (webm / ogg / wav; raw body or multipart field "audio") -> {"text": ...}

@@ -1624,3 +1624,70 @@ def business_facts(cur) -> tuple[str, set[float]]:
     text = "\n".join(lines)
     nums = {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
     return text, nums
+
+
+# ---------------------------------------------------------------- offer ideas (Personal Secretary)
+def _clean_dish(name: str) -> str | None:
+    """A menu name fit to say back ("Biryani. It's not accurate vi. But..." is test junk: skipped)."""
+    n = re.sub(r"\s*[$₹]\s*$", "", (name or "").strip())
+    if not n or len(n) > 40 or len(n.split()) > 4 or re.search(r"[.?!:,;]|#|\$", n) or n[0].islower():
+        return None
+    return n
+
+
+def offer_ideas(cur) -> list[dict]:
+    """Offer ideas from the Personal Secretary's own data (menu + offers), best first, one dish each:
+    a dish whose offer just ended, a bestseller with no offer, the costliest dish, a dish never on offer.
+    -> [{"dish", "pct", "why": (en, ta, tg)}]"""
+    menu = _rows(cur, "SELECT id, product_name, price, COALESCE(is_bestseller, 0) FROM menu_items "
+                      "WHERE COALESCE(is_available, 1) = 1 ORDER BY id")
+    menu = [(int(i), _clean_dish(n), float(p or 0), int(b or 0)) for i, n, p, b in menu]
+    menu = [m for m in menu if m[1]]
+    if not menu:
+        return []
+    if not menu:
+        return []
+    live = {int(r[0] or 0) for r in _rows(cur, f"SELECT offer_target_id FROM offers WHERE offer_target_type = 'item' AND {OFFER_LIVE}")}
+    live_cats = {int(r[0] or 0) for r in _rows(cur, f"SELECT offer_target_id FROM offers WHERE offer_target_type = 'category' AND {OFFER_LIVE}")}
+    cat_of = {int(i): int(c or 0) for i, c in _rows(cur, "SELECT id, menu_category_id FROM menu_items")}
+    live_names = {(n or "").strip().lower() for i, n, *_ in menu if i in live or cat_of.get(i) in live_cats}
+    ever = {}
+    for tid, val, otype, end in _rows(cur, f"SELECT offer_target_id, offer_value, offer_type, validity_to + {IST} FROM offers "
+                                           f"WHERE offer_target_type = 'item' AND NOT {OFFER_LIVE} ORDER BY validity_to DESC"):
+        try:
+            v = json.loads(val or "{}")
+            num = float(v.get("percentage") or v.get("value") or 0) if isinstance(v, dict) else float(v or 0)
+        except (ValueError, TypeError):
+            num = 0.0
+        ever.setdefault(int(tid or 0), (num, otype, end))
+    out, seen = [], set()
+
+    def add(m, pct, why):
+        if m[1].lower() in seen or m[1].strip().lower() in live_names:
+            return
+        seen.add(m[1].lower())
+        out.append({"dish": m[1], "pct": int(pct), "why": why})
+
+    for m in menu:                                     # an offer that just ended: run it again
+        if m[0] in ever:
+            val, otype, end = ever[m[0]]
+            pct = val if otype == "percentage" and 5 <= val <= 30 else 15
+            d = f"{end:%d %b}" if end else ""
+            add(m, pct, (f"Your last offer on {m[1]} ended on {d}.", f"{m[1]} க்கு போட்ட ஆஃபர் {d} அன்று முடிஞ்சுது.",
+                         f"{m[1]} ku potta offer {d} la mudinjuduchu."))
+            break
+    for m in menu:                                     # a bestseller with nothing running
+        if m[3]:
+            add(m, 10, (f"{m[1]} is marked as your bestseller.", f"{m[1]} உங்க பெஸ்ட்செல்லர்.", f"{m[1]} unga bestseller."))
+            break
+    for m in sorted(menu, key=lambda m: -m[2])[:1]:   # the costliest dish: an offer makes people try it
+        add(m, 15, (f"{m[1]} is your costliest dish (Rs.{_money(m[2])}) - an offer gets people to try it.",
+                    f"{m[1]} உங்க விலை அதிகமான டிஷ் (ரூ.{_money(m[2])}) - ஆஃபர் போட்டா நிறைய பேர் ட்ரை பண்ணுவாங்க.",
+                    f"{m[1]} unga costly dish (Rs.{_money(m[2])}) - offer pottaa neraya per try pannuvaanga."))
+    for m in menu:                                     # never on offer yet
+        if m[0] not in ever:
+            add(m, 10, (f"{m[1]} has never had an offer.", f"{m[1]} க்கு இதுவரை ஆஃபர் போட்டதில்லை.",
+                        f"{m[1]} ku idhuvaraikkum offer pottadhe illa."))
+            if len(out) >= 4:
+                break
+    return out[:4]

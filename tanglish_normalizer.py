@@ -243,6 +243,19 @@ TA_LOANWORDS: dict[str, str] = {
     "தோசா": "dosa", "மசாலா": "masala", "இட்லி": "idli", "பரோட்டா": "parotta", "புரோட்டா": "parotta", "வடை": "vada",
     "பூரி": "poori", "பானிபூரி": "pani poori", "ஃப்ரைட்": "fried", "ரைஸ்": "rice", "நூடுல்ஸ்": "noodles", "ஜூஸ்": "juice",
     "டீ": "tea", "காபி": "coffee", "பிஷ்": "fish", "ஃபிஷ்": "fish", "எக்": "egg", "பனீர்": "paneer",
+    # the vendor's 50 Secretary questions (2026-12-27)
+    "பன்னீர்": "paneer", "பட்டர்": "butter", "ஜீரா": "jeera", "தம்": "dum", "சுக்கா": "sukka", "ஃபேமிலி": "family",
+    "ஸ்பெஷல்": "special", "ஸ்பெஷலா": "special", "வீக்கெண்ட்": "weekend", "டிபன்": "tiffin", "லஞ்ச்": "lunch",
+    "காம்போ": "combo", "ரெடி": "ready", "அவுட்": "out", "ஆஃப்": "of", "இன்": "in", "ஓபன்": "open", "ஓப்பன்": "open",
+    "ஓபன்ல": "open", "க்ளோஸ்": "close", "குளோஸ்": "close", "டைமிங்": "timing", "டைமிங்கை": "timing",
+    "லேண்ட்மார்க்": "landmark", "ஏரியா": "area", "ஏரியால": "area la", "கேட்டகிரி": "category", "கேட்டகிரில": "category la",
+    "கேட்டகிரியை": "category", "கேட்டகரி": "category", "ஸ்டார்ட்டர்ஸ்": "starters", "ஸ்டார்ட்டர்": "starter",
+    "ட்ரிங்க்ஸ்": "drinks", "டிரிங்க்ஸ்": "drinks", "ஐட்டம்": "item", "ஐட்டத்தை": "item", "ஐட்டங்கள்": "items",
+    "வியூஸ்": "views", "லைக்ஸ்": "likes", "போஸ்ட்ஸ்க்கு": "posts ku", "போன்": "phone", "நம்பர்": "number",
+    "கால்": "call", "மேப்": "map", "லொகேஷன்": "location", "லோகேஷன்": "location", "ரெஸ்டாரண்டா": "restaurant ah",
+    "ஃபுட்": "food", "ஸ்டாலா": "stall ah", "ஆக்டிவா": "active", "லைசென்ஸ்": "license", "ஸ்டாக்ல": "stock la",
+    "வெஜ்": "veg", "கம்மியான": "cheap", "மெனுவிலயே": "menu la", "விலையில": "price la", "உணவுக்": "food",
+    "கேட்டகிரியைப்": "category", "கேட்டகிரியை": "category", "நான்-வெஜ்": "non veg", "கிரேவியை": "gravy", "ஆஃபரை": "offer", "ஆஃபர்ல": "offer la", "டைமிங்-ஐ": "timing", "நைட்": "night",
 }
 # everyday Tamil words -> the usual Tanglish spelling (only used once a sentence is known to be Tanglish)
 TA_COMMON: dict[str, str] = {
@@ -259,6 +272,13 @@ TA_COMMON: dict[str, str] = {
     "இல்லை": "illa", "பத்து": "10", "இருபது": "20", "ஐம்பது": "50", "நூறு": "100", "ரெண்டு": "rendu", "ரெண்டும்": "rendum",
     "சம்பளம்": "salary", "லாபம்": "profit", "தமிழ்": "tamil", "சதவீதம்": "percent", "ரூபாய்": "rupees",
     "ரூபா": "rupees", "க்கு": "ku", "கு": "ku", "ல": "la", "பேரு": "peru", "பெயர்": "peyar", "புது": "pudhu", "புதுசா": "pudhusa",
+    # menu changes said in Tamil: "விலையை ₹260-ஆ மாத்து", "சேர்த்துடு", "ஏத்தி வை", "தீர்ந்துடுச்சு"
+    "விலை": "price", "விலையை": "price", "மாத்து": "change", "மாத்த": "change", "மாற்று": "change", "சேர்த்துடு": "add pannu",
+    "சேர்த்திடு": "add pannu", "சேர்க்கணும்": "add pannanum", "சேர்": "add", "ஏத்தி": "increase", "ஏத்து": "increase",
+    "குறைச்சு": "reduce", "குறை": "reduce", "தீர்ந்துடுச்சு": "out of stock", "தீர்ந்துபோச்சு": "out of stock",
+    "ஆக்கிடு": "pannu", "வை": "vai", "மொத்தம்": "motham", "ஞாயிற்றுக்கிழமை": "sunday", "வித்தியாசம்": "difference",
+    "என்னென்ன": "ennenna", "திரும்பவும்": "again", "பழைய": "old", "மெனுவிலிருந்து": "menu la irundhu",
+    "மெனுல": "menu la", "மெனுவில": "menu la", "மெனுவில்": "menu la",
 }
 _TA_SUFFIXES = (("க்கு", " ku"), ("ுக்கு", "u ku"), ("கு", " ku"), ("ல", " la"), ("லே", " la"), ("ோட", " oda"),
                 ("ஓட", " oda"), ("ஸ", ""))
@@ -600,6 +620,9 @@ SUFFIX_TOKEN = re.compile(r"^(?:ukkuu|ukku|kkuu|kuu|kku|uku|oda|odu|ku|la|le|um|
 # Latin (Tanglish typed or heard): (pattern, replacement). Only shapes that are never meant as written.
 _VOICE_WORDS = [
     (r"\b(?:redi|readi|reddy|readyaa|readya|ready\s*aa)\b", "ready"),
+    # "veediyokkal", "vidiyo", "vediyo", "veedio" = video; "postar", "bostar", "posttar" = poster
+    (r"\b(?!videos?\b)v[ie]{1,2}d[iey]{1,2}y?o\w*", "video"),
+    (r"\b(?!posters?\b)[pb]ost+[ae]r\w*", "poster"),
     (r"^\s*ran\b(?=\s+(?:offer|poster|video|dish|item|discount))|\bran\b(?=\s+(?:offer|poster|video|discount)\b)", "oru"),
     (r"\blisd\w*laam\b|\blist\w*laam\b|\blistellaam\b", "list ellaam"),
     (r"\blisd\w*|\blistt\w*|\blistai\w*|\blistu\b|\blistum\b", "list"),

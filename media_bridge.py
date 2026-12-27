@@ -613,7 +613,9 @@ _FILLER = re.compile(
     r"tamil|english|tanglish|format|portrait|square|story|stories|status|vertical|language|nga|da|ah|um|and|new|"
     r"free|flat|ah|dhaan|than|um|both|rendum|also|plus|"
     # talk around the request: "ippo ennukuu panipuri video create panni tha" -> "panipuri"
-    r"ippo|ipo|ippa|ippove|innaiku|inniku|enaku|ennaku|enakku|ennakku|ennuku|ennukku|ennukuu|enukku|enakuu|"
+    r"mathiyam|madhiyam|lunch|dinner|breakfast|time|timeku|ethaavathu|edhavadhu|edhaavadhu|ethavathu|mudiyumaa|mudiyuma|mudiyum|"
+    r"ippo|ipo|ippa|ippove|ippothu|ippodhu|ippoth|ippavum|ippodu|atha|adha|adhai|athai|create|kekkuren|kekuren|aidiyaa|aidiya|unkitta|onkitta|ungakitta|ungkitta|kitta|"
+    r"innaiku|inniku|enaku|ennaku|enakku|ennakku|ennuku|ennukku|ennukuu|enukku|enakuu|"
     r"bro|boss|anna|naa|na|naan|nan|panni|pannitu|pannittu|pannithaa|panniththaa|pannitha|panniththa|tha|thaa|thaanga|thanga|tharu|tharuva|tharen|kodu|"
     r"idhukku|idhuku|ithukku|ithuku|adhukku|adhuku|athukku|athuku|indha|intha|andha|antha|konjam|seekiram|now|just|"
     # conversation, never a dish: "ippo namma offer podalaamaa?", "new offer podalaam", "oru offer kodu"
@@ -907,11 +909,25 @@ class OfferMediaFlow:
         if cmd.get("dish"):
             out = self._take_dish(cmd["dish"], lang)
             if out:
-                return out
+                return self._heard(out, lang)
         elif last_dish:
             self.pending.update(suggest=last_dish, waiting="dish")
             return {"text": self._suggest_text(last_dish, lang)}
-        return self._next(lang)
+        return self._heard(self._next(lang), lang)
+
+    def _heard(self, out: dict, lang: str) -> dict:
+        """Say back what was understood from ONE sentence ("Naan purinjadhu: Mutton Biryani - 20% - video"), so a
+        misheard voice request is caught at once. Only when two or more parts were heard, and only on a question."""
+        p = self.pending or {}
+        parts = [x for x in (p.get("dish"), offer_label(p) or None,
+                             {"poster": "poster", "video": "video", "both": "poster + video"}.get(p.get("kind"))) if x]
+        if len(parts) < 2 or not out or not out.get("text") or out.get("cancelled"):
+            return out
+        line = " - ".join(parts)
+        head = _t(lang, f"I understood: {line}.", f"நான் புரிஞ்சுக்கிட்டது: {line}.", f"Naan purinjadhu: {line}.")
+        tail = _t(lang, ' (Not right? Just say it again, or "cancel".)', ' (தப்புன்னா மறுபடி சொல்லுங்க, இல்ல "cancel".)',
+                  ' (Thappunaa thirumba sollunga, illa "cancel".)')
+        return dict(out, text=f"{head}{tail}\n{out['text']}")
 
     def _menu_dish_in(self, text: str, dish: str) -> str:
         """'Chicken Biryani 20 Parsandejnu Vassu Panniththaa' is not a dish: when the leftover words are not on the

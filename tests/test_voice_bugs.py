@@ -77,9 +77,11 @@ class TestDemoSentences(unittest.TestCase):
         self.assertIn("கேக்குது", a)
         _, a = self.ask("secretary", "ran offer podalaam.")
         self.assertNotIn("'Ran'", a)
+        # an offer idea: the Secretary suggests one from its own menu / offers and waits for Yes / No (2026-12-27)
         for q in ["vera enna offer podalaam vaangkitta.", "வேற என்ன ஆஃபோர்ட் போடலாம்? சஜெஷன்ஸ் சொல்லு."]:
             s, a = self.ask("secretary", q)
-            self.assertEqual(s.switch_to, "sales", q)
+            self.assertRegex(a, r"Pannalaam boss|பண்ணலாம்!", q)
+            self.assertTrue(s.awaiting_confirm, q)
         for q in ["enakku chicken biryani offer poster redi pannu.", "parotta ku offer video redi pannu."]:
             _, a = self.ask("secretary", q)
             self.assertNotIn("Redi", a, q)

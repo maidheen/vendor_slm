@@ -140,7 +140,10 @@ def tamil_figure(a, s):
 
 
 def asks_dish(a, s):
-    return bool(re.search(r"endha dish|which dish|எந்த", a, re.I)) and "puriyala" not in a.lower(), "must ask the dish"
+    # or (since 2026-12-27) suggests one dish from the menu and asks Yes / No: "... ku 15% offer poster podalaama?"
+    suggested = bool(re.search(r"Pannalaam boss|பண்ணலாம்!|let's do one", a)) and s.awaiting_confirm
+    return (bool(re.search(r"endha dish|which dish|எந்த", a, re.I)) or suggested) and "puriyala" not in a.lower(), \
+        "must ask the dish (or suggest one)"
 
 
 def asks_offer(a, s):
@@ -198,9 +201,9 @@ def conversations():
         ("sales", [("which dish should I promote?", advice), ("aama", goes_to("secretary"))]),
         ("secretary", [(f"{sw_dish} ku offer poster create pannu", asks_offer), ("cancel", cancelled)]),
         # ---- conversational filler never becomes a dish name; restarts and corrections mid-flow
-        ("secretary", [("ippo namma offer podalaamaa?", both(asks_dish, lacks("Namma", "Podalaam"))),
+        ("secretary", [("ippo namma offer podalaamaa?", both(asks_dish, lacks("Namma ", "Podalaamaa -", "Podalaam -", "Podalaam'"))),
                        ("cancel", cancelled)]),
-        ("secretary", [("new offer podalaam", both(asks_dish, lacks("Podalaam"))), ("cancel", cancelled)]),
+        ("secretary", [("new offer podalaam", both(asks_dish, lacks("Podalaam -", "Podalaam'"))), ("cancel", cancelled)]),
         ("secretary", [("oru offer kodu", lacks("Kodu", "unga menu la illa")), ("cancel", cancelled)]),
         ("secretary", [("offer create pannu", asks_dish), ("Chicken biriyani", either(asks_offer, has("Poster create pannava"))),
                        ("illa, new offer podalaam", restarted), ("cancel", cancelled)]),

@@ -396,10 +396,55 @@ CASUAL = [
 _CASUAL = [(re.compile(p, re.I), r) for p, r in CASUAL]
 
 
+# Tamil-script questions read as Latin Tanglish (Personal Secretary, the vendor's own 50 questions, 2026-12-27).
+# Kept apart from _CASUAL: loose on purpose, so they only run on text that came from Tamil script.
+_TA_LATIN = [(re.compile(rx, re.I), rep) for rx, rep in [
+    # "mutton biryani irukka, price enna" -> "is it on the menu" answer, which gives the price and stock too
+    (r"^\s*(.+?)\s+irukk?a\s*[,.?]?\s*(?:price|vilai|rate)\s+(?:enna|evlo|evvalavu)\s*\??\s*$",
+     lambda m: f"{m.group(1)} available ah"),
+    (r"^\s*enakku\s+(?:intha|indha)\s+|\b(?:vishayam|visayam|vishayatha|vishayathai)\b", ""),   # "enakku intha X vishayam remove"
+    (r"^.*\binniku\b.*\b(?:open|close|leave|leevaa|leeva|leava|thirakk\w*|moodu\w*)\b.*$", "is the shop open today"),
+    (r"^.*\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b.*\b(?:timing|time|open|close)\b.*$|"
+     r"^.*\b(?:timing|time)\b.*\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b.*$",
+     lambda m: "shop timing on " + re.search(r"(?i)sunday|monday|tuesday|wednesday|thursday|friday|saturday", m.group(0)).group(0).lower()),
+    (r"^.*\b(?:ethana|evlo)\s+manikku\s+(?:open|close|thirakk\w*)\b.*$", "shop timing"),
+    (r"^.*\b(?:area|landmark|location|map)\b.*$", "shop address"),
+    (r"^.*\b(?:entha|endha|which)\s+category\s+la\s+var\w*.*$|^.*\b(?:restaurant|food\s+stall)\s+(?:ah|aa)\b.*$",
+     "what is my shop category"),
+    (r"^.*\b(?:out\s+of\s+stock|stock\s+illa\w*)\b.*\b(?:ethana|evlo)\b.*$|^.*\b(?:ethana|evlo)\b.*\b(?:out\s+of\s+stock|stock\s+illa\w*)\b.*$",
+     "how many dishes out of stock"),
+    (r"^.*\boffers?\b.*\b(?:ethana|evlo)\b.*\bactive\b.*$", "which offers are active"),
+    (r"^.*\b(?:motham\s+)?(?:ethana|evlo)\s+(?:dish|dishes|item|items)\s+irukk\w*.*$", "how many dishes in menu"),
+    (r"^.*\b(?:inniku|today'?s?)\b.*\bspecial\b.*$|^\s*(?:enna\s+)?special\s+(?:enna|irukku)\b.*$", "ippo enna offers"),
+    (r"^.*(?:₹|rs\.?\s*)(\d+)\s*-?\s*kk?ulla\b.*$|^.*\b(\d+)\s*(?:rupees?|rs)?\s*kk?ulla\b.*$",
+     lambda m: f"dishes under {m.group(1) or m.group(2)}"),
+    (r"^.*\b(?:drinks|juice|kudikka)\b.*$", "show drinks"),
+    (r"^.*\bcheap\w*\b.*\b(?:adhiga|athika|athiga|adhigam|athigam|high)\b.*$", "cheapest dish? costliest dish?"),
+    (r"^.*\b(?:customers?)\b.*\b(?:category|food)\b.*\b(?:paark\w*|paakk\w*|view\w*)\b.*$", "top selling dish"),
+    (r"^.*\b(?:starters?)\b.*\b(?:category|dish\w*|kaattu|enna)\b.*$", "show starters"),
+    (r"^.*\b(?:views?|likes?)\b.*$", "how many posts"),
+    (r"^\s*(?:pudhusa\s+)?(.+?)\s+(?:₹|rs\.?\s*)?(\d+)\s*-?\s*(?:ku|kku)\s+(?:pudhusa\s+)?add\s+pann\w*\b.*$",
+     lambda m: f"add {m.group(1)} for {m.group(2)}"),
+    (r"^\s*(.+?)\s+add\s+pannu,?\s+(\w+)\s+category\s+la\s+(?:₹|rs\.?\s*)?(\d+)\s+podu\b.*$",
+     lambda m: f"add {m.group(1)} for {m.group(3)} in {m.group(2)}"),
+    (r"^\s*(.+?)\s+(?:again\s+)?in[\s-]*stock\b.*$", lambda m: f"{m.group(1)} back in stock"),
+    (r"^\s*(.+?)\s+(?:innum\s+)?stock\s+(?:la\s+)?irukk?a\b.*$", lambda m: f"{m.group(1)} available ah"),
+    (r"^.*\bveg\b.*\b(?:item|items|dish|dishes|enna|ennenna)\b.*$", "show veg dishes"),
+]]
+
+
+def ta_latin_to_standard(text: str) -> str:
+    """'namma kadaiyila motham ethana dish irukku' (read from Tamil script) -> 'how many dishes in menu'."""
+    for rx, rep in _TA_LATIN:
+        text = rx.sub((lambda m, f=rep: f" {f(m)} ") if callable(rep) else f" {rep} ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def casual_to_standard(text: str) -> str:
     """'inniku vyabaram epdi pochu?' -> 'inniku sales evlo?' (only Latin-letter Tanglish phrases)."""
     for rx, rep in _CASUAL:
-        text = rx.sub(f" {rep} ", text)        # spaces on both sides: "my shop name" must not become "myshop name"
+        # spaces on both sides: "my shop name" must not become "myshop name"; a function builds the text from the match
+        text = rx.sub((lambda m, f=rep: f" {f(m)} ") if callable(rep) else f" {rep} ", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -733,10 +778,16 @@ AVAIL_WORD = {True: {EN: "available", TA: "கிடைக்கும்", TANG
 # Note: \b does not work after Tamil letters ending in a vowel sign (ம், லை), so Tamil words are matched
 # with an explicit "end of word" lookahead instead.
 _END = r"(?=$|[\s.,!?;:])"
-YES_RE = re.compile(r"^\s*(?:(?:yes|y|yeah|yep|ok|okay|confirm|sure|proceed|go ahead|do it|sari|seri|aama|aamaa|"
-                    r"aam|pannu|pannunga)\b|(?:ஆம்|சரி|ஆமா|செய்|செய்யவும்|சேர்)[஀-௿]*" + _END + ")", re.I)
-NO_RE = re.compile(r"^\s*(?:(?:no|n|nope|cancel|stop|don'?t|illa|illai|vendam|venam|vendaam)\b|"
-                   r"(?:வேண்டாம்|இல்லை|ரத்து)[஀-௿]*" + _END + ")", re.I)   # இல்லைங்க, ஆமாங்க
+# spoken forms too: "நோ வேணா", "வேணாம் சொன்னேன்", "ஓகே பண்ணு", "okey", "panniru", "podu"
+YES_RE = re.compile(r"^\s*(?:(?:yes|y|yeah|yep|yup|ok|okay|okey|okk?|k|confirm|sure|proceed|go ahead|do it|sari|seri|seri|"
+                    r"aama|aamaa|aamam|aam|pannu|pannunga|panniru|panniduu?|pannidu|podu|podunga|pottudu|create\s+pannu|"
+                    r"kandippa|done|correct)\b|"
+                    r"(?:ஆம்|சரி|ஆமா|செய்|செய்யவும்|சேர்|ஓகே|ஓக்கே|எஸ்|யெஸ்|பண்ணு|பண்ணுங்க|பண்ணிடு|பண்ணிரு|போடு|போடுங்க|"
+                    r"கண்டிப்பா|ஓகே\s*பண்ணு)[஀-௿]*" + _END + ")", re.I)
+NO_RE = re.compile(r"^\s*(?:(?:no|n|nope|nah|cancel|stop|don'?t|illa|illai|ila|vendam|venam|vendaam|vendaa|venaa|"
+                   r"venaam|vena|later|apram\s+paakalaam|apparam\s+paakalaam|no\s+thanks?|not\s+now)\b|"
+                   r"(?:வேண்டாம்|இல்லை|இல்ல|ரத்து|நோ|வேணா|வேணாம்|வேண்டா|கேன்சல்|ஸ்டாப்|அப்புறம்\s*பாக்கலாம்)[஀-௿]*" + _END + ")",
+                   re.I)   # இல்லைங்க, ஆமாங்க
 
 
 import threading

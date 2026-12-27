@@ -74,6 +74,9 @@ _STOCK_STATEMENT = re.compile(
 
 
 def looks_like_menu_change(text: str) -> bool:
+    if re.search(r"\bback\s+in\s+stock\b|\bmark\s+.+\s+(?:as\s+)?(?:in\s+stock|available)\b", text, re.I) \
+            and not NOT_MENU_RE.search(text):
+        return True
     if SET_STOCK_RE.search(text) and not NOT_MENU_RE.search(text):
         return True
     if MENU_RE.search(text) and (ADD_RE.search(text) or REMOVE_RE.search(text) or EDIT_RE.search(text)):
@@ -353,14 +356,14 @@ class MenuEditor:
 
     def stock_statement(self, text: str) -> str | None:
         """'masala dosa out of stock' / 'masala dosa illa' / 'dosa mudinjiduchu' (a statement, no verb) ->
-        'Masala Dosa out of stock' when it names a dish on the menu; 'masala dosa back in stock' -> '... available'."""
+        'Masala Dosa out of stock' when it names a dish on the menu; 'masala dosa back in stock' -> '... back in stock'."""
         m = _STOCK_STATEMENT.fullmatch(text or "")
         if not m or "?" in text:
             return None
         dish = self.dish_in_text(m.group(1))
         if not dish:
             return None
-        return f"{dish} {'available' if m.group(4) else 'out of stock'}"
+        return f"{dish} {'back in stock' if m.group(4) else 'out of stock'}"
 
     # ---- extraction -------------------------------------------------------
     def _extract(self, english: str) -> dict:
@@ -395,7 +398,9 @@ class MenuEditor:
         out = {"action": None, "item": None, "price": None, "category": None, "available": None, "new_name": None}
         if REMOVE_RE.search(text):
             out["action"] = "remove"
-        elif set_stock or EDIT_RE.search(text) or _OUT_OF_STOCK.search(text):
+        elif set_stock or EDIT_RE.search(text) or _OUT_OF_STOCK.search(text) \
+                or (re.search(r"\b(?:back\s+in\s+stock|in\s+stock\s+(?:pannu|aakk?u|aakkidu|podu|vai)|mark\s+.+\s+(?:as\s+)?"
+                              r"(?:in\s+stock|available))\b", text, re.I) and not _ASKING.search(text)):
             out["action"] = "edit"
         elif ADD_RE.search(text):
             out["action"] = "add"
@@ -428,6 +433,22 @@ class MenuEditor:
         plain = re.sub("\x00\\d+\x00", " # ", rest)          # text without the hidden names, for finding numbers
 
         relative = re.search(r"\bby\s+\d|\d\s*%|percent", plain, re.I)      # "by 10" / "10%": ask for the new price
+        # "egg biryani price ₹20 increase vai" / "₹20 ethu" = 20 MORE, never "the price is now 20": ask the new price.
+        # "₹150-aa reduce vai" / "to 150" names the new price itself.
+        if not relative and re.search(r"\b(?:increase|raise|hike|eththi|ethi|eththu|ethu|koottu|kootti|kooti|more|reduce|"
+                                      r"decrease|kurai\w*|kammi\s+pannu|less)\b|ஏத்தி|ஏத்து|கூட்டி|குறைச்சு", plain, re.I) \
+                and not re.search(r"\d\s*(?:-?\s*(?:aa|ah|aaga|ku|kku)\b|\s*(?:rs|rupees?|₹)?\s*(?:aa|ah)\b)|\bto\s+(?:rs\.?\s*|₹\s*)?\d",
+                                  plain, re.I):
+            relative = True
+        # "₹20 increase" on one dish with one price: the new price is worked out (189 + 20 = 209), then Yes / No
+        step = re.search(r"(?:rs\.?|₹)?\s*(\d{1,5})", plain, re.I) if relative and found and not re.search(r"\d\s*%|percent", plain, re.I) else None
+        if step and out["action"] == "edit":
+            rows = [i for i in self._items() if (i["product_name"] or "").strip().lower() == found.strip().lower()]
+            if len(rows) == 1 and rows[0].get("price") is not None:
+                down = re.search(r"\b(?:reduce|decrease|kurai\w*|kammi|less)\b|குறைச்சு", plain, re.I)
+                new_price = float(rows[0]["price"]) + (-1 if down else 1) * float(step.group(1))
+                if new_price > 0:
+                    out["price"] = _price(str(round(new_price, 2)))
         if out["action"] != "remove" and not relative:
             for rx in _PRICE_PATTERNS:
                 m = rx.search(plain)
@@ -753,6 +774,14 @@ class MenuEditor:
             return msg("confirm_remove", lang, name=t["product_name"], price=_money(t["price"]))
 
         changes = self._changes(lang)
+        if not changes and d.get("available") is not None and d.get("price") is None and not d.get("new_name") \
+                and bool(t.get("is_available")) == d["available"]:
+            self.pending = None                  # "chicken gravy in stock" when it already is: nothing to change
+            state = {"en": "already in stock", "ta": "ஏற்கனவே ஸ்டாக்கில் உள்ளது", "tg": "already stock la irukku"} \
+                if d["available"] else {"en": "already out of stock", "ta": "ஏற்கனவே ஸ்டாக் இல்லை என்று உள்ளது",
+                                        "tg": "already out of stock nu irukku"}
+            key = "ta" if lang == "ta" else ("en" if lang == "en" else "tg")
+            return f"{t['product_name']} {state[key]}." if key != "tg" else f"{t['product_name']} {state[key]} boss."
         if not changes:
             p.waiting = "change"
             return msg("ask_change", lang, name=t["product_name"])

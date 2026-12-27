@@ -280,14 +280,18 @@ def media_tests():
         n0 = len(MADE)
         _, _, s0 = run("secretary", clean)
         st0, made0 = state(s0), MADE[n0:]
+        said0 = getattr(s0, "_media_confirm", None)      # "Naan purinjadhu: ... Create pannava?" (made after Yes)
         close(s0)
         n1 = len(MADE)
         a, _, s = run("secretary", messy)
         st, made = state(s), MADE[n1:]
+        said = getattr(s, "_media_confirm", None)
         close(s)
-        media = bool(made) or st[0]
+        media = bool(made) or st[0] or bool(said)
+        same_said = (said or {}).get("kind") == (said0 or {}).get("kind") and \
+            str((said or {}).get("dish")).lower() == str((said0 or {}).get("dish")).lower()
         ok = media and not st[5] and st == st0 and [m[0] for m in made] == [m[0] for m in made0] \
-            and [str(m[1]).lower() for m in made] == [str(m[1]).lower() for m in made0]
+            and [str(m[1]).lower() for m in made] == [str(m[1]).lower() for m in made0] and same_said
         record("media", f"{messy!r} -> poster / video like {clean!r}", ok,
                "" if ok else f"got {a[:120]!r} state={st} made={made} | clean state={st0} made={made0}")
     for messy, clean in APP_OFFER:

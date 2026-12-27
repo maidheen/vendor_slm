@@ -147,9 +147,9 @@ MENU_FLOWS = [
     ("add Fish in Coconut Milk", asks_price("Fish in Coconut Milk")), ("no", has("change")),
     ("add dish", has("name")), ("Masala Dosa for Tiffin", asks_price("Masala Dosa")), ("no", has("change")),
     # live test: a detail of the failed request must not be applied to the next dish
-    ("Zzyx out of stock nu maathu", has("Zzyx")), ("Chicken gravy available nu podu", NOT_OUT_OF_STOCK), ("no", has("change")),
+    ("Zzyx out of stock nu maathu", has("Zzyx")), ("Chicken gravy available nu podu", NOT_OUT_OF_STOCK), ("no", has("change", "Sari")),
     ("Remove Zzyx Tikka", has("'Zzyx Tikka'")), ("no", has("change")),
-    ("மசாலா தோசை சேர்", has("மசாலா தோசை")), ("இல்லை", has("மாற்றமும்")),
+    ("மசாலா தோசை சேர்", has("மசாலா தோசை", "Masala Dosa")), ("இல்லை", has("மாற்றமும்")),
 ]
 
 

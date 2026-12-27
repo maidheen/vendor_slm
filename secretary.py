@@ -371,9 +371,17 @@ DOMAIN_WORDS_RE = re.compile(
     r"reviews?|ratings?|hiring|hired|jobs?|applicants?|candidates?|calls?|staff|employees?|salary|"
     r"salaries|attendance|walk-?ins?|visits?|categor(y|ies)|layoffs?|resign\w*)\b", re.I)
 ASKING_MEDIA = media_bridge.ASKING        # a question, not an answer to the poster / video flow
-BARE_NO_RE = re.compile(r"\W*(?:no+|nope|nah|no\s+thanks?|not\s+now|illa+|illai|ille|venam|vendam|venaam|vendaam|"
-                        r"vaenam|vaendam|இல்லை|இல்ல|வேண்டாம்|வேணாம்)"
-                        r"(?:\s+(?:da|bro|boss|pa|ma|nga|sir|thanks?|nandri|ippo))?\W*", re.I)
+_APP_ONLY_RE = re.compile(
+    r"\b(?:timing|timings|hours|time)\b(?:-ai)?.{0,40}?\b(?:change|maath\w*|maatt\w*|update|extend)\b|"
+    r"\b(?:change|update|extend)\s+(?:the\s+)?(?:shop\s+)?(?:timing|timings|hours)\b|"
+    r"\b(?:offers?|aafar\w*)\b.{0,20}?\b(?:close|stop|end|delete|remove|niruthu\w*)\b|"
+    r"\b(?:close|stop|end|delete)\s+(?:the\s+)?(?:running\s+|active\s+)?offers?\b", re.I)
+BARE_NO_RE = re.compile(r"\W*(?:(?:naan|nan|na|நான்)\s+)?(?:no+|cancel|stop|கேன்சல்|nope|nah|no\s+thanks?|not\s+now|illa+|illai|ille|venam|vendam|venaam|vendaam|"
+                        r"vaenam|vaendam|venaa|vena|இல்லை|இல்ல|வேண்டாம்|வேணாம்|வேணா|நோ)"
+                        # "no vena", "வேணாம் சொன்னேன்", "naan vendaam nu sonnen"
+                        r"(?:\s+(?:no|vena|venaa|venam|vendaam|வேணா|வேணாம்|வேண்டாம்))?"
+                        r"(?:\s+(?:nu\s+)?(?:sonnen|sonnene|sonnaen|solren|solrene|சொன்னேன்|சொன்னேனே|சொன்னே|சொல்றேன்))?"
+                        r"(?:\s+(?:da|bro|boss|pa|ma|nga|sir|thanks?|nandri|ippo|டா|பா|ங்க))?\W*", re.I)
 NO_ROWS = {L.EN: "No matching records were found.", L.TA: "பொருந்தும் விவரம் எதுவும் இல்லை.",
            L.TANGLISH: "Match aagura details edhuvum illa."}
 # flow steps that take free text ("velaiku olunga varala" as the layoff reason, "price ah 120 aakku" as the change)
@@ -749,7 +757,9 @@ class Secretary:
     def awaiting_confirm(self) -> bool:
         return bool(self.menu and self.menu.awaiting_confirm) or bool(getattr(self, "hr", None) and self.hr.awaiting_confirm) \
             or bool(getattr(self, "offer", None) and self.offer.awaiting_confirm) \
-            or bool(getattr(self, "media_flow", None) and self.media_flow.awaiting_yes_no)
+            or bool(getattr(self, "media_flow", None) and self.media_flow.awaiting_yes_no) \
+            or bool(getattr(self, "_media_confirm", None)) \
+            or bool((getattr(self, "_next", None) or {}).get("idea"))       # "... offer poster podalaama? (Yes / No)"
 
     @property
     def form_data(self) -> dict | None:
@@ -757,6 +767,11 @@ class Secretary:
         mf = getattr(self, "media_flow", None)
         if mf and mf.pending:
             return mf.form_data()            # offer poster / video: {"form_type": "offer_media", ...}
+        mc = getattr(self, "_media_confirm", None)
+        if mc:                               # one-sentence request said back, waiting for Yes / No
+            return {"form_type": "offer_media", "fields": {"dish": mc.get("dish"), "media_type": mc.get("kind"),
+                    "offer": media_bridge.offer_label(mc), "discount": mc.get("discount"), "offer_text": mc.get("offer_text"),
+                    "format": mc.get("format"), "new_dish": None}, "step": "confirm", "completed": True}
         for ed in (self.menu, getattr(self, "offer", None), getattr(self, "hr", None)):
             try:
                 f = ed.form_data() if ed and ed.pending else None
@@ -784,8 +799,10 @@ class Secretary:
         items, self.last_media_items = list(getattr(self, "last_media_items", None) or []), []
         return items
 
-    def _media(self, cmd: dict, lang: str) -> str:
-        """An offer poster / video, made by the Poster / Video microservices (Personal Secretary only)."""
+    def _media(self, cmd: dict, lang: str, ask_first: bool = False) -> str:
+        """An offer poster / video, made by the Poster / Video microservices (Personal Secretary only).
+        ask_first: a whole request in one sentence ("chicken biryani ku 20% video") is said back and made only after
+        a Yes - a misheard voice request must never become a wrong poster."""
         if self.role not in C.MEDIA_ROLES:
             return L.wrong_role(self.role, "secretary", lang)      # the web layer hands it to the Secretary
         self.last_english, self.last_sql = None, f"(media: {cmd['kind']})"
@@ -808,6 +825,14 @@ class Secretary:
                 return self._media_flow_result(mf.start_add(cmd, lang), lang)
             if isinstance(on_menu, dict):
                 menu_name = on_menu.get("product_name")
+        if ask_first:
+            dish = menu_name or cmd["dish"]
+            what = {"poster": "poster", "video": "video", "both": "poster + video"}[cmd["kind"]]
+            line = " - ".join(x for x in (dish, media_bridge.offer_label(cmd), what) if x)
+            self._media_confirm = dict(cmd, dish=dish, lang=lang)
+            return _t3(lang, f"I understood: {line}. Shall I create it? (Yes / No)",
+                       f"நான் புரிஞ்சுக்கிட்டது: {line}. உருவாக்கவா? (ஆமா / வேண்டாம்)",
+                       f"Naan purinjadhu: {line}. Create pannava? (Yes / No)")
         kinds = ["poster", "video"] if cmd["kind"] == "both" else [cmd["kind"]]   # "poster and video": both, poster first
         texts, items, failed = [], [], None
         for kind in kinds:
@@ -1813,7 +1838,11 @@ class Secretary:
         try:
             answer = self._ask_turn(question, show_sql, lang)
             if depth == 0:
-                answer = self._understand(question, answer)
+                retried = self._tamil_retry(question, answer, show_sql)
+                if retried == answer:            # the Latin re-read answered it: the first miss must not undo that
+                    answer = self._understand(question, answer)
+                else:
+                    answer = retried
         finally:
             self._depth = depth
         if depth == 0:
@@ -1821,6 +1850,34 @@ class Secretary:
             if resolved and self.switch_to and not self.switch_question:
                 self.switch_question = resolved      # the other tab gets "Chicken biriyani ku ...", not "athukku ..."
             conversation.remember(self.convo, question, answer)
+        return answer
+
+    def _missed_text(self, answer: str) -> int:
+        """How many "sorry, I didn't get it" / "I can only help with" messages an answer holds (any language)."""
+        n = 0
+        for key in (f"refusal_{self.role}", f"clarify_{self.role}"):
+            for lg in (L.EN, L.TA, L.TANGLISH):
+                try:
+                    n += (answer or "").count(L.msg(key, lg).split(".")[0][:40])
+                except Exception:
+                    pass
+        return n
+
+    def _tamil_retry(self, question: str, answer: str, show_sql: bool) -> str:
+        """A question typed / spoken in Tamil script that the rules missed: read it again as Latin Tanglish
+        ("சிக்கன் பிரியாணி விலையை ₹260-ஆ மாத்து" -> "chicken biryani price ₹260-aa change") and answer in Tamil."""
+        if self.vendor_id is None or self._busy() or self.switch_to or not L.TAMIL_SCRIPT_RE.search(question or ""):
+            return answer
+        missed = self._missed_text(answer)
+        if not missed:
+            return answer
+        latin = tanglish_normalizer.from_tamil_script(question)
+        if not latin or latin == question or L.TAMIL_SCRIPT_RE.search(latin):
+            return answer
+        again = self._ask_turn(latin, show_sql, L.TA)
+        if again and self._missed_text(again) < missed:
+            return again
+        self.switch_to = None                     # the Latin try must not leave a hand-over behind
         return answer
 
     def _understand(self, question: str, answer: str) -> str:
@@ -1837,7 +1894,8 @@ class Secretary:
         except Exception:
             pass
         last = (getattr(L._last, "value", None) or ("",))[0] if hasattr(L, "_last") else ""
-        missed = last in (f"refusal_{self.role}", f"clarify_{self.role}")
+        # the last message key can be left over from an inner try that missed; the answer itself must show the miss
+        missed = last in (f"refusal_{self.role}", f"clarify_{self.role}") and self._missed_text(answer) > 0
         handed = bool(self.switch_to)
         if not (missed or handed):
             return answer
@@ -1922,6 +1980,8 @@ class Secretary:
         the check (a number not in the data, the wrong language, too long)."""
         if not self.convo or self.vendor_id is None or self._busy() or not model_online():
             return None
+        if self.role in C.MEDIA_ROLES and self._IDEA_ASK.search(question):
+            return None                    # "vera idea": the next offer idea from the data, never a free-written one
         lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
         if lang == L.EN and getattr(self, "last_lang", L.EN) != L.EN:
             lang = self.last_lang                  # "why?" after a Tanglish talk stays Tanglish
@@ -1976,6 +2036,42 @@ class Secretary:
         question = tanglish_normalizer.fix_voice_words((question or "").strip())   # "redi" -> "ready", "சேலை" -> sales
         if not question:
             return L.msg(f"clarify_{self.role}", getattr(self, "last_lang", L.EN))
+        # Personal Secretary: Tanglish typed / spoken in Tamil script ("சிக்கன் பிரியாணிக்கு 20% ஆஃபர் போடு") is read as the
+        # Latin Tanglish the rules know ("chicken biryani ku 20% offer podu"); the answer stays in Tamil. Plain Tamil
+        # (no English word in it) is left as it is - it is understood natively.
+        typed_q0 = question
+        if self.role in C.MEDIA_ROLES and self.vendor_id is not None and not self._busy() \
+                and L.TAMIL_SCRIPT_RE.search(question) and os.getenv("SLM_TA_AS_TANGLISH", "1") != "0":
+            latin = tanglish_normalizer.fix_voice_words(tanglish_normalizer.from_tamil_script(question))
+            if latin and latin != question and not L.TAMIL_SCRIPT_RE.search(latin):
+                question = L.casual_to_standard(L.ta_latin_to_standard(L.fix_spelling(latin)))   # "motham ethana dish irukku" -> standard
+                if self._depth <= 1 and re.fullmatch(r"[^?]+\?\s+[^?]+\?", question):   # two questions in one
+                    return self.ask(question, show_sql, L.TA)
+                if getattr(self, "_force_lang", None) not in (L.EN, L.TA, L.TANGLISH):
+                    self._force_lang = L.TA
+        # "kadai timing-ai 11 mani varaikkum maaththa mudiyumaa", "odura offer-ai close pannu": done in the app, said so
+        app_only = _APP_ONLY_RE.search(tanglish_normalizer.fix_voice_words(question))
+        if app_only and self.role in C.MEDIA_ROLES and self.vendor_id is not None and not self._busy():
+            if re.search(r"offer", app_only.group(0), re.I):
+                return _t3(self._force_lang if getattr(self, '_force_lang', None) else (L.TA if L.TAMIL_SCRIPT_RE.search(typed_q0) else L.detect(question)), "I can't close or delete an offer from here. Open the Ziddu app -> Offers, and end it there.",
+                           "ஆஃபரை இங்கிருந்து close பண்ண முடியாது. Ziddu ஆப் -> Offers-ல போய் நிறுத்துங்க.",
+                           "Offer-ai inga irundhu close panna mudiyaadhu boss. Ziddu app -> Offers la poyi stop pannunga.")
+            return _t3(self._force_lang if getattr(self, '_force_lang', None) else (L.TA if L.TAMIL_SCRIPT_RE.search(typed_q0) else L.detect(question)), "I can't change the shop timing from here. Open the Ziddu app -> Profile -> Business hours to change it.",
+                       "கடை டைமிங்கை இங்கிருந்து மாத்த முடியாது. Ziddu ஆப் -> Profile -> Business hours-ல மாத்துங்க.",
+                       "Kadai timing-ai inga irundhu maaththa mudiyaadhu boss. Ziddu app -> Profile -> Business hours la maathunga.")
+        # "Naan purinjadhu: Mutton Biryani - 20% OFF - video. Create pannava?" -> yes makes it, no drops it
+        confirm = self.__dict__.pop("_media_confirm", None)
+        if confirm and len(question.split()) <= 5:
+            yes, no = bool(L.YES_RE.match(question)), bool(L.NO_RE.match(question))
+            cl = confirm.pop("lang", L.EN)
+            if no and not yes:
+                self.last_lang = cl
+                return _t3(cl, "Okay, not created. Say the dish and offer again whenever you like.",
+                           "சரி, உருவாக்கல. எப்போ வேணும்னாலும் டிஷ்ஷும் ஆஃபரும் மறுபடி சொல்லுங்க.",
+                           "Sari, create pannala. Eppo venumnaalum dish-um offer-um thirumba sollunga.")
+            if yes and not no:
+                self.last_lang = cl
+                return self._media(confirm, cl)
         # the last answer ended with a suggestion ("Pending bills list kaattava?"): a plain yes runs it, a no is fine
         suggested, self._next = getattr(self, "_next", None), None
         if suggested and not self._busy() and len(question.split()) <= 4:
@@ -1983,6 +2079,10 @@ class Secretary:
             sl = suggested["lang"]
             if no and not yes:
                 self.last_lang = sl
+                if suggested.get("idea"):
+                    return _t3(sl, 'Okay, dropped it. Say "another idea" if you want a different one.',
+                               'சரி, விட்டுட்டேன். வேற ஐடியா வேணும்னா "வேற ஐடியா" னு சொல்லுங்க.',
+                               'Sari boss, vittutten. Vera idea venumna "vera idea" nu sollunga.')
                 return W.no_reply(sl)
             if yes and not no:
                 cmd = suggested["do"][sl]
@@ -1991,12 +2091,18 @@ class Secretary:
                     self.switch_to, self.switch_question, self.switch_lang = suggested["role"], cmd, sl
                     return W.yes_reply(sl, L.ROLE_NAMES[suggested["role"]][sl])
                 question, self._force_lang = cmd, sl
+                if suggested.get("idea"):
+                    self._said_yes = True          # the vendor already said yes to exactly this poster
         # a bare "no" / "illa" / "venam" with nothing waiting: a friendly okay, never a refusal or a guessed list
         if not self._busy() and BARE_NO_RE.fullmatch(question):
             lg = L.TA if L.TAMIL_SCRIPT_RE.search(question) else (
                 L.EN if re.fullmatch(r"\W*(no|nope|nah|no thanks?|not now)\W*", question, re.I)
                 and getattr(self, "last_lang", L.EN) == L.EN else L.TANGLISH)
             self.last_lang = lg
+            if re.search(r"sonn|solr|சொன்ன|சொல்ற", question, re.I):     # "I SAID no": sorry, and let it go
+                return _t3(lg, "Sorry, got it - I've dropped it. Tell me whenever you need something.",
+                           "மன்னிக்கவும், புரிஞ்சுது - விட்டுட்டேன். வேற ஏதாவது வேணும்னா சொல்லுங்க.",
+                           "Sorry boss, purinjudhu - vittutten. Vera edhaavadhu venumna sollunga.")
             return W.no_reply(lg)
         # a follow-up that points back: "athukku 20% offer podu" -> the dish of the last answer
         if not self._busy() and self.vendor_id is not None:
@@ -2318,6 +2424,65 @@ class Secretary:
                        f"Aama, ingae dhaan irukken! Naan {me}. Sollunga, enna help venum?")
         return None
 
+    # "offer create pannalaamaa?", "aidiyaa kudu", "enna offer podalaam", "vera idea": the Secretary suggests ONE offer
+    # from its own data (menu + offers) and waits for Yes / No. Yes -> the offer poster flow for that dish.
+    _IDEA_ASK = re.compile(
+        r"\b(?:offers?|promo\w*|posters?|videos?|discount)\b.*\b(?:pannalaam\w*|pannalam\w*|podalaam\w*|podalam\w*|"
+        r"create\s+pannalaam\w*|seyyalaam\w*|idea\w*|aidiy\w*|suggest\w*|enna\s+pannalaam)|"
+        r"\b(?:offer|promo|poster|video)\s+(?:idea|aidiy\w*|suggestion|yosanai)\w*\s*(?:kudu|kodu|sollu|tha|thaa|venum|kudunga|sollunga)?\b|"
+        r"\b(?:shall|should|can)\s+(?:i|we)\s+(?:create|make|put|run|start)\s+(?:an?\s+|some\s+)?(?:new\s+)?(?:offer|promo|poster|video)|"
+        r"\b(?:any|an|some|give\s+me\s+an?)\s+(?:offer\s+)?ideas?\b|\bsuggest\s+(?:an?\s+)?offer|"
+        r"^\s*(?:vera|veru|innoru|another|next)\s+(?:idea|aidiy\w*|offer\s+idea|suggestion)\b|"
+        r"ஆஃபர்\S*.*(?:போடலாமா|பண்ணலாமா|போடலாம்|பண்ணலாம்|ஐடியா)|வேற\s*ஐடியா", re.I)
+
+    def _offer_idea(self, question: str, lang: str) -> str | None:
+        if self.role not in C.MEDIA_ROLES or self.vendor_id is None or self._busy() or not question:
+            return None
+        if not self._IDEA_ASK.search(question) or media_bridge.parse_offer(question):
+            return None                                  # "chicken biryani ku 20% podalaamaa" names it: the normal flow
+        again = bool(re.match(r"\s*(?:vera|veru|innoru|another|next|வேற)\b", question, re.I))
+        dish = media_bridge._dish_from(question)
+        talk = re.compile(r"(?i)^(?:enna|ena|sollra|solra|sollu|sollunga|any|ideas?|aidiy\w*|suggest\w*|yosanai|boss|da|pa|"
+                          r"kasdamar\w*|customers?\w*|izhukk\w*|izhuk\w*|attract\w*|inniku|innaiku|today|naalaikku|weekend|"
+                          r"ethaavathu|edhavadhu|edhaavadhu|ethavathu|ethachum|edhachum|kudu|kodu|thaa|tha|venum|give|some|"
+                          r"ஏதாவது|ஏதாச்சும்|போடலாமா|போடலாம்|பண்ணலாமா|பண்ணலாம்|ஐடியா|குடு|கொடு|தா|சொல்லு|என்ன|ஆஃபர்)$")
+        dish = " ".join(w for w in dish.split() if not talk.match(w.strip("?.!,")))
+        if dish and not again:
+            # a dish is named: its own offer flow (or "not on the menu, add?"). A lone word that is not on the menu and
+            # not marked as the target ("enna", "suggest", "ஏதாவது") is talk, not a dish.
+            on_menu = bool(self.media_flow and self.media_flow.mb.menu_matches(self.vendor_id, dish))
+            marked = re.search(rf"{re.escape(dish.split()[-1])}\S*\s*(?:ku|kku|kkum|க்கு)\b|\bfor\s+{re.escape(dish)}",
+                               tanglish_normalizer.from_tamil_script(question), re.I)
+            if on_menu or len(dish.split()) >= 2 or marked:
+                return None
+        queue = getattr(self, "_ideas", None)
+        if not again or not queue:
+            try:
+                self._ensure_conn()
+                self._apply_scope()                      # this vendor's rows only
+                with self.conn.cursor() as cur:
+                    queue = H.offer_ideas(cur)
+            except Exception as e:
+                self._log_error(question, e)
+                return None
+            if again and queue:
+                queue = queue[1:] or queue
+        if not queue:
+            return _t3(lang, "Your menu has no dishes I can suggest an offer for yet. Add a dish first, then I can help.",
+                       "ஆஃபர் சொல்ல உங்க மெனுவில் டிஷ் இல்லை. முதல்ல ஒரு டிஷ் சேருங்க.",
+                       "Offer suggest panna unga menu la dish illa boss. Mudhalla oru dish add pannunga.")
+        it, self._ideas = queue[0], queue[1:]
+        d, p = it["dish"], it["pct"]
+        why = it["why"][{L.EN: 0, L.TA: 1}.get(lang, 2)]
+        cmd = f"{d} ku {p}% offer poster podu"
+        nxt = {"role": "secretary", "idea": True, "do": {L.EN: cmd, L.TANGLISH: cmd, L.TA: cmd}}
+        self._turn["next"] = nxt
+        self._next = dict(nxt, lang=lang)          # also when answered before the turn's own bookkeeping
+        self.last_lang = lang
+        return _t3(lang, f"Sure, let's do one! {why} Shall I make a {p}% offer poster for {d}? (Yes / No)",
+                   f"பண்ணலாம்! {why} {d} க்கு {p}% ஆஃபர் போஸ்டர் போடலாமா? (ஆமா / வேண்டாம்)",
+                   f"Pannalaam boss! {why} {d} ku {p}% offer poster podalaama? (Yes / No)")
+
     def _talk_lang(self, question: str) -> str:
         lang = L.detect(question)
         if lang == L.EN and re.search(r"\b(dei|dey|da|di|machan|pa|nga|boss|eppadi|epdi|enna|panra|panringa|sollu\w*|"
@@ -2341,6 +2506,9 @@ class Secretary:
             self.last_lang = lang
             return smalltalk.reply(k, self.role, lang, L.ROLE_NAMES[self.role][lang], nicknames.get(self.vendor_id, self.role))
         typed = tanglish_normalizer.from_tamil_script(question)
+        idea = self._offer_idea(question, self._talk_lang(question))   # Secretary: an offer idea from its own data
+        if idea:
+            return idea
         if not (smalltalk.is_advice(question) or smalltalk.is_advice(typed)):
             return None
         bare_idea = bool(smalltalk.BARE_IDEA.search(question) or smalltalk.BARE_IDEA.search(typed))
@@ -2556,6 +2724,8 @@ class Secretary:
             moved_on = (waiting == "confirm" and not (L.YES_RE.match(question) or L.NO_RE.match(question))) or (
                 waiting != "confirm" and (len(question.split()) > 8 or offer_editor.HOWTO.search(question)
                                           or offer_editor.ASKING.search(question) and not re.search(r"\d", question)))
+            # "illa offer video venum" at "which one?": a poster / video now, not the app offer
+            moved_on = moved_on or bool(media_bridge._kind_in(tanglish_normalizer.fix_voice_words(question)))
             if moved_on:
                 self.offer.cancel()
             else:
@@ -2680,12 +2850,15 @@ class Secretary:
             return media_bridge.all_clear(n_lang)
 
         # "Chicken Biryani ku 20% offer poster podu", "Create a promo video for Mutton Biryani 10% off"
+        idea = self._offer_idea(question, polite)
+        if idea:
+            return idea
         media_cmd = media_bridge.parse_media_command(question) if self.vendor_id is not None else None
         if media_cmd:
             m_lang = L.TANGLISH if polite == L.EN and re.search(r"\b(podu|podunga|pannu|pannunga|ku|kku|venum|oru)\b",
                                                                 question, re.I) else polite
             self.last_lang = m_lang
-            return self._media(media_cmd, m_lang)
+            return self._media(media_cmd, m_lang, ask_first=not self.__dict__.pop("_said_yes", False))
         # "oru offer podu", "offer create pannanum": no offer value yet -> dish, poster or video, offer, step by step
         # (with a value and no poster / video word, e.g. "biryani ku 10% discount podu", it stays an app offer below)
         if self.vendor_id is not None and media_bridge.starts_guided_offer(question):

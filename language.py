@@ -307,6 +307,23 @@ for _w, _std in TYPOS.items():
 # A shop owner talks to the assistant like a friend. These phrases are turned into the standard
 # question (that the tested rules know) before anything else. Order matters: most specific first.
 CASUAL = [
+    # roundabout questions -> the whole question becomes the standard one (".*" on both sides)
+    (r"^.*\b(?:vela\w*\s+ku\s+aal|velaikku\s+aal|aal)\s+thed\w*.*$", "how many job posts"),
+    (r"^.*\b(?:ethana|evlo|evalo|how\s+many)\b.*\bvela\w*\s+posts?\b.*$|^.*\bvela\w*\s+posts?\b.*\b(?:ethana|evlo)\b.*$",
+     "how many job posts"),
+    (r"^\s*(?:inniku|innaiku|today)\s+(?:yaaru|yaar|who)\s+(?:leave|leevu|leeve)\s*[?.!]*\s*$", "who is on leave today"),
+    (r"^.*\bpona\s+maas\w*.*\b(?:mundh?ina|munthina|adhukku\s+munn?\w*)\s+maas\w*.*$", "compare last month and the month before"),
+    (r"^.*\b(?:evlo|evalo|ethana|how\s+many)\b.*\bjob\s*pa+(?:k|r)\w*.*$", "how many staff do I have"),
+    (r"^.*\boutstanding\b.*\bcustomers?\b.*$|^.*\bcustomers?\b.*\boutstanding\b.*$", "pending payments"),
+    (r"^.*\bselect\s+(?:panna|pannuna|aana|aagi\w*)\s+(?:candidates?|aalunga|applicants?)\b.*$",
+     "how many applicants are shortlisted"),
+    (r"^.*\b(?:account|kadai|shop|business|profile)\s+(?:approve|verify|verified)\w*\s*(?:aagi\w*|aach\w*|aa|ah)?\b.*$",
+     "is my business verified"),
+    (r"^.*\b(?:sambalam|salary)\b.*\b(?:kudukkanum|kodukkanum|kudukkaadha\w*|kudukkala|kudukala|baaki|balance)\b.*$",
+     "salary kudukkatha attendance days evlo"),
+    (r"^.*\b(?:kudukkaadha|kudukkatha|innum\s+kudukk\w*)\s+(?:sambalam|salary)\b.*$",
+     "salary kudukkatha attendance days evlo"),
+    (r"^.*\b(?:inniku|innaiku|today)\b.*\bvandha\s+(?:staff|aalunga|workers?|pasanga)\b.*$", "who is present today"),
     # sales
     (r"\b(vyabaram|vyaparam|viyabaram|business|biz|sales?)\s+(epdi|eppadi|epadi|yepdi)\s*(pochu|irukku|iruku|poguthu|"
      r"pogudhu|ponuchu|iruntuchu)?", "sales evlo"),
@@ -362,6 +379,18 @@ CASUAL_TA = [
     (r"(பசங்க|ஊழியர்கள்)\s*(எல்லாம்)?\s*வந்துட்டாங்களா", "இன்று யார் வந்தார்கள் வருகை"),
     (r"யாராவது\s*(லீவ்|விடுப்பு)", "இன்று விடுப்பில் யார்"),
     (r"கடை\s*(பெயர்|பேர்)", "என் கடையின் பெயர் என்ன"),
+    (r"^.*(?:எவ்வளவு|எத்தனை)\s*(?:பேர்|ஆள்\S*|ஆளுங்க\S*).*வேலை\s*(?:செய்|பார்|பாக்)\S*.*$", "how many staff do I have"),
+    (r"^.*(?:போன|கடந்த)\s*மாச\S*.*(?:முந்தின|முந்தைய|அதுக்கு\s*முன்)\S*\s*மாச\S*.*$", "compare last month and the month before"),
+    (r"^.*(?:முந்தின|முந்தைய)\s*மாச\S*.*(?:போன|கடந்த)\s*மாச\S*.*$", "compare last month and the month before"),
+    (r"^.*(?:போன|கடந்த)\s*மாச\S*.*இந்த\s*மாச\S*.*$|^.*இந்த\s*மாச\S*.*(?:போன|கடந்த)\s*மாச\S*.*$",
+     "compare this month and last month sales"),
+    (r"^.*வேலை\s*(?:செய்|பார்|பாக்)\S*.*(?:எவ்வளவு|எத்தனை)\s*(?:பேர்|ஆள்\S*).*$", "how many staff do I have"),
+    (r"^.*(?:அப்ளை\s*(?:பண்ண|செஞ்ச|செய்த)\S*|விண்ணப்பி\S*|விண்ணப்பதாரர்\S*).*$", "applicants list"),
+    (r"^.*ஷார்ட்\s*லிஸ்ட்\S*.*(?:எத்தனை|எவ்வளவு)\S*.*$|^.*(?:எத்தனை|எவ்வளவு)\S*.*ஷார்ட்\s*லிஸ்ட்\S*.*$",
+     "how many applicants are shortlisted"),
+    (r"^.*ஷார்ட்\s*லிஸ்ட்\S*.*$", "shortlisted applicants list"),
+    (r"^.*(?:இன்னைக்கு|இன்று|இன்னிக்கு).*(?:யார்|யாரு)\S*\s*(?:லீவ்|லீவு|விடுப்பு|விடுமுறை)\S*.*$", "who is on leave today"),
+    (r"^.*யார\S*.*வேலை\s*(?:செய்|பார்|பாக்)\S*.*$", "staff list"),
 ]
 _CASUAL_TA = [(re.compile(p), r) for p, r in CASUAL_TA]
 

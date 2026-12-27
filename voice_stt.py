@@ -13,6 +13,8 @@ from __future__ import annotations
 import io
 import os
 import re
+import unicodedata
+import dataclasses
 import threading
 import time
 
@@ -45,6 +47,12 @@ MENU_TTL_S = 60
 PROMPT_MAX_CHARS = 420
 MENU_MAX = 40                           # Whisper's prompt is cut at ~224 tokens: the first dishes only
 ACTIONS = "sales evlo, offer poster podu, staff attendance, pending bills, dish remove pannu, price maathu"
+# Tamil speech: a prompt in Tamil script, so Whisper writes Tamil letters (a Latin prompt made it spell Tamil speech in
+# English letters: "Enneke sales evlover"). SLM_STT_TA_PROMPT=0 goes back to the Latin prompt.
+TA_PROMPT = os.getenv("SLM_STT_TA_PROMPT", "1") == "1"
+PAD_S = float(os.getenv("SLM_STT_PAD_S", "1.0"))
+TA_HEAD = ("இன்னைக்கு சேல்ஸ் எவ்வளவு? ஸ்டாஃப் எத்தனை பேர்? யார் வரல? லீவு, சம்பளம், பெண்டிங் பில், ஆஃபர் போஸ்டர் "
+           "போடு, மெனு காட்டு, கடை அட்ரஸ், ரிவ்யூ, ரேட்டிங்.")
 _menu_cache: dict[int, tuple[float, list[str]]] = {}
 _menu_lock = threading.Lock()
 
@@ -94,12 +102,13 @@ def menu_names(vendor_id: int | None) -> list[str]:
     return names
 
 
-def prompt_for(vendor_id: int | None) -> str | None:
-    """Whisper's initial_prompt: the shop words, common actions and this vendor's dishes (None = no vendor known)."""
+def prompt_for(vendor_id: int | None, lang: str | None = None) -> str | None:
+    """Whisper's initial_prompt: the shop words, common actions and this vendor's dishes (None = no vendor known).
+    lang 'ta': the shop words in Tamil script, then the dishes (as the menu writes them)."""
     dishes = menu_names(vendor_id)
     if not dishes:
-        return None
-    head = f"{DOMAIN_HINTS}. {ACTIONS}. Menu: "
+        return TA_HEAD if (lang == "ta" and TA_PROMPT) else None
+    head = f"{TA_HEAD} " if (lang == "ta" and TA_PROMPT) else f"{DOMAIN_HINTS}. {ACTIONS}. Menu: "
     keep = []
     for d in dishes:                                  # Whisper keeps only ~224 prompt tokens: stop at ~420 chars
         if len(head) + len(", ".join(keep + [d])) > PROMPT_MAX_CHARS:
@@ -113,9 +122,14 @@ def _prompt_echo(text: str, prompt: str | None) -> bool:
     is no action / question word of its own."""
     if not prompt:
         return False
+    if re.search(r"[\u0B80-\u0BFF]", text or ""):
+        # the Tamil prompt read back: a long run of its own words (a real question is short: "இன்னைக்கு சேல்ஸ் எவ்வளவு")
+        tw = re.findall(r"[\u0B80-\u0BFF]+", text)
+        pt = set(re.findall(r"[\u0B80-\u0BFF]+", prompt))
+        return len(tw) >= 8 and sum(w in pt for w in tw) / len(tw) > 0.85
     words = [w.lower() for w in re.findall(r"[A-Za-z]+", text or "")]
     pw = {w.lower() for w in re.findall(r"[A-Za-z]+", prompt)}
-    if len(words) < 3 or re.search(r"[\u0B80-\u0BFF]", text or ""):
+    if len(words) < 3:
         return False
     return sum(w in pw for w in words) / len(words) > 0.85 and ("menu" in words or len(words) >= 6
                                                                    and text.count(",") >= 2)
@@ -124,7 +138,7 @@ def _prompt_echo(text: str, prompt: str | None) -> bool:
 def hints(lang: str | None) -> str | None:
     """The hotwords for this language (None = none)."""
     if lang == "ta":
-        return DOMAIN_HINTS if TA_HINTS else None
+        return None if TA_PROMPT else (DOMAIN_HINTS if TA_HINTS else None)   # Latin hotwords pull Tamil into English letters
     return f"{DOMAIN_HINTS} {HOTWORDS}"
 
 
@@ -316,7 +330,11 @@ def _transcribe_now(audio: bytes, lang: str | None = None, vendor_id: int | None
         return out
     # laptop mic arrays often record very quietly: bring the loudest part up to ~90% before recognising
     samples = samples * min(30.0, 0.9 / peak)
-    prompt = prompt_for(vendor_id)                   # this vendor's dish names (read before the model lock)
+    # 1 s of silence on both sides: on a short clip (~2 s) Whisper often picked the wrong script (Hindi / Urdu letters
+    # for Tamil speech); with the padding it writes Tamil (voice probe, 2026-12-27)
+    pad = np.zeros(int(16000 * PAD_S), dtype=samples.dtype)
+    samples = np.concatenate([pad, samples, pad])
+    prompt = prompt_for(vendor_id, lang)             # this vendor's dish names (read before the model lock)
     t0 = time.time()
     rejected = False
     with _run_lock:
@@ -335,7 +353,11 @@ def _transcribe_now(audio: bytes, lang: str | None = None, vendor_id: int | None
                 temperature=(0.0, 0.2, 0.4),
                 hotwords=hints(lang))
             kept = []
+            segments = list(segments)
             for s in segments:
+                s_text = devanagari_to_tamil(s.text) if lang == "ta" else s.text
+                if s_text != s.text:
+                    s = dataclasses.replace(s, text=s_text)
                 if s.no_speech_prob >= 0.65:
                     continue
                 # still looping / still guessing after the retries: noise, not speech
@@ -354,6 +376,30 @@ def _transcribe_now(audio: bytes, lang: str | None = None, vendor_id: int | None
     if not text:
         out["reason"] = "noise" if rejected else "no_words"
     return out
+
+
+# Devanagari letters Tamil has no letter of its own for -> the Tamil letter used for them
+_DEVA_NEAR = {"ख": "க", "ग": "க", "घ": "க", "छ": "ச", "झ": "ஜ", "ठ": "ட", "ड": "ட", "ढ": "ட", "थ": "த", "द": "த",
+              "ध": "த", "फ": "ப", "ब": "ப", "भ": "ப", "ऋ": "ரு", "ृ": "ு", "ं": "ம்", "ँ": "ம்", "़": "", "ॉ": "ொ", "ॅ": "ெ"}
+
+
+def devanagari_to_tamil(text: str) -> str:
+    """Whisper sometimes writes Tamil speech in Devanagari ("स्टाफ लिस्ट काट्टु"): the Indic blocks share one layout,
+    so each letter moves to the Tamil block (+0x280); letters Tamil lacks take the nearest Tamil one. Other text stays."""
+    if not re.search(r"[\u0900-\u097F]", text or ""):
+        return text
+    out = []
+    for ch in text:
+        if "\u0900" <= ch <= "\u097F":
+            if ch in _DEVA_NEAR:
+                out.append(_DEVA_NEAR[ch])
+                continue
+            t = chr(ord(ch) + 0x280)
+            out.append(t if t.isprintable() and unicodedata.name(t, "") else "")
+        else:
+            out.append(ch)
+    # Hindi drops the vowel of a word-final consonant; Tamil writes it with a pulli ("லிஸ்ட" -> "லிஸ்ட்")
+    return re.sub(r"([\u0B95-\u0BB9])(?=[\s,.?!]|$)", "\\1\u0BCD", "".join(out))
 
 
 def _looping(text: str) -> bool:
@@ -389,6 +435,17 @@ def _hallucination(text: str, prompt: str) -> bool:
 
 # Tanglish words as Whisper tends to spell them -> the spelling the assistant understands
 _SPELLING = {
+    # Tamil speech Whisper wrote in English letters (voice probe, edge-tts Tamil voices)
+    "enneke": "inniku", "enneakkuu": "inniku", "enneakku": "inniku", "inaeku": "inniku", "innenki": "inniku",
+    "inneke": "inniku", "enneku": "inniku", "innekku": "inniku", "yennaiku": "inniku",
+    "evlover": "evlo", "yevlaava": "evlo", "yewanavu": "evlo", "yevlo": "evlo", "evlova": "evlo", "yevvalavu": "evlo",
+    "liewu": "leave", "leevu": "leave", "leeve": "leave", "lievu": "leave",
+    "yethanay": "ethana", "yathnay": "ethana", "ettenay": "ethana", "yattani": "ethana", "ethanay": "ethana",
+    "yethana": "ethana", "ettanai": "ethana",
+    "velay": "vela", "velae": "vela", "vele": "vela", "veli": "vela",
+    "anavangu": "aanavanga", "vangge": "vanga", "vangay": "vanga", "seeravanker": "seiyuravanga",
+    "atsu": "aachu", "aachu": "aachu", "viyabaram": "vyabaram", "kattu": "kaattu",
+    "shard": "short", "yari": "yaaru", "yara": "yaaru",
     "yare": "yaaru", "yaare": "yaaru", "yaru": "yaaru", "yaro": "yaaru", "yanna": "enna", "ena": "enna", "yenna": "enna",
     "evalo": "evlo", "evvalo": "evlo", "evalavu": "evlo", "evvalavu": "evlo", "yaarwalavu": "evlo", "yawalavu": "evlo", "yavalavu": "evlo", "yavvalavu": "evlo", "yavalahu": "evlo",
     "yabalabu": "evlo", "yabbalahue": "evlo", "yavvalahul": "evlo", "evvalavu?": "evlo", "innu": "enna",
@@ -450,4 +507,14 @@ def normalize(text: str, language: str | None) -> str:
         return new.capitalize() if w[0].isupper() and m.start() == 0 else new
     t = re.sub(r"[A-Za-z]+", fix, text)
     t = re.sub(r"(?<=\w),\s+(?=\w)", " ", t)                     # "Staff, list, kattu" -> "Staff list kaattu"
+    for rx, rep in _SPLIT_WORDS:                                  # Tamil words Whisper split in two ("in ekku")
+        t = rx.sub(rep, t)
     return t
+
+
+_SPLIT_WORDS = [(re.compile(p, re.I), r) for p, r in [
+    (r"\bin\s+ekku\b|\binn?\s+aiku\b", "inniku"),
+    (r"\bsay\s*ra\s*vanga\b|\bsei\s*ra\s*vanga\b", "seiyuravanga"),
+    (r"\b(?:gittay|kittay|gitta|kittae)\b", "kitta"),
+    (r"\b(ethana|evlo)\s+(?:peter|peer|per)\b", r"\1 peru"),
+]]

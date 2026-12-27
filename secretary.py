@@ -9,11 +9,13 @@ data. Pipeline per question:
 """
 from __future__ import annotations
 
+import os
 import datetime as dt
 import decimal
 import re
 
 import pymysql
+import understand
 import requests
 import time
 
@@ -1367,7 +1369,7 @@ class Secretary:
                 if name == "staff_salaries":
                     return H.staff_salary_list(cur, lg, ctx=self._turn)
                 if name == "compare":
-                    return H.compare_months(cur, lg)
+                    return H.compare_months(cur, lg, kw.get("back", 0))
                 if name == "online_orders":
                     tf = intents._time_filter(typed, "created_at")
                     return H.online_orders(cur, lg, tf[0] if tf else None, intents.period_label(
@@ -1779,6 +1781,8 @@ class Secretary:
             self._resolved_question = None
         try:
             answer = self._ask_turn(question, show_sql, lang)
+            if depth == 0:
+                answer = self._understand(question, answer)
         finally:
             self._depth = depth
         if depth == 0:
@@ -1787,6 +1791,41 @@ class Secretary:
                 self.switch_question = resolved      # the other tab gets "Chicken biriyani ku ...", not "athukku ..."
             conversation.remember(self.convo, question, answer)
         return answer
+
+    def _understand(self, question: str, answer: str) -> str:
+        """The rules did not get it ("Sorry, I didn't quite get that", "I can only help with ...") or sent it to
+        another tab: find the known question it MEANS (understand.match) and answer that - here if it is this
+        agent's work, else hand it to the agent that owns it. Unsure -> "did you mean ...?" with a yes to run it."""
+        if self.vendor_id is None or self._busy() or not answer:
+            return answer
+        last = (getattr(L._last, "value", None) or ("",))[0] if hasattr(L, "_last") else ""
+        missed = last in (f"refusal_{self.role}", f"clarify_{self.role}")
+        handed = bool(self.switch_to)
+        if not (missed or handed):
+            return answer
+        try:
+            m = understand.match(question)
+        except Exception:
+            return answer
+        if not m:
+            return answer
+        if handed and not (m.role == self.role and m.score >= 0.7
+                               and not (understand.ROLE_CONCEPTS.get(self.switch_to, set()) & understand.concepts(question))):
+            return answer                       # the rules' hand-over stands unless this tab clearly owns it
+        lang = getattr(self, "last_lang", None) or L.detect(question)
+        if m.score < understand.SURE:
+            ask_q = m.question_tg if lang != L.EN else m.question_en
+            self._next = {"role": m.role, "lang": lang, "do": {L.EN: m.question_en, L.TANGLISH: m.question_tg,
+                                                                 L.TA: m.question_tg}}
+            return _t3(lang, f'Did you mean "{ask_q}"? Say yes and I will tell you.',
+                       f'"{ask_q}" என்று கேட்கிறீர்களா? ஆம் என்றால் சொல்கிறேன்.',
+                       f'"{ask_q}" nu kekkureengala? Aama nu sonna solren.')
+        if m.role == self.role:
+            self.switch_to = None
+            out = self.ask(m.question_en, lang=lang)
+            return out
+        self.switch_to, self.switch_question, self.switch_lang = m.role, m.question_en, lang
+        return L.msg("handoff", lang, there=L.ROLE_NAMES[m.role][lang])
 
     def _resolve_followup(self, question: str) -> str | None:
         """'athukku 20% offer podu' -> 'Chicken biriyani ku 20% offer podu' (the dish of the last answer)."""
@@ -1859,7 +1898,7 @@ class Secretary:
         self._answer_en = None
         self.last_sql = self.last_english = None
         self._from_rules = False
-        question = (question or "").strip()
+        question = tanglish_normalizer.fix_voice_words((question or "").strip())   # "redi" -> "ready", "சேலை" -> sales
         if not question:
             return L.msg(f"clarify_{self.role}", getattr(self, "last_lang", L.EN))
         # the last answer ended with a suggestion ("Pending bills list kaattava?"): a plain yes runs it, a no is fine
@@ -2248,8 +2287,20 @@ class Secretary:
         render = lambda lg: advice(lg)[0]
         try:
             text, dish = advice(lang)
+            with self.conn.cursor() as cur:
+                facts, nums = H.business_facts(cur)
         except pymysql.MySQLError:
             return L.msg("no_access", lang)
+        if dish and not H._CLEAN_NAME.fullmatch(dish.strip()):     # "aloo paratha / ... 58/" rows: offer the star dish
+            top = re.search(r"Best sellers \(quantity sold\): (.+?) \d", facts)
+            dish = top.group(1) if top else dish
+        smart = self._smart_advice(question, lang, facts, nums, dish)
+        lead = text.split(" - ")[0] + " - " + text.split(" - ")[1].split(".")[0] + "." if " - " in text else ""
+        if smart and lead and len(lead) < 160:
+            smart = lead + "\n" + smart            # the real figure first: "Chicken biriyani is your star dish - 60 sold."
+        if smart:
+            text = smart
+            render = lambda lg, _r=render: (self._smart_advice(question, lg, facts, nums, dish) or _r(lg))
         self.last_reply = ("render", render)            # "tamil la sollu" re-renders the same advice
         self._turn["render"] = render
         if dish:                                         # "yes" -> the Personal Secretary starts that poster
@@ -2258,6 +2309,55 @@ class Secretary:
                 L.EN: f"create an offer poster for {dish}", L.TANGLISH: f"{dish} ku offer poster create pannu",
                 L.TA: f"{dish} ku offer poster create pannu"}}
         return text
+
+    def _smart_advice(self, question: str, lang: str, facts: str, nums: set[float], dish: str | None) -> str | None:
+        """'Business eppadi grow pannalam?': the model THINKS over this vendor's real figures and answers like a
+        consultant. Every number it writes must be in the facts (or a plain offer percentage), else None and the
+        data template answers. SLM_SMART_ADVICE=0 turns it off."""
+        if os.getenv("SLM_SMART_ADVICE", "1") == "0":
+            return None
+        system = ("You are a friendly, sharp business consultant for a small food shop owner. Think about the owner's "
+                  "question using ONLY the shop facts given. Give 3 short, practical ideas that fit THIS shop "
+                  "(name the real dishes, days, hours from the facts), one sentence each. Do NOT write any price or "
+                  "rupee amount. The only numbers allowed are ones copied from the facts and offer percentages like "
+                  "10%, 15% or 20%. Never invent dishes, prices or customers. No headings. Reply in simple English.")
+        model = os.getenv("SLM_ADVICE_MODEL", C.BASE_MODEL)   # qwen3 reasons best over the facts
+        try:
+            raw = chat([{"role": "system", "content": system},
+                        {"role": "user", "content": f"Shop facts:\n{facts}\n\nOwner asks: {question}"}],
+                       temperature=0.3, model=model)
+        except Exception:                                   # Ollama down / slow: the template still answers
+            return None
+        ok = nums | {5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 1.0, 2.0, 3.0}
+
+        def clean(sentence: str) -> bool:
+            if re.search(r"\brs\.?|rupee|₹|\$|\bprice|yesterday|last week|online|\badd\b.*\bmenu", sentence, re.I):
+                return False                               # prices / facts the data does not give
+            for n in re.findall(r"\d[\d,]*(?:\.\d+)?", sentence):
+                try:
+                    if float(n.replace(",", "").rstrip(".")) not in ok:
+                        return False
+                except ValueError:
+                    return False
+            return True
+        raw = re.sub(r"[*#`]+", "", raw or "")
+        parts = [p.strip(" -•\t") for p in re.split(r"(?<=[.!?])\s+|\n+", raw) if p.strip(" -•\t")]
+        keep = [p for p in parts if clean(p) and len(p) > 12]
+        if len(keep) < 2:
+            return None                                    # too little survived: the data template answers
+        ideas = [re.sub(r"^\d+[.)]\s*", "", p) for p in keep]
+        ideas = [i for i in ideas if len(i) > 12][:4]
+        if len(ideas) < 2:
+            return None
+        head = _t3(lang, "I looked at your shop's data. My ideas:", "உங்கள் கடையின் தரவைப் பார்த்தேன். என் யோசனைகள்:",
+                   "Unga kadai data paathen boss. En yosanai:")
+        out = head + "\n" + "\n".join(f"{k}. {i}" for k, i in enumerate(ideas, 1))
+        if len(out) > 1200:
+            return None
+        if dish:
+            out += "\n" + _t3(lang, f"Shall I make an offer poster for {dish} right now?",
+                       f"{dish} க்கு இப்போதே ஆஃபர் போஸ்டர் போடலாமா?", f"{dish} ku ippove offer poster ready pannava?")
+        return out
 
     def _repeat_in(self, target: str) -> str:
         self._switching = True
@@ -2525,7 +2625,7 @@ class Secretary:
         typed_question = question              # dish names are taken from exactly what was typed
         question = L.fix_spelling(question)   # "shop adress" -> "shop address"
         # friend-style phrases -> the standard question ("inniku vyabaram epdi pochu?" -> "inniku sales evlo?")
-        question = L.casual_to_standard_ta(question) if lang == L.TA else L.casual_to_standard(question)
+        question = L.casual_to_standard(L.casual_to_standard_ta(question))   # Tamil and Latin phrases, whatever the language
         # shop-talk / voice-to-text words the rules do not know ("galla" -> sales, "aalu" -> staff, "sambalam" ->
         # salary); typed_question keeps the original for dish names, lang was already detected from it
         question = tanglish_normalizer.normalize(question, for_routing=True)
@@ -2674,6 +2774,21 @@ class Secretary:
         # 1st try: the typed words + a fixed word-by-word English (cannot invent anything).
         # 2nd try (Tanglish only, nothing matched): the model's translation.
         kind, value = self._run_rules(question, english, lang)
+        if kind is None and self.vendor_id is not None and not getattr(self, "_meant", False):
+            # the rules missed it: a roundabout way of asking a known question ("en kitta vela seiyuravanga evlo
+            # peru?") is answered as that question - before the model gets a chance to guess
+            m = understand.match(question)
+            if m and m.score >= understand.SURE:
+                if m.role != self.role:
+                    text = L.wrong_role(self.role, m.role, lang)
+                    self.switch_question, self.switch_lang = m.question_en, lang
+                    return text
+                self._meant = True
+                try:
+                    self._force_lang = lang
+                    return self._ask(m.question_en, show_sql)
+                finally:
+                    self._meant = False
         if kind is None and lang == L.TANGLISH and L.detect(question) == L.TANGLISH and self.vendor_id is not None:
             model_english = self._to_english(question, lang)
             if model_english and model_english.lower() != english.lower():

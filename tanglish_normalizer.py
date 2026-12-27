@@ -594,3 +594,99 @@ def clean_typing(text: str, vocab=()) -> str:
 
 # a Tamil case ending standing alone after split_suffixes: never part of a dish or a person's name
 SUFFIX_TOKEN = re.compile(r"^(?:ukkuu|ukku|kkuu|kuu|kku|uku|oda|odu|ku|la|le|um|ah|aa)$", re.I)
+
+
+# ---------------------------------------------------------------- words the mic mishears, fixed for every message
+# Latin (Tanglish typed or heard): (pattern, replacement). Only shapes that are never meant as written.
+_VOICE_WORDS = [
+    (r"\b(?:redi|readi|reddy|readyaa|readya|ready\s*aa)\b", "ready"),
+    (r"^\s*ran\b(?=\s+(?:offer|poster|video|dish|item|discount))|\bran\b(?=\s+(?:offer|poster|video|discount)\b)", "oru"),
+    (r"\blisd\w*laam\b|\blist\w*laam\b|\blistellaam\b", "list ellaam"),
+    (r"\blisd\w*|\blistt\w*|\blistai\w*|\blistu\b|\blistum\b", "list"),
+    (r"\bkaami(?:nga|ngo|ga)?\b(?=\s*(?:enakku|enaku|ennaku|da|di|pa|pls|please|boss|bro)?\s*[.!?]*\s*$)", "kaattu"),
+    (r"\bvaang?kitta\b|\bvaanga\s+kitta\b", ""),
+]
+_VOICE_WORDS_RX = [(re.compile(p, re.I), r) for p, r in _VOICE_WORDS]
+# Tamil script heard from the mic
+_VOICE_TA = [
+    (r"((?:எவ்வளவு|இன்னைக்கு|இன்று)\s*)சேலை", r"\1சேல்ஸ்"),
+    (r"சேலை(?=\s*(?:இருக்கு|எவ்வளவு|ஆச்சு|ஆகி))", "சேல்ஸ்"),
+    (r"((?:போன|இந்த|அந்த|முந்தின)\s*)மாஸ்(?!\S)", r"\1மாசம்"),
+    (r"ஆஃபோர்ட்\S*|ஆபோர்ட்\S*|ஆஃப்போர்ட்\S*", "ஆஃபர்"),
+    (r"சடாஃப்|ஸ்டாப்ஃ|சுடாஃப்", "ஸ்டாஃப்"),
+    (r"சேன்ஸ்|சேல்ஸ\b|சேல்ச்", "சேல்ஸ்"),
+    (r"அதைகமா|அதிகமாக", "அதிகமா"),
+    (r"(?:ஷார்|சார்)\s*(?:லிஸ்ட்|லீஸ்|லிஸ்)\S*", "ஷார்ட்லிஸ்ட்"),
+    (r"அப்பிலை|அப்பளை", "அப்ளை"),
+    (r"செய்ற\s+வங்\S*", "செய்றவங்க"),
+    (r"ஆனவங்கு", "ஆனவங்க"),
+    (r"அட்ரஸ்ட்|அட்ரெஸ்\S*", "அட்ரஸ்"),
+    (r"(?:என்னைக்கு|இனைக்கு)(?=\s*(?:எவ்வளவு|யார்|யாரு|சேல்ஸ்|எத்தனை|லீவு))", "இன்னைக்கு"),
+    (r"எந்த\s+மாசம்(?=\s*எவ்வளவு)", "இந்த மாசம்"),
+    (r"சஜெஷன்\S*|சஜஷன்\S*|சஜேஷன்\S*", "ஐடியா"),
+    (r"டிஃப்ரெண்ட்\S*|டிஃபரன்ஸ்\S*|டிஃப்ரன்ஸ்\S*|டிபரன்ஸ்\S*|வித்தியாசம்", "வித்தியாசம்"),
+]
+_VOICE_TA_RX = [(re.compile(p), r) for p, r in _VOICE_TA]
+
+
+# Tamil shop words: a heard word that SOUNDS like one of these (ர/ற, ல/ள/ழ, ந/ன/ண, ச/ஸ/ஷ, short/long vowels mixed
+# up by the recogniser) is written the way the assistant knows it. "கடை எப்போ திரக்கும்" -> "திறக்கும்".
+TA_SHOP_WORDS = """இன்னைக்கு நேத்து எவ்வளவு எத்தனை சேல்ஸ் விற்பனை வியாபாரம் ஸ்டாஃப் ஊழியர்கள் வேலை செய்றவங்க லிஸ்ட்
+காட்டு சொல்லு யார் யாரு வரல வந்திருக்காங்க லீவு போஸ்ட் ஆஃபர் மெனு விலை என்ன கடை திறக்கும் அட்ரஸ் பிளான் முடியும்
+வெரிஃபை ஆயிடுச்சா ஃபாலோவர்ஸ் சம்பளம் பாக்கி பெண்டிங் பில் பில்ஸ் கேஷ் யுபிஐ ரிவ்யூ மோசமான ரேட்டிங் அதிகமா கம்மியா
+விக்குது மாசம் இந்த போன இப்போ இருக்கு இருக்காங்க பிரியாணி சிக்கன் எப்போ அப்ளை பண்ணவங்க ஷார்ட்லிஸ்ட் ஆனவங்க பேர்
+வாக் டிஷ் உணவு அட்டெண்டன்ஸ் ரிப்போர்ட் கம்பேர் பண்ணு வருகை நிலுவை முகவரி நேரம் பெயர் ரிவ்யூக்கள்""".split()
+
+
+def _ta_key(w: str) -> str:
+    k = w
+    for a, b in (("ஆ", "அ"), ("ஈ", "இ"), ("ஊ", "உ"), ("ஏ", "எ"), ("ஓ", "ஒ"), ("ஃப", "ப"), ("ற", "ர"), ("ள", "ல"), ("ழ", "ல"), ("ண", "ந"), ("ன", "ந"), ("ஸ", "ச"), ("ஷ", "ச"),
+                 ("ஜ", "ச"), ("ா", ""), ("ீ", "ி"), ("ூ", "ு"), ("ே", "ெ"), ("ோ", "ொ"), ("ை", "ெ"), ("ௌ", "ொ"),
+                 ("்", "")):
+        k = k.replace(a, b)
+    return re.sub(r"(.)\1+", r"\1", k)                 # "கம்மியா" / "கமியா"
+
+
+_TA_KEYS = {}
+for _w in TA_SHOP_WORDS:
+    _TA_KEYS.setdefault(_ta_key(_w), _w)
+
+
+def _one_off(a: str, b: str) -> bool:
+    if abs(len(a) - len(b)) > 1 or a == b:
+        return a == b
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    s, l = (a, b) if len(a) < len(b) else (b, a)
+    return any(l[:i] + l[i + 1:] == s for i in range(len(l)))
+
+
+def tamil_sound_fix(text: str) -> str:
+    """Each Tamil word not already a shop word, but sounding like one, becomes that shop word."""
+    known = set(TA_SHOP_WORDS)
+
+    def fix(m: re.Match) -> str:
+        w = m.group(0)
+        if w in known or len(w) < 4:                     # "என்" (my) is never "என்ன" (what)
+            return w
+        k = _ta_key(w)
+        if k in _TA_KEYS:
+            return _TA_KEYS[k]
+        if len(k) >= 6:                                  # short words only exactly: "சாம்பார்" is never "சம்பள"
+            near = [v for kk, v in _TA_KEYS.items() if len(kk) >= 6 and kk[0] == k[0] and _one_off(k, kk)]
+            if len(near) == 1:
+                return near[0]
+        return w
+    return re.sub(r"[\u0B80-\u0BFF]+", fix, text or "")
+
+
+def fix_voice_words(text: str) -> str:
+    """'chicken biryani poster redi pannu' -> '... ready pannu', 'ran offer podalaam' -> 'oru offer podalaam',
+    'staff lisdlaam kaami' -> 'staff list ellaam kaattu', 'இன்னைக்கு எவ்வளவு சேலை' -> '... சேல்ஸ்'."""
+    t = text or ""
+    for rx, rep in _VOICE_WORDS_RX:
+        t = rx.sub(rep, t)
+    for rx, rep in _VOICE_TA_RX:
+        t = rx.sub(rep, t)
+    t = tamil_sound_fix(t)
+    return re.sub(r"\s{2,}", " ", t).strip()

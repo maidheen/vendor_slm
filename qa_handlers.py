@@ -290,20 +290,28 @@ def dish_sold(cur, text: str, lang: str, cond: str | None, label: str, ctx: dict
     return f"{label}:\n" + _numbered([say(*r) for r in rows]) + "\n" + say(total, sum(r[1] for r in rows), sum(r[2] for r in rows))
 
 
-def compare_months(cur, lang: str) -> str:
+def compare_months(cur, lang: str, back: int = 0) -> str:
+    """back=0: this month against last month. back=1: last month against the month before it
+    ("pona maasathukkum adhukku mundhina maasathukkum evlo difference")."""
+    start = lambda n: f"DATE_FORMAT(CURDATE() - INTERVAL {n} MONTH, '%Y-%m-01')"
+    new_from, new_to, old_from = start(back), (start(back - 1) if back else None), start(back + 1)
+    in_new = f"created_at >= {new_from}" + (f" AND created_at < {new_to}" if new_to else "")
+    in_old = f"created_at >= {old_from} AND created_at < {new_from}"
     (tb, ts, lb, ls), = _rows(cur, (
-        "SELECT SUM(created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')), "
-        "COALESCE(SUM(CASE WHEN created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01') THEN total_price END), 0), "
-        "SUM(created_at >= DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m-01') AND created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01')), "
-        "COALESCE(SUM(CASE WHEN created_at >= DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m-01') "
-        "AND created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01') THEN total_price END), 0) "
+        f"SELECT SUM({in_new}), COALESCE(SUM(CASE WHEN {in_new} THEN total_price END), 0), "
+        f"SUM({in_old}), COALESCE(SUM(CASE WHEN {in_old} THEN total_price END), 0) "
         "FROM bills WHERE payment_status IN ('paid', 'success')"))
     tb, lb, ts, ls = int(tb or 0), int(lb or 0), float(ts or 0), float(ls or 0)
-    return _t(lang, f"This month: {tb} bills, Rs.{_money(ts)}\nLast month: {lb} bills, Rs.{_money(ls)}\n",
-              f"இந்த மாதம்: {tb} பில்கள், ரூ.{_money(ts)}\nகடந்த மாதம்: {lb} பில்கள், ரூ.{_money(ls)}\n",
-              f"Indha maasam: {tb} bills, Rs.{_money(ts)}\nPona maasam: {lb} bills, Rs.{_money(ls)}\n") + _change_line(
-        lang, _t(lang, "this month", "இந்த மாதம்", "indha maasam"), tb, ts,
-        _t(lang, "last month", "கடந்த மாதம்", "pona maasam"), lb, ls)
+    if back:
+        n_en, n_ta, n_tg = "Last month", "கடந்த மாதம்", "Pona maasam"
+        o_en, o_ta, o_tg = "The month before", "அதற்கு முந்தைய மாதம்", "Adhukku mundhina maasam"
+    else:
+        n_en, n_ta, n_tg = "This month", "இந்த மாதம்", "Indha maasam"
+        o_en, o_ta, o_tg = "Last month", "கடந்த மாதம்", "Pona maasam"
+    return _t(lang, f"{n_en}: {tb} bills, Rs.{_money(ts)}\n{o_en}: {lb} bills, Rs.{_money(ls)}\n",
+              f"{n_ta}: {tb} பில்கள், ரூ.{_money(ts)}\n{o_ta}: {lb} பில்கள், ரூ.{_money(ls)}\n",
+              f"{n_tg}: {tb} bills, Rs.{_money(ts)}\n{o_tg}: {lb} bills, Rs.{_money(ls)}\n") + _change_line(
+        lang, _t(lang, n_en.lower(), n_ta, n_tg.lower()), tb, ts, _t(lang, o_en.lower(), o_ta, o_tg.lower()), lb, ls)
 
 
 # ---------------------------------------------------------------- menu
@@ -1569,3 +1577,45 @@ def business_advice(cur, text: str, lang: str, ctx_dish: str | None = None) -> t
               f"உங்கள் தரவின்படி: {top} தான் உங்கள் சிறந்த உணவு - {top_q:g} விற்பனை.",
               f"Unga data paatha: {top} dhaan unga star dish - {top_q:g} vithurukku.")
     return head + slow + trend + idea + ask(top), top
+
+
+def business_facts(cur) -> tuple[str, set[float]]:
+    """The Sales Manager's real figures for a 'how do I grow my business' answer the model words freely:
+    -> (facts as plain lines, every number in them). Only bills / menu_items / vendor_reviews (the sales tables)."""
+    menu = [(int(i), n) for i, n in _rows(cur, "SELECT id, product_name FROM menu_items")]
+    dishes = _by_name(menu, _sold_per_item(cur))
+    clean = [v for v in dishes.values() if _CLEAN_NAME.fullmatch(v[0].strip())]   # "3. Greek Burger" / "$" rows out
+    ranked = sorted((v for v in clean if v[1] > 0), key=lambda v: v[1], reverse=True)
+    unsold = [v[0] for v in clean if v[1] == 0]
+    money = lambda sql: float(_rows(cur, sql)[0][0] or 0)
+    paid = "payment_status IN ('paid', 'success')"
+    tm = money(f"SELECT COALESCE(SUM(total_price), 0) FROM bills WHERE {paid} "
+               "AND created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')")
+    lm = money(f"SELECT COALESCE(SUM(total_price), 0) FROM bills WHERE {paid} "
+               "AND created_at >= DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m-01') "
+               "AND created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01')")
+    (bills, avg), = _rows(cur, f"SELECT COUNT(*), COALESCE(AVG(total_price), 0) FROM bills WHERE {paid}")
+    pending = int(_rows(cur, "SELECT COUNT(*) FROM bills WHERE payment_status = 'pending'")[0][0] or 0)
+    hours = _rows(cur, f"SELECT HOUR(created_at), COUNT(*) FROM bills WHERE {paid} GROUP BY 1 ORDER BY 2 DESC LIMIT 1")
+    days = _rows(cur, f"SELECT DAYNAME(created_at), COUNT(*) FROM bills WHERE {paid} GROUP BY 1 ORDER BY 2 DESC LIMIT 1")
+    (rc, ra, bad), = _rows(cur, "SELECT COUNT(*), COALESCE(AVG(rating), 0), COALESCE(SUM(rating <= 2), 0) "
+                                "FROM vendor_reviews WHERE is_hidden = 0")
+    lines = [f"Dishes on the menu: {len(dishes)}"]
+    if ranked:
+        lines.append("Best sellers (quantity sold): " + ", ".join(f"{n} {q:g}" for n, q in ranked[:3]))
+        if len(ranked) > 3:
+            lines.append("Slow sellers, sold only a little (quantity sold): "
+                         + ", ".join(f"{n} {q:g}" for n, q in ranked[3:][-4:]))
+    if unsold:
+        lines.append(f"Dishes never sold: {len(unsold)} (" + ", ".join(unsold[:4]) + ")")
+    lines.append(f"Paid bills: {int(bills)}, average bill Rs.{_money(float(avg))}, pending bills: {pending}")
+    lines.append(f"Sales this month so far Rs.{_money(tm)}, last month Rs.{_money(lm)}")
+    if hours:
+        lines.append(f"Busiest hour: {int(hours[0][0])}:00 ({int(hours[0][1])} bills)")
+    if days:
+        lines.append(f"Busiest day: {days[0][0]} ({int(days[0][1])} bills)")
+    if rc:
+        lines.append(f"Reviews: {int(rc)}, average rating {float(ra):.1f}, bad reviews (1-2 stars): {int(bad or 0)}")
+    text = "\n".join(lines)
+    nums = {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
+    return text, nums

@@ -29,12 +29,18 @@ _PARTS = {
     "fine": (r"i'?m\s+(?:fine|good|ok|okay|great|doing\s+good|doing\s+well)|(?:i\s+am|am)\s+(?:fine|good|ok|okay|great)|"
              r"(?:naan\s+)?nalla\s+irukk?(?:en|een|aen)|fine\s+(?:thanks|thank\s+you)|"
              r"நான்\s*நல்லா\s*இருக்கேன்|நல்லா\s*இருக்கேன்|நலம்"),
+    "hear": (r"(?:naan\s+)?(?:pesu\w*|pesrathu|pesradhu|soldradhu|sollradhu|solradhu)?\s*(?:kekkudh?a|kekkuth?a|ketkuth?a|"
+             r"kekudh?a|keakkudha|kekkudhaa)|can\s+(?:you|u)\s+hear\s+me|(?:am\s+i|is\s+it)\s+audible|mic\s+(?:test|check)|"
+             r"testing|(?:நான்\s*)?(?:பேசு\S*\s*)?(?:கேக்குதா|கேட்குதா|கேக்குதா\S*)"),
+    "wrong": (r"(?:ivlo|ivvalavu|romba|ellaam|ellam)?\s*thapp?(?:a|aa|u)\s*(?:solr?a|sollura|sollra|sollringa|soldra|"
+              r"soldringa|panra|pannura|irukku)?|wrong\s+answer|(?:that'?s|this\s+is|it'?s|you\s+are|ur)\s+wrong|"
+              r"not\s+correct|(?:இவ்ளோ|இவ்வளவு|ரொம்ப)?\s*தப்பா\s*(?:சொல்ற\S*|பண்ற\S*)?|தப்பு\s*(?:சொல்ற\S*)?"),
     "tell": (r"sollu(?:pa|ppa|nga|ngo)?|sollunga|sollungo|solu|tell\s+me|"
              r"சொல்லு\S*|சொல்லுங்க\S*"),
 }
 _ANY = "|".join(f"(?P<{k}>{v})" for k, v in _PARTS.items())
 _SMALL = re.compile(rf"^[\s\W]*(?:(?:{_ANY}|{_FILL})(?:[\s\W]+|$))+$", re.I)
-_PRIORITY = ("how", "doing", "ate", "fine", "tell")
+_PRIORITY = ("wrong", "hear", "how", "doing", "ate", "fine", "tell")
 
 
 def kind(text: str) -> str | None:
@@ -85,6 +91,16 @@ def reply(k: str, role: str, lang: str, role_name: str, nick: str | None = None)
         return _t(lang, f"Ha, I'm your assistant, so no food for me 😄 Hope you've eaten well! Shall I check something - {ex}?",
                   f"ஹா, நான் உதவியாளர், சாப்பிட மாட்டேன் 😄 நீங்க சாப்டீங்களா? ஏதாவது வேண்டுமா - {ex}?",
                   f"Haha, naan assistant dhaane, saapida maatten 😄 Neenga saapteengala? Edhavadhu venumna sollunga - {ex}.")
+    if k == "hear":
+        return _t(lang, f"Yes, I can hear you clearly! 😊 Go ahead - for example {ex}.",
+                  f"ஆமாம், நல்லா கேக்குது! 😊 சொல்லுங்கள் - உதாரணம் {ex}.",
+                  f"Aama boss, nalla kekkudhu! 😊 Sollunga - {ex} maadhiri kelunga.")
+    if k == "wrong":
+        return _t(lang, "Sorry about that! 🙏 Please tell me once more what you wanted - say it a little differently "
+                        f"and I'll get it right. For example {ex}.",
+                  f"மன்னிக்கவும்! 🙏 என்ன வேண்டும் என்று இன்னொரு முறை கொஞ்சம் வேறு மாதிரி சொல்லுங்கள், சரியாகச் சொல்கிறேன். உதாரணம் {ex}.",
+                  f"Sorry boss, thappa pochu! 🙏 Enna venum nu innoru thadava konjam vera maathiri sollunga, sariya solren. "
+                  f"Udharanam {ex}.")
     if k == "fine":
         return _t(lang, f"Great to hear! 😊 What shall we look at today - {ex}?",
                   f"ரொம்ப சந்தோஷம்! 😊 இன்று என்ன பார்க்கலாம் - {ex}?",
@@ -120,6 +136,11 @@ _PROMOTE = re.compile(
 
 _KIND = r"(?:entha|endha|enna|edhu|ethu|what|which)\s+(?:maathiri\w*|mathiri\w*|madhiri\w*|maadhiri\w*|type|kind|vagai\w*|sort)"
 _IDEA = re.compile(
+    # "vera enna offer podalaam", "enna offer podalam", "வேற என்ன ஆஃபர் போடலாம்", "offer ku idea sollu"
+    r"\b(?:vera|veru|veera|innum|enna|what|which|any)\s+(?:enna\s+|other\s+|new\s+)?(?:offers?|discounts?|deals?|combos?)\s+"
+    r"(?:podalaam\w*|podalam\w*|poda\s*lam|kudukkalaam\w*|kudukalam\w*|pannalaam\w*|pannalam\w*|should|can|to\s+run)\b|"
+    r"\b(?:offers?|discounts?)\b.*\b(?:ideas?|suggestions?|yosanai)\b|"
+    r"(?:வேற|வேறு|என்ன|இன்னும்)\s*(?:என்ன\s*)?(?:ஆஃபர்|ஆபர்|டிஸ்கவுண்ட்)\S*\s*போடலாம்|(?:ஆஃபர்|ஆபர்)\S*.*(?:ஐடியா|யோசனை)|"
     # "entha maathiri offer podalam", "offer post podalam entha maathiri podalam", "what kind of offer should I run"
     rf"\b{_KIND}\b.*\b(?:offers?|discounts?|combos?|posts?|posters?|deals?)\b|\b(?:offers?|discounts?|combos?|posts?|posters?|deals?)\b.*\b{_KIND}\b|"
     r"எந்த\s*மாதிரி\S*.*(?:ஆஃபர்|ஆபர்|offer|போஸ்ட்|டிஸ்கவுண்ட்)|(?:ஆஃபர்|ஆபர்|offer|போஸ்ட்)\S*.*எந்த\s*மாதிரி|"
@@ -137,15 +158,22 @@ BARE_IDEA = re.compile(
     r"^\s*(?:give|tell|share)\s+(?:me\s+)?(?:some\s+)?(?:ideas?|suggestions?|tips?)\s*[?.!]*\s*$", re.I)
 
 
+GROW = re.compile(
+    # "namma business eppadi grow pannalam", "how do I grow my business", "கடையை எப்படி வளர்க்கலாம்"
+    r"\b(?:business|vyabaram|vyaparam|vyaabaaram|kadai|shop|restaurant|hotel)\w*\b.*\b(?:grow\w*|growth|valar\w*|"
+    r"develop\w*|munner\w*|expand\w*|scale)\b|\b(?:grow\w*|growth|valar\w*|develop|expand)\b.*\b(?:business|vyabaram|"
+    r"kadai|shop)\w*\b|(?:வியாபார|கடை|தொழில்|பிசினஸ்)\S*.*(?:வளர்|வளர்ச்சி|முன்னேற)", re.I)
+
+
 def is_advice(text: str) -> bool:
     """'biryani ku offer pottaa eppadi irukkum', 'இதைப் போட்டா எப்படி இருக்கும்', 'sales kammiya irukku enna
     pannalam', 'which dish should I promote': the owner asks for an idea, not for a figure."""
     t = text or ""
-    return bool(_WHAT_IF.search(t) or _BOOST.search(t) or _PROMOTE.search(t) or _IDEA.search(t) or BARE_IDEA.search(t))
+    return bool(_WHAT_IF.search(t) or _BOOST.search(t) or _PROMOTE.search(t) or _IDEA.search(t) or BARE_IDEA.search(t) or GROW.search(t))
 
 
 def is_dish_advice(text: str) -> bool:
     """The idea is about a dish or an offer ("biryani ku offer pottaa eppadi irukkum", "which dish should I promote",
     "sales kammiya irukku"), not a general "business improve panna idea" (which every manager answers from its own data)."""
     t = text or ""
-    return bool(_WHAT_IF.search(t) or _PROMOTE.search(t) or _IDEA.search(t) or re.search(r"\bsales?\b|\bvi[kc]\w*|\bvy?aabaar\w*|விற்பனை|சேல்ஸ்", t, re.I))
+    return bool(_WHAT_IF.search(t) or _PROMOTE.search(t) or _IDEA.search(t) or GROW.search(t) or re.search(r"\bsales?\b|\bvi[kc]\w*|\bvy?aabaar\w*|விற்பனை|சேல்ஸ்", t, re.I))

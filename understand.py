@@ -352,3 +352,67 @@ ROLE_CONCEPTS = {
     "admin": {"verified", "plan", "walkin", "follow", "share", "visit", "direction"},
     "secretary": {"menu", "offer", "timing", "address", "price", "category", "post"},
 }
+
+
+# --- the model as a CHOOSER (rules and the matcher both missed) --------------------------------------------------
+# The model never writes an answer or SQL here: it only picks one known question or action from a numbered list, and
+# a dish from the vendor's own menu, as JSON. Everything it returns is checked; anything else -> None.
+ACTIONS = {"offer_poster": "make an offer poster for a dish", "offer_video": "make an offer video for a dish"}
+
+
+def _choices() -> list[tuple[str, str, str]]:
+    """(id, role, text): every known question, then the actions."""
+    # actions only: on questions the small model answered "none" for nearly all Tanglish (the matcher does those)
+    return [(a, "secretary", d) for a, d in ACTIONS.items()] + [("none", "", "anything else")]
+
+
+# a word that hints at a poster / video / offer: only then is the model asked to choose
+ACTION_CUE = re.compile(r"\b(?:offers?|promo\w*|ads?|advert\w*|vilambar\w*|posters?|videos?|reels?|banners?|"
+                        r"discounts?|off|deal|combo)\b|\d+\s*%|விளம்பர\S*|ஆஃபர்|போஸ்டர்|வீடியோ", re.I)
+
+
+def _slug(q: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", q.lower()).strip("_")
+
+
+def extract(text: str, menu: list[str], chat_fn, model: str | None = None) -> dict | None:
+    """-> {"role", "question" | "action", "dish", "percent"} or None. chat_fn(messages, temperature, fmt, model)."""
+    import json
+    choices = _choices()
+    listing = "\n".join(f"{cid}: {t}" for cid, _, t in choices)
+    dishes = ", ".join(menu[:80])
+    system = ("You read a food-shop owner's message (Tamil, Tanglish or English, often mis-heard by a microphone) and "
+              "pick what they want from the list. Reply ONLY with JSON: "
+              '{"choice": "<id from the list or none>", "dish": "<dish exactly as written in the menu, or null>", '
+              '"percent": <number or null>}. If nothing in the list fits, choice is "none". Never invent a dish.\n'
+              f"List:\n{listing}\nMenu: {dishes}")
+    try:
+        raw = chat_fn([{"role": "system", "content": system}, {"role": "user", "content": text}], 0.0, "json", model)
+        data = json.loads(raw or "{}")
+    except Exception:
+        return None
+    cid = str(data.get("choice") or "none").strip()
+    hit = next(((r, t) for c, r, t in choices if c == cid and c != "none"), None)
+    if not hit:
+        return None
+    dish = data.get("dish")
+    dish = next((m for m in menu if dish and m.lower() == str(dish).lower().strip()), None)
+    try:
+        pct = float(data.get("percent")) if data.get("percent") not in (None, "", "null") else None
+    except (TypeError, ValueError):
+        pct = None
+    if pct is not None and not (0 < pct <= 70):
+        pct = None
+    role, t = hit
+    if cid in ACTIONS:
+        if not dish:
+            return None                                   # an action needs a real dish from the menu
+        return {"role": role, "action": cid, "dish": dish, "percent": pct}
+    q = t
+    # the model's pick must still share a meaning word with the message (no free guesses)
+    need = _NEEDS.get(q, set())
+    groups = need if isinstance(need, tuple) else (need,)
+    have = concepts(text)
+    if not have or (groups and not any(g & have for g in groups if g)):
+        return None
+    return {"role": role, "question": q, "dish": None, "percent": None}

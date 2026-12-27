@@ -95,7 +95,10 @@ class OfferEditor:
         import tanglish_normalizer
         if re.search(r"\b(videos?|posters?|banners?|reels?)\b|வீடியோ|போஸ்டர்", tanglish_normalizer.fix_typos(text), re.I):
             return False
-        return bool(OFFER.search(text) and DO.search(text) and not ASKING.search(text) and not HOWTO.search(text))
+        # "chicken biryani ku 20% offer ready pannithaa?": a value and a doing word make it a request, "?" or not
+        valued = bool(re.search(r"\d{1,2}\s*%|\brs\.?\s*\d|\d+\s*(?:rs|rupees?)\b|\bbuy\s*\d", text, re.I))
+        return bool(OFFER.search(text) and DO.search(text) and (valued or not ASKING.search(text))
+                    and not HOWTO.search(text))
 
     def is_new_command(self, text: str) -> bool:
         return bool(self.pending and self.pending.waiting != "confirm" and self.is_offer_create(text) and len(text.split()) >= 3)

@@ -1331,7 +1331,14 @@ class Secretary:
                 return W.profile(prof, "Verification" not in missing, missing)
             return self._warmed(run, build)
         if self.role == "secretary" and name == "offers" and kw.get("which") == "active":
-            return self._warmed(run, lambda cur: W.offers(0 if re.search(r"no active offers", run(L.EN), re.I) else 1))
+            def offer_warm(cur):
+                en = run(L.EN)
+                block = en.split("\n\n")[0]                   # the active offers, not the ended ones
+                dishes = {d.strip() for d in re.findall(r"^\d+\. .+? - (.+?) \(till ", block, re.M)}
+                if len(dishes) == 1:                          # "seri offer ready pannu" next means this dish
+                    self.last_dish = dishes.pop()
+                return W.offers(0 if re.search(r"no active offers", en, re.I) else 1)
+            return self._warmed(run, offer_warm)
         return run
 
     def _tables_hint(self, sql: str | None) -> str:
@@ -1798,6 +1805,13 @@ class Secretary:
         agent's work, else hand it to the agent that owns it. Unsure -> "did you mean ...?" with a yes to run it."""
         if self.vendor_id is None or self._busy() or not answer:
             return answer
+        try:                                     # a poster / video / offer request is a request, never a question
+            fixed = tanglish_normalizer.fix_voice_words(question)
+            if media_bridge.parse_media_command(fixed) or offer_editor.OfferEditor.is_offer_create(fixed) \
+                    or media_bridge.starts_guided_offer(fixed):
+                return answer
+        except Exception:
+            pass
         last = (getattr(L._last, "value", None) or ("",))[0] if hasattr(L, "_last") else ""
         missed = last in (f"refusal_{self.role}", f"clarify_{self.role}")
         handed = bool(self.switch_to)
@@ -1826,6 +1840,43 @@ class Secretary:
             return out
         self.switch_to, self.switch_question, self.switch_lang = m.role, m.question_en, lang
         return L.msg("handoff", lang, there=L.ROLE_NAMES[m.role][lang])
+
+    def _model_choose(self, question: str, lang: str) -> str | None:
+        """Rules and matcher missed: the model picks a known question / action (understand.extract, checked JSON).
+        A question is answered (here or by the agent that owns it); an action is never done straight away - it is
+        offered with a Yes / No first ("Chicken biriyani ku 20% offer poster create pannava?")."""
+        try:
+            menu = []
+            if self.role in C.MEDIA_ROLES:
+                with self.conn.cursor() as cur:
+                    cur.execute("SELECT product_name FROM menu_items")
+                    menu = [r[0] for r in cur.fetchall() if r[0]]
+            got = understand.extract(question, menu, lambda m, t, f, mo: chat(m, t, f, mo), C.BASE_MODEL)
+        except Exception:
+            return None
+        if not got:
+            return None
+        if got.get("question"):
+            if got["role"] != self.role:
+                text = L.wrong_role(self.role, got["role"], lang)
+                self.switch_question, self.switch_lang = got["question"], lang
+                return text
+            self._meant = True
+            try:
+                self._force_lang = lang
+                return self._ask(got["question"], False)
+            finally:
+                self._meant = False
+        if self.role not in C.MEDIA_ROLES:
+            return None
+        kind = "video" if got["action"] == "offer_video" else "poster"
+        pct = f"{got['percent']:g}% " if got.get("percent") else ""
+        cmd = f"{got['dish']} ku {pct}offer {kind} podu"
+        self._turn["next"] = {"role": "secretary", "do": {L.EN: cmd, L.TANGLISH: cmd, L.TA: cmd}}
+        what = f"{got['dish']} ku {pct}offer {kind}"
+        return _t3(lang, f"Did you mean: {what}? Say yes and I will make it.",
+                   f"{what} உருவாக்கட்டுமா? ஆம் என்று சொல்லுங்கள்.",
+                   f"{what} create pannava? Aama nu sonna panren.")
 
     def _resolve_followup(self, question: str) -> str | None:
         """'athukku 20% offer podu' -> 'Chicken biriyani ku 20% offer podu' (the dish of the last answer)."""
@@ -2789,6 +2840,12 @@ class Secretary:
                     return self._ask(m.question_en, show_sql)
                 finally:
                     self._meant = False
+        if kind is None and self.vendor_id is not None and not getattr(self, "_meant", False) \
+                and self.role in C.MEDIA_ROLES and understand.ACTION_CUE.search(question) \
+                and os.getenv("SLM_MODEL_CHOOSER", "1") != "0" and model_online() and len(question.split()) >= 2:
+            picked = self._model_choose(question, lang)
+            if picked:
+                return picked
         if kind is None and lang == L.TANGLISH and L.detect(question) == L.TANGLISH and self.vendor_id is not None:
             model_english = self._to_english(question, lang)
             if model_english and model_english.lower() != english.lower():

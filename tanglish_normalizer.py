@@ -605,6 +605,10 @@ _VOICE_WORDS = [
     (r"\blisd\w*|\blistt\w*|\blistai\w*|\blistu\b|\blistum\b", "list"),
     (r"\bkaami(?:nga|ngo|ga)?\b(?=\s*(?:enakku|enaku|ennaku|da|di|pa|pls|please|boss|bro)?\s*[.!?]*\s*$)", "kaattu"),
     (r"\bvaang?kitta\b|\bvaanga\s+kitta\b", ""),
+    # "20 pasttej" / "20 parsandejnu" / "20 persent" -> "20%" ("20 pieces" stays)
+    (r"\b(\d{1,2})\s*(?:percent\w*|per\s*cent|p[aeiou]?r?s?[a-z]{0,3}?(?:cent|sent|sant|sand|tej|tage)\w*)", r"\1%"),
+    # "20 pasttej enna offer ready pannu": a filler "enna" between the value and "offer", not a question
+    (r"(\d{1,2}\s*%)\s+enna\s+(?=offer)", r"\1 "),
 ]
 _VOICE_WORDS_RX = [(re.compile(p, re.I), r) for p, r in _VOICE_WORDS]
 # Tamil script heard from the mic

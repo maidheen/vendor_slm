@@ -586,7 +586,10 @@ MEDIA_WORD = re.compile(r"\b(?P<video>videos?|reels?|promo\s+video|ad\s+video)\b
                         r"(?P<ta_video>வீடியோ)|(?P<ta_poster>போஸ்டர்)", re.I)
 MAKE_WORD = re.compile(r"\b(create|make|generate|design|prepare|build|podu|podunga|pottu|pannu|pannunga|ready|"
                        r"venum|vendum|kudu|kudunga|kodu|kodunga|send)\b|உருவாக்கு|செய்|போடு|கொடு|வேண்டும்", re.I)
-PERCENT = re.compile(r"(\d{1,2}(?:\.\d+)?)\s*(?:%|percent\w*|per\s*cent|சதவீதம்)", re.I)
+# "percent" as the mic writes it: "pasttej", "parsandejnu", "persent", "பர்சென்ட்"
+PCT_WORD = (r"%|percent\w*|per\s*cent|p[aeiou]?r?s?[a-z]{0,3}?(?:cent|sent|sant|sand|tej|tage|tej)\w*|"
+            r"சதவீத\S*|பர்ச\S*|பெர்ச\S*|பர்செ\S*")
+PERCENT = re.compile(rf"(\d{{1,2}}(?:\.\d+)?)\s*(?:{PCT_WORD})", re.I)
 FLAT = re.compile(r"(?:rs\.?|₹|inr)\s*(\d{1,5})|\b(\d{1,5})\s*(?:rs|rupees?|rupa\w*|ruba\w*|ரூபாய்|ரூ)\b", re.I)
 BUY_GET = re.compile(r"\bbuy\s*(\d+)\s*(?:get|and\s+get)\s*(\d+)(?:\s*free)?\b", re.I)
 BOGO = re.compile(r"\bbogo\b|\b1\s*\+\s*1\b|\bonnu\s+vaang\w*\s+onnu\s+free\b|\bone\s+plus\s+one\b", re.I)
@@ -599,7 +602,8 @@ PRICE_CLAUSE = re.compile(
     r"(?:rs\.?|₹|inr)\s*\d{1,6}(?:\.\d{1,2})?(?![\d.])(?!\s*(?:off|discount|kurai\w*))|\b\d{2,6}(?![\d.])\s*(?:rs\b|rupees?\b|/-)(?!\s*(?:off|discount))",
     re.I)
 _FILLER = re.compile(
-    r"(\d{1,2}(?:\.\d+)?)\s*(?:%|percent\w*|per\s*cent|சதவீதம்)|\b(?:4:5|9:16|1:1)\b|"
+    rf"(\d{{1,2}}(?:\.\d+)?)\s*(?:{PCT_WORD})|"
+    r"\b(?:4:5|9:16|1:1)\b|"
     r"(?:rs\.?|₹|inr)\s*\d{1,5}|\b\d{1,5}\s*(?:rs|rupees?|rupa\w*|ruba\w*)\b|"
     r"\bbuy\s*\d+\s*(?:and\s+)?get\s*\d+(?:\s*free)?\b|\bbogo\b|\b1\s*\+\s*1\b|\bcombo\b|"
     r"\b(create|make|generate|design|prepare|build|podu|podunga|pottu|pannu|pannunga|pannanum|panna|ready|venum|vendum|"
@@ -610,7 +614,7 @@ _FILLER = re.compile(
     r"free|flat|ah|dhaan|than|um|both|rendum|also|plus|"
     # talk around the request: "ippo ennukuu panipuri video create panni tha" -> "panipuri"
     r"ippo|ipo|ippa|ippove|innaiku|inniku|enaku|ennaku|enakku|ennakku|ennuku|ennukku|ennukuu|enukku|enakuu|"
-    r"bro|boss|anna|naa|na|naan|nan|panni|pannitu|pannittu|tha|thaa|thaanga|thanga|tharu|tharuva|tharen|kodu|"
+    r"bro|boss|anna|naa|na|naan|nan|panni|pannitu|pannittu|pannithaa|panniththaa|pannitha|panniththa|tha|thaa|thaanga|thanga|tharu|tharuva|tharen|kodu|"
     r"idhukku|idhuku|ithukku|ithuku|adhukku|adhuku|athukku|athuku|indha|intha|andha|antha|konjam|seekiram|now|just|"
     # conversation, never a dish: "ippo namma offer podalaamaa?", "new offer podalaam", "oru offer kodu"
     r"namma|nama|naama|nammaku|nammakku|nammala|engaluku|unga|ungalukku|neenga|nee|"
@@ -899,6 +903,8 @@ class OfferMediaFlow:
                         "offer_text": cmd.get("offer_text"), "language": cmd.get("language"),
                         "format": cmd.get("format"), "lang": lang, "waiting": None, "options": [], "first": True}
         if cmd.get("dish"):
+            cmd["dish"] = self._menu_dish_in(text, cmd["dish"])
+        if cmd.get("dish"):
             out = self._take_dish(cmd["dish"], lang)
             if out:
                 return out
@@ -906,6 +912,28 @@ class OfferMediaFlow:
             self.pending.update(suggest=last_dish, waiting="dish")
             return {"text": self._suggest_text(last_dish, lang)}
         return self._next(lang)
+
+    def _menu_dish_in(self, text: str, dish: str) -> str:
+        """'Chicken Biryani 20 Parsandejnu Vassu Panniththaa' is not a dish: when the leftover words are not on the
+        menu, the longest run of the vendor's words that IS a menu dish wins ("chicken biryani"); the rest is talk.
+        Nothing on the menu in the sentence -> the leftover stays (the vendor may want to add it)."""
+        try:
+            # a short leftover not on the menu ("paneer tikka") is a new dish to offer to add - never a part of it
+            if not dish or len(dish.split()) <= 2 or self.mb.menu_matches(self.vendor_id, dish):
+                return dish
+            words = re.findall(r"[A-Za-z]+", tanglish_normalizer.from_tamil_script(text or dish))
+            for n in range(min(5, len(words)), 0, -1):
+                for i in range(len(words) - n + 1):
+                    window = " ".join(words[i:i + n])
+                    if _FILLER.fullmatch(window) or len(window) < 3:
+                        continue
+                    if self.mb.menu_matches(self.vendor_id, window):
+                        return window.title() if window.islower() else window
+        except Exception:
+            return dish
+        # no menu dish in it and a long leftover ("Vassu Enakku Panniththaa Ithu"): talk, not a new dish to add -
+        # ask which dish instead of offering to add the leftover to the menu
+        return "" if len(dish.split()) > 3 else dish
 
     def _suggest_text(self, dish: str, lang: str) -> str:
         k = (self.pending or {}).get("kind")

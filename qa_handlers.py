@@ -985,7 +985,8 @@ def attendance_day(cur, lang: str, cond: str, label: str, mode: str = "present")
                       f" Kadaisiya {d} la podappattadhu: andha naal {total} la {n_last} per vandhanga.")
         return f"{label}: " + _t(lang, f"attendance is not marked yet for any of your {total} staff, so I cannot say who came.",
                                  f"உங்கள் {total} ஊழியர்களுக்கும் வருகை இன்னும் பதிவு செய்யப்படவில்லை, அதனால் யார் வந்தார்கள் என்று சொல்ல முடியாது.",
-                                 f"unga {total} staff kum attendance innum podala, adhanaala yaaru vandhanga nu solla mudiyala.") + tail
+                                 f"unga {total} staff kum attendance innum podala, adhanaala yaaru vandhanga nu solla mudiyala.") + tail \
+            + " " + _t(lang, *_MARK_HINT)
     lines = [f"{label}: " + _t(lang, f"{len(came)} of {total} staff came", f"{total} ஊழியர்களில் {len(came)} பேர் வந்துள்ளனர்",
                                f"{total} staff la {len(came)} per vandhirukkanga") +
              (": " + ", ".join(came) if came else "") + "."]
@@ -1001,6 +1002,10 @@ def attendance_day(cur, lang: str, cond: str, label: str, mode: str = "present")
     return "\n".join(lines)
 
 
+_MARK_HINT = ("Mark it in the app's Attendance page and ask me again.", "ஆப்பில் Attendance பக்கத்தில் பதிவு செய்துவிட்டு மீண்டும் கேளுங்கள்.",
+              "App la Attendance page la mark pannitu thirumba kelunga.")
+
+
 def no_attendance(cur, lang: str, cond: str, label: str) -> str | None:
     """Attendance was not marked at all on that day. None = it was marked: the normal absent list answers."""
     staff = _rows(cur, "SELECT COUNT(*) FROM staff")[0][0]
@@ -1008,7 +1013,7 @@ def no_attendance(cur, lang: str, cond: str, label: str) -> str | None:
         return None
     return f"{label}: " + _t(lang, f"attendance is not marked yet for any of your {staff} staff, so I cannot say who is absent.",
                              f"உங்கள் {staff} ஊழியர்களுக்கும் வருகை பதிவு செய்யப்படவில்லை, அதனால் யார் வரவில்லை என்று சொல்ல முடியாது.",
-                             f"attendance innum podala ({staff} staff), adhanaala yaaru varala nu solla mudiyala.")
+                             f"attendance innum podala ({staff} staff), adhanaala yaaru varala nu solla mudiyala.") + " " + _t(lang, *_MARK_HINT)
 
 
 # ---------------------------------------------------------------- admin

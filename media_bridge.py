@@ -1021,6 +1021,8 @@ class OfferMediaFlow:
             if L.YES_RE.match(text or "") or is_same_dish_reply(text):
                 out = self._take_dish(suggest, lang)      # "yes" / "adhukke" / "same": the dish just worked on
                 return out or self._next(lang)
+            if L.NO_RE.match(text or "") and len((text or "").split()) <= 4:
+                return {"text": self._ask("dish", lang)}    # "no" / "illa vera dish": not that one - which one then?
         if waiting == "dish":
             pick = text.strip().rstrip(".")
             if p.get("options") and (pick.isdigit() or pick_option(text, len(p["options"])) is not None):

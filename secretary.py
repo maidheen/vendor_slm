@@ -323,7 +323,7 @@ FU_THAT_ALL = re.compile(r"\s*(athu|adhu|ithu|idhu|avlo|ivlo|avvalavu)?\s*(mattu
                          r"only\s+(this|that|these))\s*[?.!]*\s*|\s*(அவ்வளவு\s*தானா|அது\s*மட்டும்\s*தானா)\s*[?]*\s*", re.I)
 
 # ---- count -> list follow-ups ----
-FU_LIST = re.compile(r"\b(avanga|avangaloda|avangalukku|their|them|they|names?|peru|peyar|list|details?|"
+FU_LIST = re.compile(r"\b(avanga|avangaloda|avangalukku|their|them|they|names?|peru|per|peyar|list|details?|"
                      r"yaa?r[u]?\s+(yaa?ru?|ellam|ellaam)|enna|edhu\s+edhu|ethu\s+ethu|which\s+ones?|who\s+are\s+they|"
                      r"which\s+(bills?|ones?|dishes|items?)|"
                      r"show\s+them|ellaarum|ellarum|kaattu|sollu)\b|அவர்க\S*|பெயர்\S*|பட்டியல்\S*|யார் யார்|"
@@ -1286,6 +1286,17 @@ class Secretary:
             return render
         if not w:
             return render
+        # a person says the same tip once: "But overall you made Rs.70,196..." after every sales answer reads like a robot
+        try:
+            said_key = w.extra(L.EN)
+        except Exception:
+            said_key = None
+        said = self.__dict__.setdefault("_warm_said", [])
+        if said_key and said_key in said:
+            return render
+        if said_key:
+            said.append(said_key)
+            del said[:-6]
         self._turn["next"] = w.next
 
         def out(lg: str) -> str:
@@ -1618,6 +1629,19 @@ class Secretary:
             if topic:
                 tamil = L.TAMIL_SCRIPT_RE.search(prev) or L.TAMIL_SCRIPT_RE.search(q)
                 return ("rewrite", f"{topic} " + ("பட்டியல் காட்டு" if tamil else "list kaattu"))
+
+        # plan follow-up: "en plan enna" -> "eppo mudiyum" = when does it expire
+        if re.search(r"\bplan|subscription|பிளான்", prev, re.I) and len(words) <= 4 and re.search(
+                r"\b(?:eppo|epo|eppa|when|ennaikku|ennikku)\b.*\b(?:mudiy\w*|expire\w*|end\w*|mudinj\w*)\b|எப்போ\s*முடி\S*", q, re.I):
+            return ("rewrite", "when does my plan expire")
+        # a short "who has the most?" right after a list = inside that list ("yaarukku adhigam", "edhu kammi")
+        if ctx.get("rows") and not FU_REF.search(q) and re.fullmatch(
+                r"\s*(?:(?:yaar\w*|edhu|ethu|which|who)\s+(?:has\s+(?:the\s+)?)?(?:adhigam|athigam|most|highest|kammi|least|lowest)|"
+                r"(?:adhigam|athigam|kammi)\s+(?:yaar\w*|edhu|ethu)|(?:யாருக்கு|எது)\s*(?:அதிகம்|கம்மி|குறைவு))"
+                r"(?:\s+(?:irukku|da|nga|boss|pa))?\s*[?.!]*\s*", q, re.I):
+            ans = self._answer_from_list("athula " + q, ctx["cols"], ctx["rows"], lang)
+            if ans:
+                return ("answer", ans)
 
         # 3. inside the previous list: "athula costliest edhu?", "athula mutton evlo?", "among them how many?"
         if FU_REF.search(q) and ctx.get("rows"):
@@ -2297,7 +2321,8 @@ class Secretary:
     def _talk_lang(self, question: str) -> str:
         lang = L.detect(question)
         if lang == L.EN and re.search(r"\b(dei|dey|da|di|machan|pa|nga|boss|eppadi|epdi|enna|panra|panringa|sollu\w*|"
-                                      r"nalla|irukk?\w*|saa?pt\w*|potta\w*|pannalaa?m|podalaa?m\w*|kammi\w*|ku|kku)\b",
+                                      r"nalla|irukk?\w*|saa?pt\w*|potta\w*|pannalaa?m|podalaa?m\w*|kammi\w*|ku|kku|nee|naan|unakku|onakku|"
+                                      r"thapp?\w*|puri\w*|theri\w*|sol(?:ra|ren|radhu|lradhu)|pes\w*)\b",
                                       question, re.I):
             lang = L.TANGLISH
         if lang == L.EN and getattr(self, "last_lang", L.EN) != L.EN and len(question.split()) <= 2:
@@ -2615,10 +2640,11 @@ class Secretary:
                        f"Irukken {called}! Sollunga, enna help venum?")
         if GREETING_RE.fullmatch(question) or WHO_RE.fullmatch(question):
             if nick:
+                lang = self._talk_lang(question) if lang == L.EN else lang
                 return _t3(lang, f"Hello! I'm {nick}, your {L.ROLE_NAMES[self.role][L.EN]}. How can I help you today?",
                            f"வணக்கம்! நான் {nick}, உங்கள் {L.ROLE_NAMES[self.role][L.TA]}. என்ன உதவி வேண்டும் சொல்லுங்கள்?",
                            f"Vanakkam! Naan {nick}, unga {L.ROLE_NAMES[self.role][L.TANGLISH]}. Enna help venum sollunga?")
-            return L.msg(f"greeting_{self.role}", lang)
+            return L.msg(f"greeting_{self.role}", self._talk_lang(question) if lang == L.EN else lang)
         polite = L.TANGLISH if lang == L.EN and getattr(self, "prev_lang", L.EN) == L.TANGLISH else (
             L.TA if lang == L.EN and getattr(self, "prev_lang", L.EN) == L.TA else lang)   # keep the conversation's language
         if THANKS_RE.search(question) and len(question.split()) <= 5:
@@ -2872,6 +2898,10 @@ class Secretary:
                     # Without the model, or for clear small talk / off-topic, refuse as before (consistent).
                     if not (model_online() and len(question.split()) >= 3 and not intents.OFF_TOPIC.search(question)):
                         return L.msg(f"refusal_{self.role}", lang)
+                    # not one shop idea in it ("naan solradhu unakku theriyudha"): the model only guessed a list
+                    # (job posts, sales) for these - ask again with examples instead, like a person would
+                    if not (understand.concepts(question) | understand.concepts(english)):
+                        return L.msg(f"clarify_{self.role}", lang)
             elif not self._is_relevant(english, question):
                 return L.msg(f"refusal_{self.role}", lang)
         if self.vendor_id is None:

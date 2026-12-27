@@ -612,7 +612,7 @@ TOP_SELL = _rx(r"\b(top|best|most|adhigam|adhigama|athigam|nalla)\s*(selling|sol
                r"வாடிக்கையாளர்.{0,20}(விரும்ப|பிடித்த)|அதிகம் விரும்ப|பிடித்த\s*உணவு")
 LEAST_SELL = _rx(r"\b(least|kammi|kammiya|kuraivaa?)\s*(selling|sold|ordered|vith\w*|vik\w*)\b|\bslow moving\b|"
                  r"\b(not|n't|isnt|doesnt)\s+(selling|sold|sell)\b|\bnobody\s+(buys|orders)\b|\byaarum\s+vaang\w*|"
-                 r"\bvaangaadh\w*|\bvikkaadh\w*|\byaarum\s+order\s+pann?ala\b|கம்மியா\s*விக்\S*|"
+                 r"\bvaangaadh\w*|\bvikkaadh\w*|\byaarum\s+orders?\s+pann?ala\b|கம்மியா\s*விக்\S*|"
                  r"குறைவாக விற்ற")
 AVG_BILL = _rx(r"\b(average|avg|sarasari)\s*(bill|order|sale|ticket)s?\b|\bbill average\b|சராசரி பில்")
 BIG_BILL = _rx(r"\b(costly|costliest|biggest|highest|largest|max(imum)?|periya|top)\s*(bill|order)s?\b|பெரிய பில்")

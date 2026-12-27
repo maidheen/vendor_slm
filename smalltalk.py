@@ -43,11 +43,47 @@ _SMALL = re.compile(rf"^[\s\W]*(?:(?:{_ANY}|{_FILL})(?:[\s\W]+|$))+$", re.I)
 _PRIORITY = ("wrong", "hear", "how", "doing", "ate", "fine", "tell")
 
 
+# talk about the talk itself, anywhere in a short message: "naan solradhu unakku puriyudha", "nee thappu thappa
+# purinjikkira". Answered kindly - never sent to the database rules or the model (which guessed a job / sales list).
+_META = {
+    "wrong": re.compile(
+        r"thapp?u\s*thapp?(?:a|aa)|thapp?(?:a|aa)\s*purinj\w*|purinj\w*\s*(?:kka|kkala|kala)?\s*(?:maatt|mattr)\w*|"
+        r"puriy?ala(?:ya|iya)?\s*(?:unakku|onakku|ungalukku)|(?:unakku|onakku)\s*puriy?ala|misunderstand\w*|"
+        r"(?:you|u)\s*(?:don'?t|do\s*not|are\s*not|aren'?t)\s*understand\w*|not\s+understanding\s+me|"
+        r"தப்பு\s*தப்பா|தப்பா\s*புரி\S*|புரிஞ்சுக்க\s*மாட்ட\S*|புரிஞ்சிக்க\s*மாட்ட\S*|"
+        r"(?:உனக்கு|உங்களுக்கு)\s*புரியல\S*|புரியல\S*\s*(?:உனக்கு|உங்களுக்கு)", re.I),
+    "understand": re.compile(
+        r"puriy?udh?(?:a|aa)\b|purinjudh?(?:a|aa)\b|purinju(?:kk|k)?(?:a|o)?\s*mudiy?udh?(?:a|aa)|"
+        r"(?:sol(?:r|ra|lra|dra|ren|lren|radhu|lradhu|dradhu)|pes(?:ra|ren|radhu|uradhu))\w*\s*(?:nu\s*)?(?:unakku\s*|onakku\s*|ungalukku\s*)?"
+        r"(?:puri|theri)\w*(?:a|aa)\b|"
+        r"(?:do|can|did)\s+(?:you|u)\s+understand|understand\s+me\b|are\s+(?:you|u)\s+understanding|"
+        r"புரியுதா|புரிஞ்சுதா|புரிஞ்சுச்சா|புரிஞ்சு\S*\s*முடியு\S*|புரிஞ்சிக்க\s*முடியு\S*|"
+        r"(?:சொல்ற|பேசு)\S*\s+(?:நீ\s+|உனக்கு\s+|உங்களுக்கு\s+)?புரி\S*", re.I),
+}
+# a business word in the message: it is a real question that happens to say "puriyudha"
+_BUSINESS = re.compile(r"sales|sale|bill|staff|salary|sambal|offer|menu|dish|poster|video|leave|attendance|job|price|vilai|"
+                       r"review|rating|plan|follow|pending|cash|upi|kadai|shop|biriyani|biryani|"
+                       r"சேல்ஸ்|விற்பனை|பில்|ஸ்டாஃப்|சம்பள|ஆஃபர்|மெனு|போஸ்டர்|லீவு|வேலை|விலை|கடை|ரிவ்யூ", re.I)
+
+
+def meta_kind(text: str) -> str | None:
+    t = (text or "").strip()
+    if not t or len(t) > 120 or _BUSINESS.search(t):
+        return None
+    for k in ("wrong", "understand"):
+        if _META[k].search(t):
+            return k
+    return None
+
+
 def kind(text: str) -> str | None:
     """'how' / 'doing' / 'ate' / 'fine' / 'tell', or None when the message is anything more than small talk."""
     t = (text or "").strip()
     if not t or len(t) > 80:
         return None
+    meta = meta_kind(t)
+    if meta:
+        return meta
     m = _SMALL.fullmatch(t)
     if not m:
         return None
@@ -101,6 +137,12 @@ def reply(k: str, role: str, lang: str, role_name: str, nick: str | None = None)
                   f"மன்னிக்கவும்! 🙏 என்ன வேண்டும் என்று இன்னொரு முறை கொஞ்சம் வேறு மாதிரி சொல்லுங்கள், சரியாகச் சொல்கிறேன். உதாரணம் {ex}.",
                   f"Sorry boss, thappa pochu! 🙏 Enna venum nu innoru thadava konjam vera maathiri sollunga, sariya solren. "
                   f"Udharanam {ex}.")
+    if k == "understand":
+        return _t(lang, f"Yes, I understand you! 😊 Ask me in your own words - for example {ex}. If I get it wrong, just "
+                        "say it once more a little differently.",
+                  f"ஆமாம், புரியுது! 😊 உங்க ஸ்டைல்லயே கேளுங்க - உதாரணம் {ex}. நான் தப்பா புரிஞ்சா, கொஞ்சம் வேற மாதிரி இன்னொரு முறை சொல்லுங்க.",
+                  f"Aama boss, puriyudhu! 😊 Unga style la ye kelunga - {ex} maadhiri. Naan thappa purinjaa, konjam vera "
+                  "maadhiri innoru thadava sollunga.")
     if k == "fine":
         return _t(lang, f"Great to hear! 😊 What shall we look at today - {ex}?",
                   f"ரொம்ப சந்தோஷம்! 😊 இன்று என்ன பார்க்கலாம் - {ex}?",

@@ -1490,8 +1490,11 @@ def idea_voice_tests():
         for q in ["entha maathiri offer podalam", "idea sollu", "epdi sales boost pannalam?"]:
             s = Secretary(2, role)
             a = s.ask(q)
-            out.append((f"[{role} idea] {q} -> Sales", a + f" [switch_to={s.switch_to}]",
-                        lambda a: (a.endswith("[switch_to=sales]") and not bad.search(a), "handed to Sales for the idea")))
+            # since 2026-12-28 an OFFER idea is given in the Secretary tab itself, from its menu / offers data
+            own_idea = role == "secretary" and "offer" in q
+            out.append((f"[{role} idea] {q} -> {'own offer idea' if own_idea else 'Sales'}", a + f" [switch_to={s.switch_to}]",
+                        (lambda a: ("Pannalaam boss" in a and "(Yes / No)" in a, "offer idea with Yes / No")) if own_idea else
+                        (lambda a: (a.endswith("[switch_to=sales]") and not bad.search(a), "handed to Sales for the idea"))))
     s = Secretary(2, "secretary")
     a = s.ask("oru offer podu")
     out.append(("[secretary] 'oru offer podu' still creates an offer", a + f" [switch_to={s.switch_to}]",
@@ -1554,14 +1557,15 @@ def idea_voice_tests():
     s.ask("entha maathiri offer podalam")
     a = s.ask("athukku 20% offer podu")
     out.append(("[sales] 'athukku 20% offer podu' goes to the Secretary with the dish", a + f" [{s.switch_to}|{s.switch_question}]",
-                lambda a: (a.endswith("[secretary|Chicken biriyani ku 20% offer podu]"), "handoff with the dish named")))
+                # the dish is the one the last answer suggested (the Sales offer idea since 2026-12-28)
+                lambda a: (bool(re.search(r"\[secretary\|[A-Z][\w .()-]+ ku 20% offer podu\]$", a)), "handoff with the dish named")))
     for q in ["yen kammi aachu?", "vera enna pannalam?"]:
         a = s.ask(q)
         out.append((f"[sales follow-up] {q}", a, lambda a: (bool(a) and not bad.search(a) and "puriyala" not in a.lower()
                                                             and len(s.convo) <= CV.TURNS, "a real follow-up answer")))
     out.append(("[sales] memory keeps the last 4 turns", str(len(s.convo)), lambda a: (a == "4", "4 turns")))
     for role, heard, rx in [("sales", "செய்து ஆயிருக்கும்னு சொல்லுவாஸ்டு", r"Rs\.[\d,]+"),
-                            ("sales", "ஆமாம் போடலாம் எந்த மாதிரியை", r"star dish|idea"),
+                            ("sales", "ஆமாம் போடலாம் எந்த மாதிரியை", r"star dish|idea|Pannalaam boss|பண்ணலாம்!"),
                             ("sales", "பாய் சொல்லலாம்", r"star dish|idea"),
                             ("hr", "யார் யாரெல்லாம் அப்படியே காண் சொல்ல முடியுமா", r"staff \(\d+\)"),
                             ("secretary", "ஆஃப் போஸ்ட் போடலாம்", r"poster")]:

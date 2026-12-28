@@ -254,7 +254,8 @@ TA_LOANWORDS: dict[str, str] = {
     "வியூஸ்": "views", "லைக்ஸ்": "likes", "போஸ்ட்ஸ்க்கு": "posts ku", "போன்": "phone", "நம்பர்": "number",
     "கால்": "call", "மேப்": "map", "லொகேஷன்": "location", "லோகேஷன்": "location", "ரெஸ்டாரண்டா": "restaurant ah",
     "ஃபுட்": "food", "ஸ்டாலா": "stall ah", "ஆக்டிவா": "active", "லைசென்ஸ்": "license", "ஸ்டாக்ல": "stock la",
-    "வெஜ்": "veg", "கம்மியான": "cheap", "மெனுவிலயே": "menu la", "விலையில": "price la", "உணவுக்": "food",
+    "லீவா": "leevaa", "லீவ்": "leave", "யுபிஐ": "upi", "வித்துச்சு": "vithathu", "வித்தது": "vithathu", "பிளான்": "plan", "பிளான்ல": "plan la",
+    "சப்ஸ்க்ரிப்ஷன்": "subscription", "வெஜ்": "veg", "கம்மியான": "cheap", "மெனுவிலயே": "menu la", "விலையில": "price la", "உணவுக்": "food",
     "கேட்டகிரியைப்": "category", "கேட்டகிரியை": "category", "நான்-வெஜ்": "non veg", "கிரேவியை": "gravy", "ஆஃபரை": "offer", "ஆஃபர்ல": "offer la", "டைமிங்-ஐ": "timing", "நைட்": "night",
 }
 # everyday Tamil words -> the usual Tanglish spelling (only used once a sentence is known to be Tanglish)
@@ -619,6 +620,7 @@ SUFFIX_TOKEN = re.compile(r"^(?:ukkuu|ukku|kkuu|kuu|kku|uku|oda|odu|ku|la|le|um|
 # ---------------------------------------------------------------- words the mic mishears, fixed for every message
 # Latin (Tanglish typed or heard): (pattern, replacement). Only shapes that are never meant as written.
 _VOICE_WORDS = [
+    (r"\b(?:sels|sells|seles|saels|salse)\b", "sales"),                  # Chrome ta-IN: "sels evalo inniki"
     (r"\b(?:redi|readi|reddy|readyaa|readya|ready\s*aa)\b", "ready"),
     # "veediyokkal", "vidiyo", "vediyo", "veedio" = video; "postar", "bostar", "posttar" = poster
     (r"\b(?!videos?\b)v[ie]{1,2}d[iey]{1,2}y?o\w*", "video"),

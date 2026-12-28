@@ -285,6 +285,9 @@ def profile_key(original: str, english: str) -> str | None:
             if key == "timings" and (JOBS.search(t) or SALES.search(t) or STAFF.search(t) or ATTENDANCE.search(t)
                                      or OFFERS.search(t) or APPLICANTS.search(t)):   # "open jobs", "check-in time"
                 continue
+            if key == "timings" and re.search(r"\b(athu|atha|athai|adhu|adha|adhai|ithu|itha|ithai|it|that)\b", original, re.I) \
+                    and not re.search(r"\b(kadai|shop|store|timings?|time|neram|hours|open|opening)\b|கடை|நேரம்", original, re.I):
+                continue                                 # "atha close pannu" closes the thing just listed, not the shop
             return key
     return None
 

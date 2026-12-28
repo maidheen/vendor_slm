@@ -22,7 +22,8 @@ from language import AVAIL_WORD, FIELD_LABELS, NO_RE, VERBS, YES_NO_WORD, YES_RE
 ADD_RE = re.compile(r"\b(add|adding|new|insert|include|create|put)\b|serkk|serthu|sethu|சேர்|புதிய", re.I)
 REMOVE_RE = re.compile(r"\b(remove|delete|drop|take\s+off|take\s+out|discontinue)\b|neekk|neeku|thookk|thooku|"
                        r"நீக்கு|நீக்க|எடு", re.I)
-EDIT_RE = re.compile(r"\b(edit|change|update|modify|rename|set|increase|decrease|reduce|raise|make|mark)\b|"
+EDIT_RE = re.compile(r"\b(edit|change|update|modify|rename|set|increase|decrease|reduce|raise|make|mark|"
+                     r"eththu|eththi|yethu|yeththu|kurai|kuraichu|kuraiyi|kammi\s+pannu|koottu|kootti)\b|"
                      r"maath|maatr|மாற்று|மாத்து", re.I)
 MENU_RE = re.compile(r"\b(dish|dishes|item|items|menu|food|product|price|rate|category|biryani|available|"
                      r"unavailable|stock|bestseller)\b|உணவு|மெனு|விலை", re.I)
@@ -435,7 +436,7 @@ class MenuEditor:
         relative = re.search(r"\bby\s+\d|\d\s*%|percent", plain, re.I)      # "by 10" / "10%": ask for the new price
         # "egg biryani price ₹20 increase vai" / "₹20 ethu" = 20 MORE, never "the price is now 20": ask the new price.
         # "₹150-aa reduce vai" / "to 150" names the new price itself.
-        if not relative and re.search(r"\b(?:increase|raise|hike|eththi|ethi|eththu|ethu|koottu|kootti|kooti|more|reduce|"
+        if not relative and re.search(r"\b(?:increase|raise|hike|eththi|eththu|yethu|koottu|kootti|kooti|more|reduce|"
                                       r"decrease|kurai\w*|kammi\s+pannu|less)\b|ஏத்தி|ஏத்து|கூட்டி|குறைச்சு", plain, re.I) \
                 and not re.search(r"\d\s*(?:-?\s*(?:aa|ah|aaga|ku|kku)\b|\s*(?:rs|rupees?|₹)?\s*(?:aa|ah)\b)|\bto\s+(?:rs\.?\s*|₹\s*)?\d",
                                   plain, re.I):

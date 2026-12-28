@@ -585,6 +585,7 @@ class MediaBridge:
 MEDIA_WORD = re.compile(r"\b(?P<video>videos?|reels?|promo\s+video|ad\s+video)\b|(?P<poster>\bposters?\b|\bbanners?\b)|"
                         r"(?P<ta_video>வீடியோ)|(?P<ta_poster>போஸ்டர்)", re.I)
 MAKE_WORD = re.compile(r"\b(create|make|generate|design|prepare|build|podu|podunga|pottu|pannu|pannunga|ready|"
+                       r"podanum|podalam|podalaam|pannanum|podaanum|podunum|"
                        r"venum|vendum|kudu|kudunga|kodu|kodunga|send)\b|உருவாக்கு|செய்|போடு|கொடு|வேண்டும்", re.I)
 # "percent" as the mic writes it: "pasttej", "parsandejnu", "persent", "பர்சென்ட்"
 PCT_WORD = (r"%|percent\w*|per\s*cent|p[aeiou]?r?s?[a-z]{0,3}?(?:cent|sent|sant|sand|tej|tage|tej)\w*|"
@@ -1018,6 +1019,17 @@ class OfferMediaFlow:
                     dish, self.pending = p.get("dish"), None
                     return {"app_offer": dish}
             p["kind"] = k or p.get("kind")
+        if waiting == "offer" and not offer_label(p):
+            n = re.fullmatch(r"\W*(\d{1,2})\s*(?:%|percent\w*|parsand\w*|ku)?\W*", text or "", re.I)
+            if n and 1 <= int(n.group(1)) <= 90:
+                text = f"{n.group(1)}% off"            # "15" to "what offer?" = 15% off
+            again = re.match(r"\W*(?:illa|ille|no|not|vendaam|venam)\b[\s,]*(.+)$", text or "", re.I)
+            if again and not parse_offer(again.group(1)):
+                name = _dish_from(again.group(1))
+                if name and self.mb.menu_matches(self.vendor_id, name):
+                    p["dish"] = None
+                    out = self._take_dish(name, lang)    # "illa chicken biryani": that dish, then the offer again
+                    return out or self._next(lang)
         if not offer_label(p):
             offer = parse_offer(text)
             if offer:
@@ -1039,6 +1051,10 @@ class OfferMediaFlow:
                 return out or self._next(lang)
             if L.NO_RE.match(text or "") and len((text or "").split()) <= 4:
                 return {"text": self._ask("dish", lang)}    # "no" / "illa vera dish": not that one - which one then?
+        if waiting == "dish" and re.search(r"\b(theriyala|teriyala|nee\s+sollu|neenga\s+sollunga|nee\s+select|suggest\w*|"
+                                           r"edhavadhu|ethavathu|unga\s+choice|any\s+dish)\b|தெரியல|நீ\s*சொல்லு", text or "", re.I):
+            kind, self.pending = p.get("kind"), None
+            return {"idea_please": kind or "poster"}      # "nee sollu": the Secretary suggests one from the data
         if waiting == "dish":
             pick = text.strip().rstrip(".")
             if p.get("options") and (pick.isdigit() or pick_option(text, len(p["options"])) is not None):

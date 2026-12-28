@@ -57,7 +57,7 @@ _ENGLISH_ENDINGS_OK = {"children", "siren", "screen", "green", "queen", "seven",
                        "arena", "scala", "gala", "koala", "taco", "mattu", "mantu", "tattu", "alamu", "catchu",
                        "nachu", "gala", "salam", "eva", "anu", "venu", "manu", "bhanu"}
 # words that are also plain English (or names) - need a second hit to count
-_WEAK = {"da", "ah", "ku", "la", "le", "than", "nan", "oda", "podu", "naa", "na", "nu", "inga", "anga", "tha",
+_WEAK = {"da", "ah", "ku", "la", "le", "than", "nan", "oda", "naa", "na", "nu", "inga", "anga", "tha",
          "per", "okey",
          "edu", "ulla", "mela", "yen", "vanga"}
 
@@ -260,6 +260,10 @@ TYPOS = {"adress": "address", "addres": "address", "adres": "address", "addrss":
          "vandhangala": "vandhanga", "vanthangala": "vandhanga", "varalaa": "varala", "varla": "varala",
          "mattum": "mattum", "mutum": "mattum", "muttum": "mattum", "matum": "mattum"}
 
+# short spoken Tanglish that once got English replies ("ok podu", "thanks boss", "kyc mudinjuthaa")
+TANGLISH_WORDS |= {"boss", "theernthuduchu", "theerndhuduchu", "theernthuruchu", "aachaa", "aacha", "achaa", "aachu",
+                   "mudinjuthaa", "mudinjutha", "mudinjudha", "mudinjuducha", "podunga", "pannidu", "vaanga", "vanga", "kurai", "kuraichu",
+                   "eththu", "eththi", "roobai", "rubai", "vilai"}
 TANGLISH_WORDS |= {"pannum", "pannunga", "puthasaa", "puthasa", "pudhusaa", "puthusaa", "nallikuu", "nalliku", "naalaiku", "kami", "kaami",
                    "munnadi", "mundi", "munndi", "ithukuu", "ithuku", "idhuku", "edukkanum", "edukanum", "venum", "vendum", "pona", "poona", "ponna", "kadantha", "varusam", "maasam", "nalla", "vyabaram", "vyaparam", "pochu", "poguthu", "kaasu", "panam", "odura", "pogura", "kedakura",
                    "kidakura", "suma", "summa", "pasanga", "vandhuttangala", "vandhangala", "vanthangala", "yaaravathu",
@@ -327,6 +331,14 @@ CASUAL = [
     (r"^.*\b(?:vikkave|vikkavae|pogave|vikala|vikkala)\s+(?:illa|illai|ila)\b.*$|^.*\bslow\s+moving\b.*$", "least selling dish"),
     (r"^.*\b(?:kurai|complaint)\s+sonn\w*\b.*$|^.*\b(?:low|bad|negative)\s+(?:rating\s+)?reviews?\b.*$", "show bad reviews"),
     (r"^\s*(?:indha\s+)?maas(?:am|a)\s+sales\b.*$", "sales this month"),
+    # a plan's days left, never the price list of plans for sale; a bare "sales sollu" is the sales total
+    (r"^.*\b(?:subscription|plan)\b.*\b(?:evlo|ethana|evvalavu|how\s+many)\s+(?:naal|naatkal|days?)\b.*$|"
+     r"^.*\b(?:evlo|ethana)\s+(?:naal|days?)\b.*\b(?:subscription|plan)\b.*$", "plan eppo expire"),
+    (r"^\W*(?:en\s+|namma\s+)?sales\s+(?:sollu|sollunga|kaattu|kaatu|enna)\W*$", "total sales evlo"),
+    (r"^.*\b(?:inniku|innaiku|today'?s?)\b.*\bspecial\b.*$", "ippo enna offers"),
+    (r"^\W*(?:naalaikku|naalaiku|nalaiku|nalaikku|tomorrow)\s+(?:kadai\s+|shop\s+)?(?:leave\w*|leev\w*|leav\w*|open\w*|irukk\w*|thira\w*)\W*$",
+     "is the shop open tomorrow"),
+    (r"^.*\byaar\s+yaar\w*\s+(?:ellaam|ellam|lam)?\s*(?:irukk\w*|velai\s+paak\w*|work\s+pann\w*)\b.*$", "staff list"),
     (r"^\s*(?:(?:en|enga|namma|my|unga)\s+)?(?:kadai\w*\s+)?staff\s+(?:yaaru|yaar|yaarellam|yaar\s+yaar)\s*[?.!]*$", "show staff list"),
     (r"^.*\bnalla\s+(?:vikkudhu|vikkuthu|pogudhu|poguthu|vikkura|pora)\b.*$", "top selling dish"),
     (r"^.*\b1\s*star\s+kud\w*.*$|^.*\b(?:kettadha|kettadhu|mosam\w*)\s+sonna\b.*$", "show bad reviews"),
@@ -881,8 +893,21 @@ for _role in ROLE_NAMES:
     }
 
 
+_READ_ONLY_WHERE = {    # where the change IS made, so the vendor is never left with only a "no"
+    "accounting": {EN: " Salary is changed in the Ziddu app -> Staff -> Salary.",
+                   TA: " சம்பளத்தை Ziddu ஆப் -> Staff -> Salary-ல மாத்தலாம்.",
+                   TANGLISH: " Salary-a Ziddu app -> Staff -> Salary la maathalaam."},
+    "sales": {EN: " To change or remove a dish, ask the Personal Secretary tab.",
+              TA: " டிஷ் மாத்த / நீக்க Personal Secretary tab-ல சொல்லுங்க.",
+              TANGLISH: " Dish maatha / remove panna Personal Secretary tab la sollunga."},
+    "admin": {EN: " Plans and profile are changed in the Ziddu app -> Profile.",
+              TA: " Plan, profile-ஐ Ziddu ஆப் -> Profile-ல மாத்தலாம்.",
+              TANGLISH: " Plan, profile-a Ziddu app -> Profile la maathalaam."},
+}
+
+
 def read_only(role: str, lang: str) -> str:
-    return msg("read_only", lang, topic=ROLE_TOPICS[role][lang])
+    return msg("read_only", lang, topic=ROLE_TOPICS[role][lang]) + _READ_ONLY_WHERE.get(role, {}).get(lang, "")
 
 
 MSG["handoff"] = {

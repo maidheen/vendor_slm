@@ -1393,6 +1393,11 @@ class HrEditor:
             if not pick:
                 if parse_date(text) or parse_time(text):          # "naalaiku 11 am" before the job was picked: kept for later
                     p.data["date"], p.data["time"] = parse_date(text) or p.data.get("date"), parse_time(text) or p.data.get("time")
+                elif p.action == "leave" and "reason" not in p.data and not re.search(r"\d", text) and len(text.split()) <= 8:
+                    p.data["reason"], p.data["reason_asked"] = text.strip()[:100], True   # "udambu sari illa": the reason
+                    return _t(lang, f"Noted the reason ({text.strip()}). Now, which person? Reply with the number.",
+                              f"காரணம் குறிச்சுக்கிட்டேன் ({text.strip()}). இப்போ யாருக்கு? எண்ணைச் சொல்லுங்க.",
+                              f"Reason note pannitten ({text.strip()}). Ippo yaarukku? Number sollunga.") + "\n" + self._options_text(p.options)
                 return _t(lang, "Please reply with the number from the list.", "பட்டியலில் உள்ள எண்ணைச் சொல்லுங்கள்.",
                           "List la irukura number ah sollunga.") + "\n" + self._options_text(p.options)
             key = "app" if "selection_status" in pick else "staff" if "staff_type" in pick else "job"

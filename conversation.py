@@ -228,3 +228,122 @@ def check(answer: str, lang: str, fact_lines: list[str], convo: list, question: 
     if re.search(r"\b(sales|business)\b", a, re.I) and not re.search(r"sales|bills?", " ".join(fact_lines), re.I):
         return None                                          # sales talk in a tab without sales facts
     return a
+
+
+# ---------------------------------------------------------------- the topic of the last turn, for every tab
+# "offer ethana odikittu irukku" -> "atha close pannu": "atha" is the offer, never the shop's closing time.
+# "salary evlo" -> "arun ku mattum?": Arun's salary. "chiken biriyani rate enna" -> "mutton?": mutton's rate.
+TOPICS = [            # (topic, words in the last question / answer, the noun a pronoun becomes)
+    ("offer", r"\boffers?\b|ஆஃபர்|தள்ளுபடி|\d+%\s*(?:off|தள்ளுபடி)", "offer"),
+    ("job", r"\bjobs?\b|job\s*posts?|hiring\s*posts?|\bvela\w*\b|வேலை", "job post"),
+    ("pending", r"\bpending\b|baaki\s+bill", "pending bills"),
+    ("salary", r"\bsalary\b|\bsalaries\b|sambalam|சம்பள", "salary"),
+    ("plan", r"\bplans?\b|subscription|சந்தா", "plan"),
+    ("verify", r"\bverif\w*|\bkyc\b|சரிபார்", "verification"),
+    ("followers", r"\bfollowers?\b|பின்தொடர்", "followers"),
+    ("posts", r"\bposts?\b|\bposters?\b|\bvideos?\b|போஸ்ட்", "posts"),
+    ("rating", r"\brating\b|\breviews?\b|மதிப்பீடு", "rating"),
+    ("bills", r"\bbills?\b|பில்", "bills"),
+    ("staff", r"\bstaff\b|attendance|\byaaru\s+varala\b|\babsent\b|ஊழியர்", "staff"),
+    ("sales", r"\bsales\b|vyabaram|விற்பனை", "sales"),
+]
+_PRON = re.compile(r"\b(athu|atha|athai|athoda|athukku|adhu|adha|adhai|adhoda|adhukku|ithu|itha|ithai|idhu|idha|idhai|"
+                   r"avanga|avangala|avangalukku|avangaluku|avangaloda)\b|அதை|அது|அதோட|அதுக்கு|அவங்க\S*", re.I)
+_CLOSE = re.compile(r"\b(close|stop|end|niruthu\w*|nirutthu\w*|off\s+pannu|mudi(?:chidu|chudu|chiru))\b|நிறுத்து|க்ளோஸ்", re.I)
+_TIME_WORDS = re.compile(r"\b(inniku|innaiku|today|nethu|yesterday|intha\s+maasam|indha\s+maasam|this\s+month|"
+                         r"pona\s+maasam|last\s+month|intha\s+vaaram|indha\s+vaaram|this\s+week)\b", re.I)
+
+
+def topic_of(text: str) -> str | None:
+    for name, rx, _ in TOPICS:
+        if re.search(rx, text or "", re.I):
+            return name
+    return None
+
+
+def _noun(topic: str) -> str:
+    return next(n for t, _, n in TOPICS if t == topic)
+
+
+def carry(question: str, convo: list, role: str, names: list[str] | None = None) -> tuple[str, str] | None:
+    """The topic of the last turn carried into a short or pointing follow-up. ("q", new question) to answer
+    instead, ("say", key) for a fixed reply, or None when the question stands on its own."""
+    if not convo or not question:
+        return None
+    q = question.strip()
+    last_q, last_a = convo[-1]
+    topic = topic_of(last_q) or topic_of(last_a)
+    own = topic_of(_PRON.sub(" ", q))
+    words = re.findall(r"\w+", q)
+    pron = _PRON.search(q)
+    # "atha close pannu" / "athu eppo mudiyum": the offer or job post just listed
+    if pron and topic in ("offer", "job") and not own:
+        if _CLOSE.search(q):
+            return ("q", "offer close pannu" if topic == "offer" else "job post close pannu")
+        if re.search(r"\beppo\b.*\b(mudiy\w*|end|expire\w*|mudi\w*)\b|\bend\s+date\b|எப்போ\s*முடி", q, re.I):
+            return ("q", "active offers" if topic == "offer" else "open job posts")
+    # "avangala absent podu" after "who did not come": names are needed
+    if re.search(r"\bavanga\w*\b|அவங்க", q, re.I) and topic == "staff" and \
+            re.search(r"\b(absent|leave|leavu)\b.*\b(podu|pannu|mark)\b|லீவ்|ஆப்சென்ட்", q, re.I):
+        return ("say", "name_for_attendance")
+    # a dish pronoun: "athoda vilai", "athukku price enna"
+    if pron and names and re.search(r"\b(vilai|price|rate|irukka|stock)\b|விலை", q, re.I):
+        dishes = dishes_in(last_q + " " + last_a, names)
+        if len(dishes) == 1:
+            return ("q", _PRON.sub(dishes[0], q, count=1))
+        key = re.search(r"(?:\bla\s+|^\s*)([a-z][a-z ]{2,30}?)\s+(?:irukk\w*|price|vilai|rate)\b", last_q, re.I)
+        if len(dishes) != 1 and key:             # "paneer irukka" listed 3: the prices of "paneer" dishes
+            return ("q", f"{key.group(1).strip()} price")
+    # pronoun for a topic noun: "athai maathu", "athula cook yaaru" stay as they are (lists are filtered elsewhere)
+    if pron and topic and not own and topic in ("salary", "pending", "plan", "verify", "followers") \
+            and not re.match(r"\s*(athula|adhula|ithula|idhula)\b", q, re.I):
+        return ("q", _PRON.sub(_noun(topic), q, count=1))
+    # "athula periya bill evlo" after a one-line answer: there is no list to look into - ask it of the same period
+    if re.match(r"\s*(athula|adhula|ithula|idhula)\b", q, re.I) and not re.search(r"\n\s*2\.", last_a):
+        rest = re.sub(r"^\s*\w+\s+", "", q)
+        if topic_of(last_q) is None and re.search(r"\b(ethana|evlo|how\s+many)\b", rest, re.I) \
+                and not re.search(r"\b(dish\w*|items?|bills?|staff|offers?)\b", rest, re.I):
+            rest = re.sub(r"\b(ethana|evlo)\b", r"dishes \1", rest, count=1, flags=re.I)   # "biryani ethana" -> dishes
+        t = _TIME_WORDS.search(last_q)
+        return ("q", rest + (f" {t.group(0)}" if t and not _TIME_WORDS.search(rest) else ""))
+    # "first aala interview ku koopidu" after a numbered list: the person / item at that place
+    ordm = re.search(r"\b(first|1st|mudhal\w*|muthal\w*|second|2nd|rendaa?va\w*|third|3rd|moonaa?va\w*|last|kadaisi\w*)\s*"
+                     r"(?:aala|aal|aa|one|person|candidate|item|dish|job)?\b", q, re.I)
+    rows = re.findall(r"^\s*(\d+)\.\s+([^-\n(]+?)\s*(?:-|\(|$)", last_a, re.M)
+    if ordm and len(rows) >= 2 and not re.search(r"\d", q) and re.search(
+            r"\b(interview|hire|select|shortlist|reject|koopidu|koopdu|call|remove|offer|poster|video|price|vilai|"
+            r"details?|salary|phone)\b", q, re.I):
+        w = ordm.group(1).lower()
+        i = 0 if re.match(r"first|1st|mudhal|muthal", w) else 1 if re.match(r"second|2nd|rend", w) else \
+            2 if re.match(r"third|3rd|moon", w) else len(rows) - 1
+        if i < len(rows):
+            return ("q", q[:ordm.start()] + rows[i][1].strip() + " " + q[ordm.end():])
+    if len(words) > 4:
+        return None
+    # "views evlo" / "likes?" right after the posts count: the posts' views, not the profile views
+    if topic == "posts" and re.search(r"\b(views?|likes?|paathanga|paarthanga)\b|வியூஸ்|லைக்ஸ்", q, re.I) \
+            and not re.search(r"\bprofile\b", q, re.I):
+        return ("q", "how many posts")
+    # ---- short elliptical follow-ups
+    m = re.match(r"\s*([a-z]{3,})\s*(?:ku|kku|kkum|oda|uku)?\s+(?:mattum|only)\b", q, re.I)
+    if m and topic in ("salary", "staff") and m.group(1).lower() not in ("athu", "adhu", "ithu", "enakku"):
+        return ("q", f"{m.group(1)} salary evlo")
+    if re.fullmatch(r"\W*(yaar|yaaru|yaarukku|yaar\s*kitta|yaaru\s*kitta|who|யார்\S*)\W*", q, re.I) and topic == "pending":
+        return ("q", "pending bills list")
+    if re.fullmatch(r"\W*(evlo|evvalavu|evalo|how\s+much|எவ்வளவு)(\s+(aagum|agum|aaguthu|varum|rupees?))?\W*", q, re.I):
+        if topic == "plan":
+            return ("q", "plans price list")
+        if topic:
+            return ("q", f"{_noun(topic)} evlo")
+    if re.fullmatch(r"\W*(enna|ethu|edhu)\s+pending\W*|\W*pending\s+(enna|ethu)\W*", q, re.I) and topic == "verify":
+        return ("q", "verification status")
+    if re.search(r"\b(eppadi|epdi|how)\b.*\b(athigam|adhigam|increase|jaasthi|koottu\w*|grow)\b|அதிகம்\s*பண்ண", q, re.I) \
+            and topic in ("followers", "rating"):
+        return ("say", f"grow_{topic}")
+    # "mutton?" after "chiken biriyani rate enna": the same question for another dish
+    one = re.fullmatch(r"\W*([a-z][a-z ]{2,30}?)\s*\?\s*", q, re.I)
+    lm = re.match(r"\s*(.+?)\s+(rate|price|vilai|irukka|irukkaa|stock)\b(.*)$", last_q, re.I)
+    if one and lm and len(one.group(1).split()) <= 3 and not topic_of(one.group(1)) \
+            and one.group(1).lower() not in ("nethu", "inniku", "sunday", "apram", "athu", "adhu", "enna", "sari", "ok"):
+        return ("q", f"{one.group(1)} {lm.group(2)}{lm.group(3)}")
+    return None

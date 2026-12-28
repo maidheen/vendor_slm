@@ -1757,3 +1757,170 @@ def offer_ideas(cur) -> list[dict]:
             if len(out) >= 4:
                 break
     return out[:4]
+
+
+def salary_breakdown(cur, text: str, lang: str, cond: str | None, label: str, ctx: dict | None = None) -> str | None:
+    """Detailed transparent salary & leave deduction breakdown for a staff member (or all monthly staff)."""
+    staff = _staff(cur)
+    if not staff:
+        return _t(lang, "You have no staff.", "உங்களிடம் ஊழியர்கள் இல்லை.", "Unga kitta staff yaarum illa.")
+    name = _named_staff(text, staff)
+    if not name and ctx and ctx.get("person"):
+        if any(s[1] == ctx["person"] for s in staff):
+            name = ctx["person"]
+    if name:
+        people = [s for s in staff if s[1] == name]
+        if ctx is not None:
+            ctx["person"] = name
+    else:
+        people = [s for s in staff if s[5] is not None] or staff
+    acond = (cond or "a.attendance_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')").replace("%", "%%")
+    blocks = []
+    for sid, n, role, stype, saltype, amount in people:
+        leave_rows = _rows(cur, f"SELECT a.attendance_date, a.leave_reason FROM attendance a "
+                                f"WHERE a.staff_id = %s AND a.is_leave = 1 AND {acond} ORDER BY a.attendance_date", (int(sid),))
+        n_leave = len(leave_rows)
+        dates = []
+        for d, rsn in leave_rows:
+            ds = f"{d:%d %b}" if hasattr(d, "strftime") else str(d)
+            dates.append(f"{ds} ({rsn})" if rsn else ds)
+        date_note = f" ({', '.join(dates)})" if dates else ""
+        if amount is None:
+            blocks.append(_t(lang,
+                             f"Salary Breakdown - {n} ({role or '-'}) [{label}]: salary is not set.",
+                             f"சம்பள விவரம் - {n} ({role or '-'}) [{label}]: சம்பளம் குறிக்கவில்லை.",
+                             f"Salary Breakdown - {n} ({role or '-'}) [{label}]: salary set pannala."))
+            continue
+        base = float(amount)
+        if saltype == "daily":
+            pres = int(_rows(cur, f"SELECT COUNT(*) FROM attendance a WHERE a.staff_id = %s AND a.is_leave = 0 AND {acond}", (int(sid),))[0][0])
+            net = round(base * pres, 2)
+            blocks.append(_t(lang,
+                             f"Salary Breakdown - {n} ({role or '-'}, Daily) [{label}]:\n"
+                             f"1. Daily Rate: Rs.{_money(base)} / day\n"
+                             f"2. Present / Leave Days: {pres} present, {n_leave} leave{date_note}\n"
+                             f"3. Leave Deduction (Minus): - Rs.0 (paid per day worked)\n"
+                             f"4. Net Payable Salary: Rs.{_money(net)}",
+                             f"சம்பள விவரம் - {n} ({role or '-'}, தினசரி) [{label}]:\n"
+                             f"1. நாள் சம்பளம்: ரூ.{_money(base)} / நாள்\n"
+                             f"2. வருகை / விடுப்பு நாட்கள்: {pres} வருகை, {n_leave} விடுப்பு{date_note}\n"
+                             f"3. விடுப்பு கழிவு (Minus): - ரூ.0 (வேலை செய்த நாட்களுக்கு மட்டுமே)\n"
+                             f"4. நிகர சம்பளம் (Net Payable): ரூ.{_money(net)}",
+                             f"Salary Breakdown - {n} ({role or '-'}, Daily) [{label}]:\n"
+                             f"1. Daily Salary: Rs.{_money(base)} / naal\n"
+                             f"2. Vandha / Leave Naal: {pres} vandha naal, {n_leave} leave{date_note}\n"
+                             f"3. Leave Deduction (Minus): - Rs.0 (vela panna naal ku mattum)\n"
+                             f"4. Net Payable Salary: Rs.{_money(net)}"))
+            continue
+        deduction = round((base / 30.0) * n_leave, 2)
+        net = round(max(0.0, base - deduction), 2)
+        blocks.append(_t(lang,
+                         f"Salary Breakdown - {n} ({role or '-'}) [{label}]:\n"
+                         f"1. Base Monthly Salary: Rs.{_money(base)}\n"
+                         f"2. Leave / Absent Days: {n_leave} days{date_note}\n"
+                         f"3. Leave Deduction (Minus): - Rs.{_money(deduction)} (Rs.{_money(base)} / 30 x {n_leave})\n"
+                         f"4. Net Payable Salary: Rs.{_money(net)}",
+                         f"சம்பள விவரம் - {n} ({role or '-'}) [{label}]:\n"
+                         f"1. அடிப்படை மாத சம்பளம்: ரூ.{_money(base)}\n"
+                         f"2. விடுப்பு / வராத நாட்கள்: {n_leave} நாட்கள்{date_note}\n"
+                         f"3. விடுப்பு கழிவு (Minus): - ரூ.{_money(deduction)} (ரூ.{_money(base)} / 30 x {n_leave})\n"
+                         f"4. நிகர சம்பளம் (Net Payable): ரூ.{_money(net)}",
+                         f"Salary Breakdown - {n} ({role or '-'}) [{label}]:\n"
+                         f"1. Base Monthly Salary: Rs.{_money(base)}\n"
+                         f"2. Leave / Absent Days: {n_leave} naal{date_note}\n"
+                         f"3. Leave Deduction (Minus): - Rs.{_money(deduction)} (Rs.{_money(base)} / 30 x {n_leave})\n"
+                         f"4. Net Payable Salary: Rs.{_money(net)}"))
+    return "\n\n".join(blocks)
+
+
+def feedback_reply(cur, lang: str, cond: str | None = None) -> str:
+    """Admin Manager: fetch recent customer reviews and draft polite Tanglish & Tamil reply suggestions."""
+    where = "is_hidden = 0" + (f" AND {cond}" if cond else "")
+    rows = _rows(cur, f"SELECT rating, comment, created_at FROM vendor_reviews WHERE {where} ORDER BY created_at DESC LIMIT 5")
+    note = ""
+    if not rows and cond:
+        rows = _rows(cur, "SELECT rating, comment, created_at FROM vendor_reviews WHERE is_hidden = 0 ORDER BY created_at DESC LIMIT 5")
+        if rows:
+            note = _t(lang,
+                      "No reviews were posted in that period; here are reply drafts for your latest reviews:\n\n",
+                      "அந்தக் காலத்தில் புதிய ரிவ்யூ இல்லை; சமீபத்திய ரிவ்யூக்களுக்கான பதில் பரிந்துரைகள்:\n\n",
+                      "Andha time la puthu review illa; kadaisi reviews ku reply suggestions:\n\n")
+    if not rows:
+        return _t(lang,
+                  "No customer reviews found yet. Ready-to-use reply templates:\n"
+                  "1. Positive Review (4-5 stars):\n"
+                  "   - Tanglish: \"Romba nandri! Unga positive feedback engalukku romba sandhosham. Seekiram thirumba vaanga!\"\n"
+                  "   - Tamil: \"மிக்க நன்றி! உங்கள் நல்ல கருத்துக்கு மனமார்ந்த நன்றி. மீண்டும் எங்கள் கடைக்கு வாருங்கள்!\"\n"
+                  "2. Low Rating (1-3 stars):\n"
+                  "   - Tanglish: \"Mannikkavum, unga experience nalla illadhadhukku varundhurom. Idha udane sari pannurom — adutha thadavai best service tharom!\"\n"
+                  "   - Tamil: \"மன்னிக்கவும்! உங்களுக்கு ஏற்பட்ட சிரமத்திற்கு வருந்துகிறோம். இதை உடனே சரிசெய்கிறோம் — அடுத்த முறை சிறந்த சேவை தருவோம்!\"",
+                  "இதுவரை வாடிக்கையாளர் ரிவ்யூ எதுவும் இல்லை. தயார் பதில் மாதிரிகள்:\n"
+                  "1. நல்ல ரிவ்யூ (4-5 ஸ்டார்):\n"
+                  "   - தமிழ்: \"மிக்க நன்றி! உங்கள் நல்ல கருத்துக்கு மனமார்ந்த நன்றி. மீண்டும் எங்கள் கடைக்கு வாருங்கள்!\"\n"
+                  "   - Tanglish: \"Romba nandri! Unga positive feedback engalukku romba sandhosham. Seekiram thirumba vaanga!\"\n"
+                  "2. குறைந்த ரிவ்யூ (1-3 ஸ்டார்):\n"
+                  "   - தமிழ்: \"மன்னிக்கவும்! உங்களுக்கு ஏற்பட்ட சிரமத்திற்கு வருந்துகிறோம். இதை உடனே சரிசெய்கிறோம் — அடுத்த முறை சிறந்த சேவை தருவோம்!\"\n"
+                  "   - Tanglish: \"Mannikkavum, unga experience nalla illadhadhukku varundhurom. Idha udane sari pannurom — adutha thadavai best service tharom!\"",
+                  "Innum customer reviews edhuvum illa. Ready-to-use reply templates:\n"
+                  "1. Positive Review (4-5 star):\n"
+                  "   - Tanglish: \"Romba nandri! Unga positive feedback engalukku romba sandhosham. Seekiram thirumba vaanga!\"\n"
+                  "   - Tamil: \"மிக்க நன்றி! உங்கள் நல்ல கருத்துக்கு மனமார்ந்த நன்றி. மீண்டும் எங்கள் கடைக்கு வாருங்கள்!\"\n"
+                  "2. Low Rating (1-3 star):\n"
+                  "   - Tanglish: \"Mannikkavum, unga experience nalla illadhadhukku varundhurom. Idha udane sari pannurom — adutha thadavai best service tharom!\"\n"
+                  "   - Tamil: \"மன்னிக்கவும்! உங்களுக்கு ஏற்பட்ட சிரமத்திற்கு வருந்துகிறோம். இதை உடனே சரிசெய்கிறோம் — அடுத்த முறை சிறந்த சேவை தருவோம்!\"")
+    items = []
+    for idx, (rating, comment, created) in enumerate(rows, 1):
+        r = int(rating or 0)
+        c_txt = (comment or "").strip() or "-"
+        d_str = f"{created:%d %b %Y}" if hasattr(created, "strftime") else str(created or "")
+        if r >= 4:
+            tg_reply = "Romba nandri! Unga positive feedback engalukku romba sandhosham. Seekiram thirumba vaanga!"
+            ta_reply = "மிக்க நன்றி! உங்கள் நல்ல கருத்துக்கு எங்கள் மனமார்ந்த நன்றி. மீண்டும் எங்கள் கடைக்கு வாருங்கள்!"
+        else:
+            tg_reply = "Mannikkavum, unga experience nalla illadhadhukku varundhurom. Idha udane sari pannurom — adutha thadavai kandippa best service tharom!"
+            ta_reply = "மன்னிக்கவும்! உங்களுக்கு ஏற்பட்ட சிரமத்திற்கு வருந்துகிறோம். இதை உடனே சரிசெய்கிறோம் — அடுத்த முறை கண்டிப்பாக சிறந்த சேவை தருவோம்!"
+        items.append(
+            f"{idx}. {r}/5 star ({d_str}): \"{c_txt}\"\n"
+            f"   - Tanglish Reply: \"{tg_reply}\"\n"
+            f"   - Tamil Reply: \"{ta_reply}\""
+        )
+    head = _t(lang,
+              f"Suggested replies for recent customer reviews ({len(rows)}):",
+              f"சமீபத்திய வாடிக்கையாளர் ரிவ்யூக்களுக்கான பதில் பரிந்துரைகள் ({len(rows)}):",
+              f"Customer reviews ku reply suggestions ({len(rows)}):")
+    return note + head + "\n" + "\n".join(items)
+
+
+def bill_priority(cur, lang: str) -> str:
+    """Accounts Manager: rank pending bills from highest amount / oldest date to lowest, highlighting top priority."""
+    cnt, total_amt = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status = 'pending'")[0]
+    cnt = int(cnt or 0)
+    total_amt = float(total_amt or 0)
+    if cnt == 0:
+        return _t(lang,
+                  "No pending bills right now (0 pending bills, Rs.0). All payments are clear!",
+                  "நிலுவை பில்கள் எதுவும் இல்லை (0 பில்கள், ரூ.0). அனைத்தும் செலுத்தப்பட்டுவிட்டன!",
+                  "Pending bills edhuvum illa (0 pending bills, Rs.0). Ellam clear ah irukku!")
+    rows = _rows(cur, "SELECT id, total_price, COALESCE(order_source, '-'), created_at FROM bills "
+                      "WHERE payment_status = 'pending' ORDER BY total_price DESC, created_at ASC LIMIT 20")
+    top_id, top_amt, top_src, top_dt = rows[0]
+    top_d = f"{top_dt:%d %b %Y}" if hasattr(top_dt, "strftime") else str(top_dt or "")
+    lines = []
+    for idx, (bid, amt, src, dt_val) in enumerate(rows, 1):
+        ds = f"{dt_val:%d %b %Y}" if hasattr(dt_val, "strftime") else str(dt_val or "")
+        tag = " [TOP PRIORITY]" if idx == 1 else ""
+        lines.append(f"{idx}. Bill #{bid} - Rs.{_money(amt)} ({src}, {ds}){tag}")
+    return _t(lang,
+              f"Pending Bills Priority & Expense Alert:\n"
+              f"- Top Priority (Pay First): Bill #{top_id} - Rs.{_money(top_amt)} ({top_src}, {top_d})\n"
+              f"- Total Pending: {cnt} bills, Rs.{_money(total_amt)}\n\n"
+              f"Priority Order (Highest Amount & Oldest First):\n" + "\n".join(lines),
+              f"நிலுவை பில்கள் முன்னுரிமை & செலவு எச்சரிக்கை:\n"
+              f"- முதலில் கட்ட வேண்டியது (Top Priority): பில் #{top_id} - ரூ.{_money(top_amt)} ({top_src}, {top_d})\n"
+              f"- மொத்த நிலுவை: {cnt} பில்கள், ரூ.{_money(total_amt)}\n\n"
+              f"முன்னுரிமை வரிசை (அதிக தொகை & பழைய தேதி முதலில்):\n" + "\n".join(lines),
+              f"Pending Bills Priority & Expense Alert:\n"
+              f"- Top Priority (First kattanum): Bill #{top_id} - Rs.{_money(top_amt)} ({top_src}, {top_d})\n"
+              f"- Total Pending: {cnt} bills, Rs.{_money(total_amt)}\n\n"
+              f"Priority List (Adhiga amount & pazhaya date mudhal):\n" + "\n".join(lines))
+

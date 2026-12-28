@@ -877,6 +877,9 @@ def accounting_special(original: str, t: str, tt: str, count_q: bool, skip=()):
         order = "created_at ASC" if _OLDEST.search(t) else "total_price DESC"
         return (f"SELECT id AS bill_no, total_price, order_source, created_at FROM bills WHERE {where} "
                 f"ORDER BY {order} LIMIT {50 if af else _limit(t, 5)}")
+    if re.search(r"\b(priority|priorit\w*|first\s+katt\w*|mudhal\s+katt\w*|edhu\s+first|which\s+first|pay\s+first|expense\s+alert|bill\s+alert|urgent\s+bill\w*|overdue)\b|முதலில்\s*கட்ட|முன்னுரிமை", t, re.I) \
+            and (PENDING.search(t) or re.search(r"\b(bills?|expense|expenses|selavu|payments?|kattanum)\b|பில்|செலவு", t, re.I)):
+        return ("py", "bill_priority", {})
     # ---- one payment method ----
     methods = [m for m, rx in (("cash", r"\bcash\b|ரொக்க"), ("upi", r"\b(upi|gpay|g pay|google pay|phonepe|paytm)\b|யுபிஐ"), ("card", r"\bcards?\b"))
                if re.search(rx, t, re.I)]
@@ -1076,6 +1079,15 @@ def special(original: str, english: str, skip=()):
     if re.search(r"\b(campaign\s+analytics|campaign\s+performance|post\s+views|views?\s+and\s+likes?)\b", t, re.I) \
             and "campaign_analytics" not in skip:
         return ("py", "campaign_analytics", {})
+    if REVIEWS.search(t) and re.search(r"\b(reply|replies|respond|response|badhil|bathil|pathil|suggest\w*|draft|enna\s+podalam|enna\s+sollalam|podalaam|sollalaam)\b|பதில்|பரிந்துரை", t, re.I) \
+            and "feedback_reply" not in skip:
+        return ("py", "feedback_reply", {"cond": tf[0] if tf else None})
+    if re.search(r"\b(net\s*salary|salary\s*calculation|sambalam?\s*calculation|deduction|minus)\b|"
+                 r"(?:evlo|how\s+much)\s+(?:salary|sambalam)\s+(?:kudukkanum|kodukkanum|tharanum|pay)|"
+                 r"\b(?:salary|sambalam)\s+(?:kudukkanum|kodukkanum|tharanum)\b", t, re.I) \
+            and "salary_breakdown" not in skip:
+        atf = _time_filter(tt, "a.attendance_date")
+        return ("py", "salary_breakdown", {"cond": atf[0] if atf else None})
     # ---- answers that only say what Ziddu does / does not keep (asked as such, never another figure instead) ----
     if BANK_BALANCE.search(t) and "bank_balance" not in skip:
         return ("py", "bank_balance", {})
@@ -1338,6 +1350,9 @@ HANDLER_OWNER = {
     "help": ALL_ROLES, "not_available": ALL_ROLES,
     "daily_summary": {"secretary"},
     "campaign_analytics": {"marketing"},
+    "feedback_reply": {"admin"},
+    "bill_priority": {"accounting"},
+    "salary_breakdown": {"hr", "accounting"},
     "salary": {"accounting"}, "staff_salaries": {"accounting"}, "staff_list": {"hr"},
     "compare": {"marketing"}, "top_dishes": {"marketing"}, "online_orders": {"accounting"},
     "dish_price": {"admin"}, "dish_exists": {"admin"}, "dish_description": {"admin"}, "avg_price": {"admin"},
@@ -1412,7 +1427,7 @@ def owner(spec, text: str) -> set[str]:
 
 
 ROLE_HINTS = [   # for questions no rule matched: guess the owning tab from its words
-    ("accounting", _rx(r"\b(salary|salaries|sambalam|wages?|payments? history|paid staff|unpaid|pending bills?|cash|upi|"
+    ("accounting", _rx(r"\b(salary|salaries|sambalam|wages?|payments? history|paid staff|unpaid|pending bills?|bill\s*priority|expense\s*alert|cash|upi|"
                        r"payment method|subscription payments?|plan payments?|walk.?ins?|orders?)\b|சம்பள|நிலுவை|நேரில்|வாக்[\s-]?இன்")),
     ("admin", _rx(r"\b(verified|verification|verify|subscription|plan|expiry|expire|renew|followers?|follows?|"
                   r"shares?|directions?|profile visits?|visitors?|menu|dish|dishes|items?|food|price|vilai|category|"

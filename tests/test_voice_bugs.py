@@ -344,14 +344,103 @@ class TestDemoSentences(unittest.TestCase):
                 self.assertIsNone(s.switch_to, f"{role}: {hq}")
                 self.assertRegex(h_ans, r"Ivlo ellam kekkalam|You can ask|நீங்கள் இவற்றைக் கேட்கலாம்", f"{role}: {hq}")
 
+    def test_hr_salary_breakdown_intent_and_handler(self):
+        import intents
+        import qa_handlers as H
+        for q in ("arun ku indha maasam evlo sambalam kodukkanum?",
+                  "arun salary calculation sollu",
+                  "net salary evlo?"):
+            spec = intents.match(q, q)
+            self.assertIsInstance(spec, tuple, q)
+            self.assertEqual(spec[1], "salary_breakdown", q)
+            self.assertEqual(intents.owner(spec, q), {"hr", "accounting"}, q)
 
+        class FakeCur:
+            def __init__(self):
+                self.idx = 0
+                self.responses = [
+                    [(10, "Arun", "Cook", "own_staff", "monthly", 15000.0)],
+                    [(dt.date(2026, 12, 5), "Fever"), (dt.date(2026, 12, 12), None)],
+                ]
+            def execute(self, sql, params=None):
+                self._res = self.responses[self.idx]
+                self.idx += 1
+            def fetchall(self):
+                return self._res
 
+        import datetime as dt
+        out = H.salary_breakdown(FakeCur(), "arun ku indha maasam evlo sambalam kodukkanum?", "tanglish", None, "Indha maasam")
+        self.assertIn("Base Monthly Salary: Rs.15,000", out)
+        self.assertIn("Leave / Absent Days: 2 naal", out)
+        self.assertIn("- Rs.1,000", out)
+        self.assertIn("Net Payable Salary: Rs.14,000", out)
 
+    def test_admin_feedback_reply_intent_and_handler(self):
+        import intents
+        import qa_handlers as H
+        import datetime as dt
+        for q in ("inniku vandha customer review-ku enna badhil podalam?",
+                  "feedback reply suggest pannu",
+                  "review reply enna podalam?"):
+            spec = intents.match(q, q)
+            self.assertIsInstance(spec, tuple, q)
+            self.assertEqual(spec[1], "feedback_reply", q)
+            self.assertEqual(intents.owner(spec, q), {"admin"}, q)
 
+        class FakeCur:
+            def __init__(self):
+                self.idx = 0
+                self.responses = [
+                    [
+                        (5, "Briyani super ah irundhuchu!", dt.datetime(2026, 12, 28, 12, 0)),
+                        (2, "Delivery konjam late aachu", dt.datetime(2026, 12, 27, 18, 0)),
+                    ]
+                ]
+            def execute(self, sql, params=None):
+                self._res = self.responses[self.idx]
+                self.idx += 1
+            def fetchall(self):
+                return self._res
 
+        out = H.feedback_reply(FakeCur(), "tanglish", None)
+        self.assertIn("Tanglish Reply:", out)
+        self.assertIn("Tamil Reply:", out)
+        self.assertIn("Romba nandri", out)
+        self.assertIn("Mannikkavum", out)
 
+    def test_accounts_bill_priority_intent_and_handler(self):
+        import intents
+        import qa_handlers as H
+        import datetime as dt
+        for q in ("pending bills-la edhu first kattanum?",
+                  "bill priority sollu",
+                  "expense alert enna?"):
+            spec = intents.match(q, q)
+            self.assertIsInstance(spec, tuple, q)
+            self.assertEqual(spec[1], "bill_priority", q)
+            self.assertEqual(intents.owner(spec, q), {"accounting"}, q)
 
+        class FakeCur:
+            def __init__(self):
+                self.idx = 0
+                self.responses = [
+                    [(3, 4500.0)],
+                    [
+                        (104, 2500.0, "qr", dt.datetime(2026, 12, 20, 10, 0)),
+                        (105, 1200.0, "counter", dt.datetime(2026, 12, 22, 11, 0)),
+                        (106, 800.0, "qr", dt.datetime(2026, 12, 25, 14, 0)),
+                    ],
+                ]
+            def execute(self, sql, params=None):
+                self._res = self.responses[self.idx]
+                self.idx += 1
+            def fetchall(self):
+                return self._res
 
+        out = H.bill_priority(FakeCur(), "tanglish")
+        self.assertIn("Top Priority (First kattanum): Bill #104 - Rs.2,500", out)
+        self.assertIn("Total Pending: 3 bills, Rs.4,500", out)
+        self.assertIn("1. Bill #104 - Rs.2,500", out)
 
 
 if __name__ == "__main__":

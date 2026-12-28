@@ -1503,8 +1503,14 @@ class Secretary:
                     prof = dict(self._turn["profile"] or {})
                     prof["status"] = (H._rows(cur, "SELECT status FROM vendors LIMIT 1") or [[None]])[0][0]
                     return H.profile_status(lg, prof)
-                if name in ("daily_summary", "campaign_analytics"):
+                if name in ("daily_summary", "campaign_analytics", "bill_priority"):
                     return getattr(H, name)(cur, lg)
+                if name == "feedback_reply":
+                    return H.feedback_reply(cur, lg, kw.get("cond"))
+                if name == "salary_breakdown":
+                    self._turn["kind"] = "person"
+                    return H.salary_breakdown(cur, text, lg, kw.get("cond"),
+                                              intents.period_label(typed, lg, this_month), ctx=self._turn)
                 if name in ("bill_detail", "cancelled_orders"):
                     return getattr(H, name)(cur, lg, **kw)
                 if name in ("guest_count", "top_revenue"):

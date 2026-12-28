@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 import pymysql
 
 import config as C
+import step_interpreter
 import language as L
 
 EN, TA, TG = L.EN, L.TA, L.TANGLISH
@@ -1377,6 +1378,12 @@ class HrEditor:
         if p.waiting == "confirm":
             if L.YES_RE.match(text):
                 return self._execute(lang)
+            said = step_interpreter.confirm("Make this staff change? (Yes / No)", text)
+            if said is True:
+                return self._execute(lang)
+            if said is False:
+                self.pending = None
+                return _t(lang, "Okay, nothing was changed.", "சரி, எதுவும் மாற்றப்படவில்லை.", "Sari, edhuvum maaththala.")
             return _t(lang, "Please answer Yes or No.", "ஆம் அல்லது இல்லை என்று சொல்லுங்கள்.", "Yes illa No nu sollunga.")
         if p.waiting == "pick":
             m = re.search(r"\b(\d{1,2})\b", text)

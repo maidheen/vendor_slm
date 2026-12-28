@@ -21,6 +21,7 @@ from urllib.parse import urljoin
 import requests
 
 import config as C
+import step_interpreter
 import tanglish_normalizer
 
 EN, TA, TANGLISH = "en", "ta", "tanglish"
@@ -1090,12 +1091,29 @@ class OfferMediaFlow:
                     return out
             elif not p.get("dish"):          # "poster" while choosing a number: keep the choice open
                 return {"text": self._options_text(lang, again=True) if p.get("options") else self._ask("dish", lang)}
+        elif waiting == "offer" and not offer_label(p) and self._llm_offer(text, lang):
+            return self._next(lang)              # the rules missed it; the model read the offer by meaning
+        elif waiting == "kind" and not p.get("kind") and self._llm_kind(text, lang):
+            return self._next(lang)
         elif waiting == "offer" and not offer_label(p):
             return {"text": _t(lang, "Sorry, I did not get the offer. ", "மன்னிக்கவும், ஆஃபர் புரியவில்லை. ",
                                "Sorry, offer puriyala. ") + self._ask("offer", lang)}
         elif waiting == "kind" and not p.get("kind"):
             return {"text": self._ask("kind", lang)}
         return self._next(lang)
+
+    # -------------------------------------------------------- meaning fallback (step_interpreter)
+    def _llm_kind(self, text: str, lang: str) -> bool:
+        k = step_interpreter.kind(self._ask("kind", lang), text)
+        if k:
+            self.pending["kind"] = k
+        return bool(k)
+
+    def _llm_offer(self, text: str, lang: str) -> bool:
+        got = step_interpreter.offer(self._ask("offer", lang), text)
+        if got:
+            self.pending.update(got)
+        return bool(got)
 
     # -------------------------------------------------------- helpers
     def _take_dish(self, name: str, lang: str) -> dict | None:

@@ -743,13 +743,14 @@ _NUM_WORDS = [
     (r"(?:one|ஒன்|ஒண்ணு|onnu)", "1"),
     (r"(?:two|டூ|ரெண்டு)", "2"),
 ]
-_UNIT = r"(?=\s*(?:%|percent\w*|per\s*cent|pa?r?s[ae]n\w*|பர்ச\S*|பெர்ச\S*|சதவீத\S*|rs\b|rupees?|roobai|rubai|rupa\w*|ரூபாய்\S*|ரூ|off|of\b|ஆஃப்|ஆப்|get|கெட்|free|ஃப்ரீ|\d))"
+_UNIT = r"(?=\s*(?:%|percent\w*|per\s*cent|sath[ae]v\w*|sadh[ae]v\w*|pa?r?s[ae]n\w*|பர்ச\S*|பெர்ச\S*|சதவீத\S*|rs\b|rupees?|roobai|rubai|rupa\w*|ரூபாய்\S*|ரூ|off|of\b|ஆஃப்|ஆப்|get|கெட்|free|ஃப்ரீ|\d))"
 _NUM_RX = [(re.compile(rf"(?<![\w\u0B80-\u0BFF]){p}(?![\w\u0B80-\u0BFF]){_UNIT}", re.I), n) for p, n in _NUM_WORDS]
 _SPOKEN_OFFER = [(re.compile(a, re.I), b) for a, b in [
     (r"(?:பை|buy|bai)\s*(?:one|ஒன்|ஒண்ணு|1)\s*(?:கெட்|get|ket)\s*(?:one|ஒன்|ஒண்ணு|1)(?:\s*(?:ஃப்ரீ|ப்ரீ|free))?", "buy 1 get 1"),
     (r"(?:பை|buy|bai)\s*(\d+)\s*(?:கெட்|get|ket)\s*(\d+)(?:\s*(?:ஃப்ரீ|ப்ரீ|free))?", r"buy \1 get \2"),
     (r"(?:ஒண்ணு|ஒன்னு|onnu|1)\s*(?:வாங்கினா|வாங்குனா|vaanginaa?|vaangunaa?)\s*(?:ஒண்ணு|ஒன்னு|onnu|1)\s*(?:ஃப்ரீ|ப்ரீ|இலவசம்|free)", "buy 1 get 1"),
     (r"பர்சன்டேஜ்|பர்சன்ட்|பர்சென்ட்|பெர்சன்ட்|parsand\w*|parsent\w*", "percent"),
+    (r"\b(?:sath[ae]v\w*|sadh[ae]v\w*)", "percent"),
     (r"ரூபாய்|roobai|rubai", "rupees"),
     (r"ஆஃப்|ஆப்(?![\u0B80-\u0BFF])", "off"),
 ]]

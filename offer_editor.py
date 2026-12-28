@@ -21,6 +21,7 @@ import pymysql
 
 import config as C
 import language as L
+import step_interpreter
 import tanglish_normalizer
 from hr_editor import _money, _t, parse_date
 
@@ -266,6 +267,12 @@ class OfferEditor:
         if p.waiting == "confirm":
             if L.YES_RE.match(text):
                 return self._execute(lang)
+            said = step_interpreter.confirm("Add this offer? (Yes / No)", text)   # by meaning, when the rules missed it
+            if said is True:
+                return self._execute(lang)
+            if said is False:
+                self.pending = None
+                return _t(lang, "Okay, no offer was added.", "சரி, சலுகை சேர்க்கப்படவில்லை.", "Sari, offer edhuvum podala.")
             return _t(lang, "Please answer Yes or No.", "ஆம் அல்லது இல்லை என்று சொல்லுங்கள்.", "Yes illa No nu sollunga.")
         if p.waiting == "otype":
             otype, value = self._value(text)

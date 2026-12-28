@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import pymysql
 
 import config as C
+import step_interpreter
 from language import AVAIL_WORD, FIELD_LABELS, NO_RE, VERBS, YES_NO_WORD, YES_RE, msg
 
 ADD_RE = re.compile(r"\b(add|adding|new|insert|include|create|put)\b|serkk|serthu|sethu|சேர்|புதிய", re.I)
@@ -611,6 +612,12 @@ class MenuEditor:
         if w == "confirm":
             if YES_RE.match(text):
                 return self._execute(lang)
+            said = step_interpreter.confirm("Make this menu change? (Yes / No)", text)
+            if said is True:
+                return self._execute(lang)
+            if said is False:
+                self.pending = None
+                return msg("cancelled", lang)
             return msg("yes_no", lang)
         if p.action == "add" and w in ("name", "price") and not re.search(r"\d", text):
             again = self.parse_change(text, text)

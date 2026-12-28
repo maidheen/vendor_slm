@@ -196,17 +196,31 @@ def answer(source: str, vendor_id: int, role: str, question: str) -> dict:
     _whatsapp_fields(out, whatsapp)
     if target and target in C.ROLES and target != role:
         # the question belongs to another manager of the SAME vendor: ask it there, so the vendor need not repeat it
-        t = get_secretary(source, vendor_id, target)
-        # a "yes" to a suggestion made here ("offer poster podalama?") asks the other manager that request
+        visited = {role}
         asked = getattr(s["sec"], "switch_question", None)
-        with t["lock"]:
-            b_reply = t["sec"].ask(asked or question, lang=getattr(s["sec"], "switch_lang", None) if asked else None)
-            b_confirm = t["sec"].awaiting_confirm
-            b_whatsapp = t["sec"].take_whatsapp_all()
-            b_form = t["sec"].form_data
-            b_media = t["sec"].take_media()
-            b_items = t["sec"].take_media_items() if hasattr(t["sec"], "take_media_items") else []
-        log_chat(source, vendor_id, target, asked or question, t["sec"], b_reply)
+        ask_q = asked or question
+        ask_lang = getattr(s["sec"], "switch_lang", None) if asked else None
+        while target and target in C.ROLES and target not in visited:
+            visited.add(target)
+            t = get_secretary(source, vendor_id, target)
+            with t["lock"]:
+                b_reply = t["sec"].ask(ask_q, lang=ask_lang)
+                b_confirm = t["sec"].awaiting_confirm
+                b_whatsapp = t["sec"].take_whatsapp_all()
+                b_form = t["sec"].form_data
+                b_media = t["sec"].take_media()
+                b_items = t["sec"].take_media_items() if hasattr(t["sec"], "take_media_items") else []
+                next_target = getattr(t["sec"], "switch_to", None)
+                next_asked = getattr(t["sec"], "switch_question", None)
+                next_lang = getattr(t["sec"], "switch_lang", None)
+            log_chat(source, vendor_id, target, ask_q, t["sec"], b_reply)
+            if next_target and next_target in C.ROLES and next_target not in visited:
+                target = next_target
+                if next_asked:
+                    ask_q = next_asked
+                    ask_lang = next_lang
+                continue
+            break
         lang = lang if lang in (L.EN, L.TA, L.TANGLISH) else L.EN
         out["answer"] = reply if asked else L.msg("handoff", lang, there=L.ROLE_NAMES[target][lang])
         out.update(switch_to=target, handoff_greeting=L.msg(f"greeting_{target}", lang),

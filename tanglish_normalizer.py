@@ -112,6 +112,10 @@ _PHONETIC_LATIN: list[tuple[re.Pattern, str]] = [(re.compile(p, re.I), r) for p,
     (_W + r"(?:innu|inu|ennu|enna|inniku|innaiku|inaiku|inniki|innaikku|today)\s+(?:yaaru|yarum|yaarum|yaru|yaar|yaare|who)\s+"
           r"(?:vanthu\s+|vandhu\s+)?(?:varala|varalai|varale|varla|varalaya|varugira|varugirathu|varuga|varalla|varalae|vara\s+illa)" + _E,
      "inniku yaaru varala"),
+    # Chrome voice mishearings: "revanyoo" -> "revenue", "sek panna" -> "check panna", "shop oda nem" -> "shop oda name"
+    (_W + r"(?:revanyoo|revenyu|revanyu|revenyoo|revanue|revenu|revnew)" + _E, "revenue"),
+    (_W + r"sek\s+(panna|pannu|pannunga|pannalam|pannanum)" + _E, r"check \1"),
+    (r"(\b(?:shop|kadai|store|business|hotel|restaurant)(?:\s+oda|\s+yoda)?\s+)nem" + _E, r"\1name"),
 ]]
 _PHONETIC_TAMIL: list[tuple[re.Pattern, str]] = [(re.compile(p), r) for p, r in [
     # "how many people are there": எத்தனை பேரு இருக்காங்க / எத்தனை பேர்யிருக்காங்க -> எத்தனை ஊழியர்கள்
@@ -136,7 +140,7 @@ _PHONETIC_TAMIL: list[tuple[re.Pattern, str]] = [(re.compile(p), r) for p, r in 
     # "interview" heard as சந்திப்பு (meeting) -> நேர்காணல்
     (r"(?<![\u0B80-\u0BFF])சந்திப்புகள்(?![\u0B80-\u0BFF])", "நேர்காணல்கள்"),
     (r"(?<![\u0B80-\u0BFF])சந்திப்பு(?![\u0B80-\u0BFF])", "நேர்காணல்"),
-    (r"(?<![\u0B80-\u0BFF])(?:டிஃபரெண்ட்|டிஃபரன்ட்|டிஃபரன்ஸ்|டிபரன்ஸ்|டிஃபரென்ஸ்|டிஃப்ரன்ஸ்|டிபரண்ட்)(?![\u0B80-\u0BFF])", "வித்தியாசம்"),
+    (_W + r"டிஃபரெண்ட்" + r"(?![\u0B80-\u0BFF])", "வித்தியாசம்") if False else (r"(?<![\u0B80-\u0BFF])(?:டிஃபரெண்ட்|டிஃபரன்ட்|டிஃபரன்ஸ்|டிபரன்ஸ்|டிஃபேரன்ஸ்|டிஃப்ரன்ஸ்|டிபரண்ட்)(?![\u0B80-\u0BFF])", "வித்தியாசம்"),
 ]]
 # the assistant's keywords: a spoken word one sound away from one of these is read as it ("attendence" ->
 # "attendance", "sambalm" -> "sambalam"). Short words, names and dishes never change (length / first letter / ratio).
@@ -218,7 +222,7 @@ TA_LOANWORDS: dict[str, str] = {
     "போஸ்டர்": "poster", "போஸ்டர்ஸ்": "posters", "போஸ்ட்": "post", "போஸ்டு": "post", "போஸ்ட்ஸ்": "posts",
     "பேனர்": "banner", "வீடியோ": "video", "விடியோ": "video", "வீடியோஸ்": "videos", "ரீல்ஸ்": "reels", "ரீல்": "reel",
     "கிரியேட்": "create", "க்ரியேட்": "create", "கிரியேட்டு": "create", "மேக்": "make", "ஜெனரேட்": "generate",
-    "சேல்ஸ்": "sales", "சேல்": "sale", "சேல்சு": "sales", "ஸ்டாஃப்": "staff", "ஸ்டாப்": "staff", "ஸ்டாஃப்ஸ்": "staff",
+    "சேல்ஸ்": "sales", "சேல்": "sale", "சேல்சு": "sales", "ரெவென்யூ": "revenue", "ரெவன்யூ": "revenue", "ரெவின்யூ": "revenue", "நெம்": "name", "நேம்": "name", "ஸ்டாஃப்": "staff", "ஸ்டாப்": "staff", "ஸ்டாஃப்ஸ்": "staff",
     "ஸ்டாஃபு": "staff", "லிஸ்ட்": "list", "லிஸ்டு": "list", "டிஷ்": "dish", "டிஷ்ஷு": "dish", "மெனு": "menu",
     "ப்ரைஸ்": "price", "பிரைஸ்": "price", "ரேட்": "rate", "ரேட்டு": "rate", "சேலரி": "salary", "சாலரி": "salary",
     "லீவ்": "leave", "லீவு": "leave", "டிஸ்கவுண்ட்": "discount", "டிஸ்கவுன்ட்": "discount",
@@ -621,6 +625,9 @@ SUFFIX_TOKEN = re.compile(r"^(?:ukkuu|ukku|kkuu|kuu|kku|uku|oda|odu|ku|la|le|um|
 # Latin (Tanglish typed or heard): (pattern, replacement). Only shapes that are never meant as written.
 _VOICE_WORDS = [
     (r"\b(?:sels|sells|seles|saels|salse)\b", "sales"),                  # Chrome ta-IN: "sels evalo inniki"
+    (r"\b(?:revanyoo|revenyu|revanyu|revenyoo|revanue|revenu|revnew)\b", "revenue"),
+    (r"\bsek\s+(panna|pannu|pannunga|pannalam|pannanum)\b", r"check \1"),
+    (r"(\b(?:shop|kadai|store|business|hotel|restaurant)(?:\s+oda|\s+yoda)?\s+)nem\b", r"\1name"),
     (r"\b(?:redi|readi|reddy|readyaa|readya|ready\s*aa)\b", "ready"),
     # "veediyokkal", "vidiyo", "vediyo", "veedio" = video; "postar", "bostar", "posttar" = poster
     (r"\b(?!videos?\b)v[ie]{1,2}d[iey]{1,2}y?o\w*", "video"),

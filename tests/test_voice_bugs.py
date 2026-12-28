@@ -117,6 +117,24 @@ class TestDemoSentences(unittest.TestCase):
         _, a = self.ask("sales", "pona maasathukkum adhukku mundhina maasathukkum evlo difference")
         self.assertIn("mundhina maasam", a)
 
+    def test_7b_browser_voice_bugs(self):
+        import web
+        # 1) "revanyoo" -> "revenue", "sek panna" -> "check panna"
+        _, a = self.ask("sales", "ippo namma shop oda revanyoo laam evlo irukku sek panna.")
+        self.assertIn("109 bills", a)
+        self.assertIn("70,196", a)
+        # 2) "shop oda nem a change" -> Admin Manager handoff with real answer
+        r = web.answer("test_voice_bugs", 2, "secretary", "ippo enna oda shop oda nem a change mudiyumaa?")
+        self.assertEqual(r.get("switch_to"), "admin")
+        self.assertIn("Ziddu app -> Profile -> Business details", r.get("handoff_answer", ""))
+        # 3 & 4) Tamil-script "What can I ask?" help trigger across all 5 agents
+        for role in ("secretary", "hr", "sales", "accounting", "admin"):
+            for q in ("நான் உன்கிட்ட வேற என்னவெல்லாம் கேட்கலாம்.", "என்னெல்லாம் கேட்கலாம் உன்கிட்ட."):
+                s, a = self.ask(role, q)
+                self.assertIsNone(s.switch_to, f"{role}: {q}")
+                self.assertIn("நீங்கள் இவற்றைக் கேட்கலாம்:", a, f"{role}: {q}")
+
+
 
 if __name__ == "__main__":
     unittest.main()

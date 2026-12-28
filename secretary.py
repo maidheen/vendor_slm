@@ -378,6 +378,10 @@ _APP_ONLY_RE = re.compile(
     r"\b(?:change|update|extend)\s+(?:the\s+)?(?:shop\s+)?(?:timing|timings|hours)\b|"
     r"\b(?:offers?|aafar\w*)\b.{0,20}?\b(?:close|stop|end|delete|remove|niruthu\w*)\b|"
     r"\b(?:close|stop|end|delete)\s+(?:the\s+)?(?:running\s+|active\s+)?offers?\b", re.I)
+_SHOP_NAME_CHANGE_RE = re.compile(
+    r"\b(?:shop|kadai|store|business|hotel)\b.{0,30}\b(?:name|peru|peyar)\b.{0,30}\b(?:change|maath\w*|maatt\w*|math\w*|update|edit|rename)\b|"
+    r"\b(?:change|maath\w*|maatt\w*|math\w*|update|edit|rename)\b.{0,25}\b(?:shop|kadai|store|business|hotel)\b.{0,15}\b(?:name|peru|peyar)\b|"
+    r"(?:கடை|ஷாப்).{0,25}(?:பெயர்|பேரு|நேம்|நெம்).{0,25}(?:மாத்த|மாற்ற|மாற்று)", re.I)
 # "sari enna pannalam", "ippo enna pannanum", "staff kammiya irukku enna pannalam": what should I do now?
 _WHAT_NOW_RE = re.compile(r"\W*(?:(?:sari|seri|ok\w*|hmm+|appo|so|boss)\s+)*(?:ippo\s+)?(?:.{0,40}?\s)?(?:naan\s+|naa\s+|naama\s+)?"
                           r"(?:enna|ena)\s+(?:pannalam|pannalaam|pannanum|panlam|seyyalam|seyyanum|pannatum)(?:\W+\w+){0,5}\W*|"
@@ -1858,6 +1862,7 @@ class Secretary:
         if depth == 0:
             self._resolved_question = None
             self._had_error = False
+            self._force_lang = None
         try:
             answer = self._ask_turn(question, show_sql, lang)
             if depth == 0:
@@ -1877,7 +1882,8 @@ class Secretary:
             conversation.remember(self.convo, question, answer)
         return answer
 
-    _HELP_ASK_RE = re.compile(r"\b(help|enna\s+(?:ellam\s+|lam\s+)?kek\w*|what\s+can\s+i\s+ask|enna\s+panna\s+mudiyum)\b|உதவி|என்ன\s*கேட்க",
+    _HELP_ASK_RE = re.compile(r"\b(help|enna\s+(?:ellam\s+|lam\s+)?kek\w*|what\s+can\s+i\s+ask|enna\s+panna\s+mudiyum)\b|"
+                              r"உதவி|என்ன\s*(?:வெல்லாம்|எல்லாம்|லாம்)?\s*கேட்க\S*|என்னெல்லாம்\s*கேட்க\S*",
                               re.I)
 
     def _short_follow_up_miss(self, question: str, answer: str) -> str:
@@ -2020,8 +2026,19 @@ class Secretary:
         return conversation.resolve_pronoun(question, self.convo, names, getattr(self, "_advice_dish", None))
 
     def _app_only(self, question: str, typed_q0: str) -> str | None:
-        """Shop timing changes and closing an offer are done in the Ziddu app: said so, never guessed."""
-        app_only = _APP_ONLY_RE.search(tanglish_normalizer.fix_voice_words(question))
+        """Shop timing, shop name and closing an offer are done in the Ziddu app: said so, never guessed."""
+        norm_q = tanglish_normalizer.fix_voice_words(question)
+        if _SHOP_NAME_CHANGE_RE.search(norm_q) and self.vendor_id is not None and not self._busy():
+            lang = self._force_lang if getattr(self, "_force_lang", None) in (L.EN, L.TA, L.TANGLISH) else (
+                L.TA if L.TAMIL_SCRIPT_RE.search(typed_q0) else self._talk_lang(typed_q0))
+            self.last_lang = lang
+            if self.role != "admin":
+                self.switch_to, self.switch_question, self.switch_lang = "admin", typed_q0, lang
+                return L.msg("handoff", lang, there=L.ROLE_NAMES["admin"][lang])
+            return _t3(lang, "I can't change the shop name from here. Open the Ziddu app -> Profile -> Business details to change it.",
+                       "கடை பெயரை இங்கிருந்து மாத்த முடியாது. Ziddu ஆப் -> Profile -> Business details-ல மாத்துங்க.",
+                       "Kadai name-ai inga irundhu maaththa mudiyaadhu boss. Ziddu app -> Profile -> Business details la maathunga.")
+        app_only = _APP_ONLY_RE.search(norm_q)
         if not (app_only and self.role in C.MEDIA_ROLES and self.vendor_id is not None and not self._busy()):
             return None
         lang = self._force_lang if getattr(self, "_force_lang", None) in (L.EN, L.TA, L.TANGLISH) else (

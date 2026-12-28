@@ -573,7 +573,8 @@ HELP = _rx(r"\b(help|what can (i|you) ask|what (all )?can you (do|tell|answer)|w
            r"enna ellam kek\w*|enna lam kek\w*|enna kekkalam|enna panna mudiyum|enna ellam panna mudiyum|"
            r"enna help pannuva|enna (ellam |lam )?theriyum|enna therinjukkalam|options|features|"
            r"(enna|edhu|ethu|what|which)\s+(\w+\s+)?(q\w*st\w*n\w*|kelvi\w*)|kek\w*\s+mudiyum\w*|kekk?a\s+mudiyum|kekalam\w*|kekkalam\w*)\b|"
-           r"என்ன கேட்கலாம்|என்ன எல்லாம் கேட்கலாம்|உதவி")
+           r"என்ன\s*(?:வெல்லாம்|எல்லாம்|லாம்)?\s*கேட்க\S*|என்னெல்லாம்\s*கேட்க\S*|உதவி|"
+           r"நீ\s*என்ன\s*(?:வெல்லாம்|எல்லாம்)?\s*(?:பண்ணுவ|செய்வ|பண்ண\s*முடியும்)")
 # clearly off-topic: refused at once, never sent to the model (the model is not consistent about these)
 OFF_TOPIC = _rx(r"\b(poem|poetry|kavithai|kavidhai|joke|jokes|story|kadhai|kathai|song|paattu|paatu|movie|movies|"
                 r"padam|cricket|ipl|match score|football|weather|mazhai|news|politics|election|horoscope|"
@@ -1393,7 +1394,9 @@ ROLE_HINTS = [   # for questions no rule matched: guess the owning tab from its 
     ("accounting", _rx(r"\b(salary|salaries|sambalam|wages?|payments? history|paid staff|unpaid|pending bills?|cash|upi|"
                        r"payment method|subscription payments?|plan payments?)\b|சம்பள|நிலுவை")),
     ("admin", _rx(r"\b(verified|verification|verify|subscription|plan|expiry|expire|renew|walk.?ins?|followers?|follows?|"
-                  r"shares?|directions?|profile visits?|visitors?)\b|சந்தா|பின்தொடர்")),
+                  r"shares?|directions?|profile visits?|visitors?)\b|"
+                  r"\b(?:shop|kadai|store|business|hotel)\b.{0,30}\b(?:name|peru|peyar)\b.{0,30}\b(?:change|maath\w*|math\w*|update|edit|rename)\b|"
+                  r"சந்தா|பின்தொடர்")),
     ("hr", _rx(r"\b(staff|employees?|workers?|attendance|present|absent|leave|hiring|hire|jobs?|applicants?|"
                r"candidates?|interviews?|resign\w*|layoffs?|calls?)\b|ஊழியர்|வருகை|விடுப்பு|நேர்காணல்")),
     ("sales", _rx(r"\b(online|sales?|revenue|income|bills?|orders?|reviews?|ratings?|customers? feedback|selling|sold|"

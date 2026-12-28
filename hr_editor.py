@@ -237,12 +237,12 @@ _SPOKEN_SALARY_WORDS = [
 ]
 
 _ROLE_VOICE_MAP = [
-    (re.compile(r"ட்வீட்ட\S*|வெட்ட\S*|வெயிட்ட\S*|வெய்ட்ட\S*|\b(?:waiter|weter|vetter)\b", re.I), "Waiter"),
-    (re.compile(r"குக்\S*|சமையல்\S*|\b(?:cook|chef|master)\b", re.I), "Cook"),
-    (re.compile(r"கேஷியர்\S*|காஷியர்\S*|\bcashier\b", re.I), "Cashier"),
-    (re.compile(r"மேனேஜர்\S*|மெனேஜர்\S*|\bmanager\b", re.I), "Manager"),
-    (re.compile(r"கிளீனர்\S*|\bcleaner\b", re.I), "Cleaner"),
-    (re.compile(r"ஹெல்பர்\S*|\bhelper\b", re.I), "Helper"),
+    (re.compile(r"ட்வீட்ட\S*|வெட்ட\S*|வெயிட்ட\S*|வெய்ட்ட\S*|\b(?:waiter\w*|weter|vetter)\b", re.I), "Waiter"),
+    (re.compile(r"குக்\S*|சமையல்\S*|\b(?:cook\w*|chef|master)\b", re.I), "Cook"),
+    (re.compile(r"கேஷியர்\S*|காஷியர்\S*|\bcashier\w*\b", re.I), "Cashier"),
+    (re.compile(r"மேனேஜர்\S*|மெனேஜர்\S*|\bmanager\w*\b", re.I), "Manager"),
+    (re.compile(r"கிளீனர்\S*|\bcleaner\w*\b", re.I), "Cleaner"),
+    (re.compile(r"ஹெல்பர்\S*|\bhelper\w*\b", re.I), "Helper"),
     (re.compile(r"டெலிவரி\S*|\bdelivery\b", re.I), "Delivery"),
 ]
 
@@ -1328,18 +1328,32 @@ class HrEditor:
                   f"\"job post podanum\" nu sollunga, role, salary, evlo per nu kettu post pannuven.")
 
     def _start_job_create(self, text: str, lang: str) -> str:
-        words = re.findall(r"[^\W\d_]+", text)
-        lead = []                                   # "cook job post podanum": the words before "job" are the role
-        for w in words:
-            if JOB.fullmatch(w):
-                break
-            lead.append(w)
-        role = " ".join(w.title() for w in lead if w.lower() not in JOB_STOP and not JOB_NEW.fullmatch(w))[:150] or None
-        if role and len(role.split()) > 3:
-            role = None
+        role = _normalize_job_role(text)
+        if not role:
+            words = re.findall(r"[^\W\d_]+", text)
+            lead = []                               # "cook job post podanum": the words before "job" are the role
+            for w in words:
+                if JOB.fullmatch(w):
+                    break
+                lead.append(w)
+            role = " ".join(w.title() for w in lead if w.lower() not in JOB_STOP and not JOB_NEW.fullmatch(w))[:150] or None
+            if role and len(role.split()) > 3:
+                role = None
         amount, kind = parse_salary(text)
-        self.pending = Pending(action="job_create", data={"text": text, "jrole": role, "amount": amount,
-                                                         "kind": kind if amount else None, "city": self._city()})
+        vac_m = re.search(r"\b(\d{1,2})\s*(?:per|peru|people|persons?|staff|members?|vacanc\w*|ஆள்|பேர்)\b", text, re.I)
+        vacancies = int(vac_m.group(1)) if vac_m else None
+        jtype = ("part_time" if re.search(r"part|pagudhi|paguthi|பகுதி", text, re.I)
+                 else "full_time" if re.search(r"full|muzhu|muzhu\s*neram|முழு", text, re.I) else None)
+        city = self._city()
+        if role and amount and kind:
+            # one-shot complete command: default vacancies=1, full_time, city if not explicitly spoken
+            vacancies = vacancies or 1
+            jtype = jtype or "full_time"
+            city = city or "Chennai"
+        self.pending = Pending(action="job_create", data={
+            "text": text, "jrole": role, "amount": amount,
+            "kind": kind if amount else None, "vacancies": vacancies, "jtype": jtype, "city": city,
+        })
         return self._advance(lang)
 
     def _advance_job_create(self, lang: str) -> str | None:

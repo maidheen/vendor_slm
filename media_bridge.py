@@ -719,6 +719,8 @@ def parse_media_command(text: str) -> dict | None:
     {"kind": "video", ..., "discount": None, "offer_text": "BUY 1 GET 1"}. None when it is not a poster / video request.
     Tanglish in Tamil script (voice input: "பிரியாணிக்கு 20 பர்சென்ட் ஆஃபர் போஸ்டர் போடு") is read as Tanglish."""
     text = tanglish_normalizer.from_tamil_script(text or "")
+    if re.search(r"\bjob\s+poster\b", text, re.I) and not re.search(r"\b(offers?|off|discount|%)\b|ஆஃபர்|தள்ளுபடி", text, re.I):
+        return None
     m = MEDIA_WORD.search(text or "")
     if not m:
         return None

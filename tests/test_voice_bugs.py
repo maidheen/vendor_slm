@@ -202,6 +202,27 @@ class TestDemoSentences(unittest.TestCase):
             self.assertFalse(s._busy(), cancel_q)
             self.assertRegex(ans, r"cancel|ரத்து|cancelled", cancel_q)
 
+    def test_7b_oneshot_and_guided_flows(self):
+        # 1) One-shot HR job post jumps directly to confirmation
+        s1 = self.S(2, "hr")
+        a1 = s1.ask("ennukuu job post cookuu 20000 salarey masam pottu job poster create panni live pannu")
+        self.assertTrue(s1.awaiting_confirm)
+        self.assertIn("Cook - Rs.20,000 maasam ku - 1 per - full time", a1)
+
+        # 2) Step-by-step guided HR job post asks missing fields one at a time
+        s2 = self.S(2, "hr")
+        self.assertIn("role", s2.ask("job post podu").lower())
+        self.assertIn("salary", s2.ask("Cook").lower())
+        self.assertIn("evlo per", s2.ask("20000 maasam").lower())
+
+        # 3) One-shot Offer Create jumps straight to confirmation
+        s3 = self.S(2, "secretary")
+        a3 = s3.ask("chicken biryani ku 20 persandaj offer 7 naal podu")
+        self.assertTrue(s3.awaiting_confirm)
+        self.assertIn("20%", a3)
+        self.assertIn("Biryani", a3)
+
+
 
 
 

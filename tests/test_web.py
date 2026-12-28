@@ -194,13 +194,13 @@ def handoff_job_tests():
     st, r = ask(DEV, 2, "hr", "is my business verified")
     check("API: HR passes 'verified' to Admin with Admin's answer", st == 200 and r.get("switch_to") == "admin"
           and "verified" in (r.get("handoff_answer") or "").lower() and "Admin" in r.get("answer", ""), r)
-    st, r = ask(DEV, 2, "sales", "biryani price enna")
-    check("API: Sales passes a dish price to the Personal Secretary", st == 200 and r.get("switch_to") == "secretary"
+    st, r = ask(DEV, 2, "marketing", "biryani price enna")
+    check("API: Marketing passes a dish price to Admin Manager", st == 200 and r.get("switch_to") == "admin"
           and re.search(r"Rs\.\d", r.get("handoff_answer") or ""), r)
     st, r = ask(DEV, 2, "hr", "staff names sollu")
     check("API: own question is not handed over", st == 200 and "switch_to" not in r, r)
     st, r = ask(DEV, 58, "accounting", "inniku sales evlo")
-    check("API: handoff stays with the same vendor (58)", st == 200 and r.get("switch_to") == "sales" and "handoff_answer" in r, r)
+    check("API: handoff stays with the same vendor (58)", st == 200 and r.get("switch_to") == "marketing" and "handoff_answer" in r, r)
     before = one("SELECT COUNT(*) FROM hiring_posts WHERE vendor_id=2")
     last = None
     for q in ["job post podanum", "Cook", "15000 monthly", "2", "full time"]:
@@ -232,10 +232,10 @@ def handoff_job_tests():
     st, r = ask(DEV, 2, "secretary", "no")
     check("API: No -> no offer added (ziddu_db unchanged)", st == 200 and "form_data" not in r
           and one("SELECT COUNT(*) FROM offers WHERE vendor_id=2") == before, r)
-    st, r = ask(DEV, 2, "sales", "biryani ku 10% discount podu")
-    check("API: offer asked in Sales goes to the Personal Secretary with the form", r.get("switch_to") == "secretary"
+    st, r = ask(DEV, 2, "admin", "biryani ku 10% discount podu")
+    check("API: offer asked in Admin goes to Marketing Manager with the form", r.get("switch_to") == "marketing"
           and (r.get("form_data") or {}).get("form_type") == "offer" and r["form_data"]["fields"]["offer_value"] == 10, r)
-    ask(DEV, 2, "secretary", "no")
+    ask(DEV, 2, "marketing", "no")
 
     # staff leave (HR), then No
     before = one("SELECT COUNT(*) FROM attendance WHERE vendor_id=2 AND is_leave=1")

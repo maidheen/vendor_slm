@@ -36,7 +36,7 @@ ASKING = re.compile(r"\b(maathiri\w*|mathiri\w*|madhiri\w*|maadhiri\w*|ideas?|su
                     r"yaaru|ethu|edhu|status|expire\w*|mudi\w*)\b|\?|என்ன|எவ்வளவு", re.I)
 HOWTO = re.compile(r"\b(eppadi|epadi|epdi|eppdi|epudi|how)\b|எப்படி", re.I)
 PERCENT = re.compile(r"(\d{1,2}(?:\.\d)?)\s*(%|percent\w*|per\s*cent|sathaveetham|sadhaveedham)|சதவீத", re.I)
-FIXED = re.compile(r"(?:rs\.?|₹|inr)\s*(\d{1,5})|\b(\d{1,5})\s*(rs|rupees?|rupa\w*|ruba\w*|ரூபாய்|ரூ)\b", re.I)
+FIXED = re.compile(r"(?:rs\.?|₹|inr)\s*(\d{1,5})|\b(\d{1,5})\s*(?:rs|rupees?|rupa\w*|ruba\w*|ரூபாய்|ரூ|discount|off|thallupadi|kurai\w*)\b(?!\s*%)", re.I)
 ALL = re.compile(r"\b(all|ellaa?|ella|ellathu\w*|ellathukkum|motham|full\s+menu|every\w*|whole)\b|எல்லா", re.I)
 T_PERCENT = re.compile(r"\b(percent\w*|percentage|%)|%|சதவீத", re.I)
 T_FIXED = re.compile(r"\b(fixed|flat|amount|rupees?|rs|rupa\w*|ruba\w*|kurai\w*)\b|ரூபாய்", re.I)
@@ -370,3 +370,40 @@ class OfferEditor:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
         except Exception:
             pass
+
+
+def sync_offer_to_menu(vendor_id: int, dish_name: str, discount: float | None = None, offer_text: str | None = None) -> bool:
+    """Syncs an AI poster/video offer into ziddu_db.offers so customers browsing the menu see the active discount."""
+    if not vendor_id or not dish_name:
+        return False
+    otype, val = None, None
+    if discount is not None and float(discount) > 0:
+        otype, val = "percentage", str(int(float(discount)) if float(discount) == int(float(discount)) else float(discount))
+    elif offer_text:
+        m = re.search(r"(\d+(?:\.\d+)?)", str(offer_text))
+        if m and ("RS" in str(offer_text).upper() or "OFF" in str(offer_text).upper()):
+            otype, val = "fixed", m.group(1)
+    if not otype or not val:
+        return False
+    try:
+        conn = pymysql.connect(host=C.DB_HOST, port=C.DB_PORT, user=C.WRITER_DB_USER, password=C.WRITER_DB_PASSWORD,
+                               database=C.DB_NAME, charset="utf8mb4")
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id FROM menu_items WHERE vendor_id = %s AND LOWER(product_name) = LOWER(%s) LIMIT 1",
+                            (int(vendor_id), dish_name.strip()))
+                row = cur.fetchone()
+                if not row:
+                    return False
+                item_id = row[0]
+                now = dt.datetime.now(IST).replace(tzinfo=None, microsecond=0)
+                end = (now + dt.timedelta(days=6)).replace(hour=23, minute=59, second=59)
+                cur.execute("INSERT INTO offers (vendor_id, offer_target_type, offer_target_id, offer_type, offer_value, "
+                            "validity_from, validity_to) VALUES (%s, 'item', %s, %s, %s, %s, %s)",
+                            (int(vendor_id), int(item_id), otype, val, now, end))
+            conn.commit()
+            return True
+        finally:
+            conn.close()
+    except Exception:
+        return False

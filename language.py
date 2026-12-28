@@ -811,30 +811,33 @@ _last = threading.local()   # the fixed message most recently produced on this r
 ROLE_NAMES = {
     "secretary": {EN: "Personal Secretary", TA: "தனிப்பட்ட செயலாளர்", TANGLISH: "Personal Secretary"},
     "hr": {EN: "HR Manager", TA: "HR மேலாளர்", TANGLISH: "HR Manager"},
-    "sales": {EN: "Sales Manager", TA: "விற்பனை மேலாளர்", TANGLISH: "Sales Manager"},
-    "accounting": {EN: "Accounting Manager", TA: "கணக்கு மேலாளர்", TANGLISH: "Accounting Manager"},
     "admin": {EN: "Admin Manager", TA: "நிர்வாக மேலாளர்", TANGLISH: "Admin Manager"},
+    "marketing": {EN: "Marketing Manager", TA: "மார்க்கெட்டிங் மேலாளர்", TANGLISH: "Marketing Manager"},
+    "accounting": {EN: "Accounts Manager", TA: "கணக்கு மேலாளர்", TANGLISH: "Accounts Manager"},
 }
 ROLE_TOPICS = {
-    "secretary": {EN: "shop profile, menu, offers and posts", TA: "கடை விவரம், மெனு, ஆஃபர்கள், போஸ்ட்கள்",
-                  TANGLISH: "kadai details, menu, offers, posts"},
-    "hr": {EN: "staff, attendance, leave, hiring and applicants", TA: "ஊழியர்கள், வருகை, விடுப்பு, பணியமர்த்தல்",
-           TANGLISH: "staff, attendance, leave, hiring, applicants"},
-    "sales": {EN: "sales, bills, top-selling dishes and reviews", TA: "விற்பனை, பில்கள், அதிகம் விற்ற உணவுகள், ரிவ்யூக்கள்",
-              TANGLISH: "sales, bills, adhigam vithadhu, reviews"},
-    "accounting": {EN: "salaries, staff payments, unpaid days, pending bills and payment methods",
-                   TA: "சம்பளம், ஊழியர் கட்டணங்கள், நிலுவை பில்கள், கட்டண முறைகள்",
-                   TANGLISH: "salary, staff payments, pending bills, cash / UPI"},
-    "admin": {EN: "verification, subscription plan, walk-ins, followers, shares and profile visits",
-              TA: "சரிபார்ப்பு, சந்தா திட்டம், நேரில் வந்தவர்கள், பின்தொடர்பவர்கள்",
-              TANGLISH: "verification, subscription plan, walk-ins, followers, shares"},
+    "secretary": {EN: "daily summary, shop details, menu, HR, marketing, accounts and admin",
+                  TA: "தினசரி சுருக்கம், கடை விவரம், மெனு, HR, மார்க்கெட்டிங், கணக்கு, நிர்வாகம்",
+                  TANGLISH: "daily summary, kadai details, menu, HR, marketing, accounts, admin"},
+    "hr": {EN: "job posts, recruitment, staff details, attendance and leave",
+           TA: "வேலைப் பதிவுகள், பணியமர்த்தல், ஊழியர் விவரம், வருகை, விடுப்பு",
+           TANGLISH: "job posts, recruitment, staff details, attendance, leave"},
+    "admin": {EN: "menu updates, store details, verification, plans and customer feedback",
+              TA: "மெனு மாற்றங்கள், கடை விவரம், சரிபார்ப்பு, சந்தா, வாடிக்கையாளர் கருத்துகள்",
+              TANGLISH: "menu updates, store details, verification, plans, customer feedback"},
+    "marketing": {EN: "AI posters, AI videos, offers, campaign analytics and sales",
+                  TA: "AI போஸ்டர், AI வீடியோ, ஆஃபர்கள், பிரச்சார பகுப்பாய்வு, விற்பனை",
+                  TANGLISH: "AI poster, AI video, offers, campaign analytics, sales"},
+    "accounting": {EN: "billing, dine-in walk-ins, orders, pending payments and salaries",
+                   TA: "பில்லிங், நேரில் வந்தவர்கள், ஆர்டர்கள், நிலுவை கட்டணங்கள், சம்பளம்",
+                   TANGLISH: "billing, dine-in walk-ins, orders, pending bills, salaries"},
 }
-TAB_NAMES = {"secretary": "Personal Secretary", "hr": "HR Manager", "sales": "Sales Manager",
-             "accounting": "Accounting", "admin": "Admin Manager"}     # labels on the test page tabs
+TAB_NAMES = {"secretary": "Personal Secretary", "hr": "HR Manager", "admin": "Admin Manager",
+             "marketing": "Marketing Manager", "accounting": "Accounts Manager"}     # labels on the test page tabs
 MSG["wrong_role"] = {
-    EN: "Apologies, that information is handled by the {there}. Please switch to the {there} tab to check this.",
-    TA: "மன்னிக்கவும், இந்த விவரம் {there} பிரிவில் உள்ளது. தயவுசெய்து {there} பகுதிக்கு மாறி கேளுங்கள்.",
-    TANGLISH: "Mannikkavum, indha vivaram {there} section-la irukku. Dhayavu seidhu {there} tab-ku maari kelunga.",
+    EN: "That is handled by the {there}; I'm assigning it to them now.",
+    TA: "இது {there}-இன் பணி; நான் அவர்களுக்கு அனுப்புகிறேன்.",
+    TANGLISH: "Idhu {there}-oda task; naan avangalukku assign panren.",
 }
 for _role in ROLE_NAMES:
     MSG[f"greeting_{_role}"] = {
@@ -855,17 +858,19 @@ MSG["that_all_n"] = {
 
 
 ROLE_EXAMPLES = {   # two sample questions per role, used in refusals and clarifications
-    "secretary": {EN: "\"shop address\", \"biryani price\"", TA: "\"கடை முகவரி\", \"பிரியாணி விலை\"",
-                  TANGLISH: "\"shop address sollu\", \"biryani price enna\""},
+    "secretary": {EN: "\"daily summary\", \"inniku enna nadandhuchu?\"", TA: "\"இன்று என்ன நடந்தது?\", \"தினசரி சுருக்கம்\"",
+                  TANGLISH: "\"inniku enna nadandhuchu?\", \"daily summary sollu\""},
     "hr": {EN: "\"how many staff\", \"who is absent today\"", TA: "\"எத்தனை ஊழியர்கள்\", \"இன்று யார் வரவில்லை\"",
            TANGLISH: "\"staff evlo peru\", \"inniku yaaru varala\""},
-    "sales": {EN: "\"today's sales\", \"top selling dishes\"", TA: "\"இன்று விற்பனை எவ்வளவு\", \"அதிகம் விற்ற உணவுகள்\"",
-              TANGLISH: "\"inniku sales evlo\", \"adhigam vithadhu enna\""},
-    "accounting": {EN: "\"total salary\", \"pending bills\"", TA: "\"மொத்த சம்பளம்\", \"நிலுவை பில்கள்\"",
-                   TANGLISH: "\"motham salary evlo\", \"pending bills evlo\""},
-    "admin": {EN: "\"is my business verified\", \"how many followers\"",
-              TA: "\"என் வணிகம் சரிபார்க்கப்பட்டதா\", \"எத்தனை பின்தொடர்பவர்கள்\"",
-              TANGLISH: "\"verified ah\", \"evlo followers irukku\""},
+    "admin": {EN: "\"shop address\", \"inniku enna feedback vandhuchu?\"",
+              TA: "\"கடை முகவரி\", \"இன்று என்ன ஃபீட்பேக் வந்தது?\"",
+              TANGLISH: "\"shop address sollu\", \"inniku enna feedback vandhuchu?\""},
+    "marketing": {EN: "\"today's sales\", \"Chicken Biryani ku 20% offer poster podu\"",
+                  TA: "\"இன்று விற்பனை எவ்வளவு\", \"பிரியாணிக்கு 20% ஆஃபர் போஸ்டர் போடு\"",
+                  TANGLISH: "\"inniku sales evlo\", \"Chicken Biryani ku 20% offer poster podu\""},
+    "accounting": {EN: "\"pending bills\", \"ethana peru order pottirukkaanga?\"",
+                   TA: "\"நிலுவை பில்கள்\", \"எத்தனை பேர் ஆர்டர் போட்டிருக்காங்க?\"",
+                   TANGLISH: "\"pending bills evlo\", \"ethana peru order pottirukkaanga?\""},
 }
 for _role in ROLE_NAMES:
     MSG[f"refusal_{_role}"] = {
@@ -897,9 +902,9 @@ _READ_ONLY_WHERE = {    # where the change IS made, so the vendor is never left 
     "accounting": {EN: " Salary is changed in the Ziddu app -> Staff -> Salary.",
                    TA: " சம்பளத்தை Ziddu ஆப் -> Staff -> Salary-ல மாத்தலாம்.",
                    TANGLISH: " Salary-a Ziddu app -> Staff -> Salary la maathalaam."},
-    "sales": {EN: " To change or remove a dish, ask the Personal Secretary tab.",
-              TA: " டிஷ் மாத்த / நீக்க Personal Secretary tab-ல சொல்லுங்க.",
-              TANGLISH: " Dish maatha / remove panna Personal Secretary tab la sollunga."},
+    "marketing": {EN: " To change or remove a dish, ask the Admin Manager tab.",
+                  TA: " டிஷ் மாத்த / நீக்க Admin Manager tab-ல சொல்லுங்க.",
+                  TANGLISH: " Dish maatha / remove panna Admin Manager tab la sollunga."},
     "admin": {EN: " Plans and profile are changed in the Ziddu app -> Profile.",
               TA: " Plan, profile-ஐ Ziddu ஆப் -> Profile-ல மாத்தலாம்.",
               TANGLISH: " Plan, profile-a Ziddu app -> Profile la maathalaam."},
@@ -908,6 +913,9 @@ _READ_ONLY_WHERE = {    # where the change IS made, so the vendor is never left 
 
 def read_only(role: str, lang: str) -> str:
     return msg("read_only", lang, topic=ROLE_TOPICS[role][lang]) + _READ_ONLY_WHERE.get(role, {}).get(lang, "")
+
+
+ROLE_NAMES["sales"] = ROLE_NAMES["marketing"]
 
 
 MSG["handoff"] = {

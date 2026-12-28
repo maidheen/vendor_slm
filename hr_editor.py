@@ -1327,6 +1327,29 @@ class HrEditor:
                   f"Ungalukku {total} per venum ({roles}). Pudhu aalunga job post moolama dhaan varuvaanga - ovvoru role kum oru post. "
                   f"\"job post podanum\" nu sollunga, role, salary, evlo per nu kettu post pannuven.")
 
+    @staticmethod
+    def _parse_shift_hours(text: str) -> tuple[str, str] | None:
+        m = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:to|-|–|la\s*irundhu)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b",
+                      text or "", re.I)
+        if m:
+            h1, m1, ap1 = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+            h2, m2, ap2 = int(m.group(4)), int(m.group(5) or 0), (m.group(6) or "").lower()
+            if ap1 == "pm" and h1 < 12:
+                h1 += 12
+            elif ap1 == "am" and h1 == 12:
+                h1 = 0
+            if ap2 == "pm" and h2 < 12:
+                h2 += 12
+            elif ap2 == "am" and h2 == 12:
+                h2 = 0
+            elif not ap2 and (h2 <= h1 or (h1 >= 6 and h2 <= 11)):
+                h2 += 12
+            if 0 <= h1 <= 23 and 0 <= h2 <= 23 and 0 <= m1 <= 59 and 0 <= m2 <= 59:
+                return f"{h1:02d}:{m1:02d}:00", f"{h2:02d}:{m2:02d}:00"
+        if re.search(r"\bfull\s*day\b|\bfull\s*time\b|\bmuzhu\s*neram\b|முழு\s*நேரம்", text or "", re.I):
+            return "09:00:00", "21:00:00"
+        return None
+
     def _start_job_create(self, text: str, lang: str) -> str:
         role = _normalize_job_role(text)
         if not role:
@@ -1344,15 +1367,21 @@ class HrEditor:
         vacancies = int(vac_m.group(1)) if vac_m else None
         jtype = ("part_time" if re.search(r"part|pagudhi|paguthi|பகுதி", text, re.I)
                  else "full_time" if re.search(r"full|muzhu|muzhu\s*neram|முழு", text, re.I) else None)
+        hours = self._parse_shift_hours(text)
         city = self._city()
         if role and amount and kind:
-            # one-shot complete command: default vacancies=1, full_time, city if not explicitly spoken
+            # one-shot complete command: default vacancies=1, full_time, 09:00-21:00, city if not explicitly spoken
             vacancies = vacancies or 1
             jtype = jtype or "full_time"
+            hours = hours or ("09:00:00", "21:00:00")
             city = city or "Chennai"
+        elif jtype == "full_time" and not hours:
+            hours = ("09:00:00", "21:00:00")
         self.pending = Pending(action="job_create", data={
             "text": text, "jrole": role, "amount": amount,
-            "kind": kind if amount else None, "vacancies": vacancies, "jtype": jtype, "city": city,
+            "kind": kind if amount else None, "vacancies": vacancies, "jtype": jtype,
+            "start_time": hours[0] if hours else None, "end_time": hours[1] if hours else None,
+            "city": city,
         })
         return self._advance(lang)
 
@@ -1413,6 +1442,8 @@ class HrEditor:
                 d["jtype"] = "part_time"
             elif re.search(r"full|muzhu|muzhu\s*neram|முழு", text, re.I):
                 d["jtype"] = "full_time"
+                if not d.get("start_time"):
+                    d["start_time"], d["end_time"] = "09:00:00", "21:00:00"
             else:
                 return _t(lang, "Please say full time or part time.", "முழு நேரம் அல்லது பகுதி நேரம் என்று சொல்லுங்கள்.",
                           "Full time illa part time nu sollunga.")
@@ -1861,9 +1892,14 @@ class HrEditor:
         if p.action == "job_create":
             pay = f"Rs.{_money(d['amount'])} {kinds[d['kind']][li]}"
             jt = {"full_time": ("full time", "முழு நேரம்", "full time"), "part_time": ("part time", "பகுதி நேரம்", "part time")}[d["jtype"]][li]
-            return _t(lang, f"Please confirm the new job post: {d['jrole']} - {pay} - {d['vacancies']} people - {jt} - {d['city']}.",
-                      f"புதிய வேலைப் பதிவை உறுதி செய்யுங்கள்: {d['jrole']} - {pay} - {d['vacancies']} பேர் - {jt} - {d['city']}.",
-                      f"Pudhu job post confirm pannunga: {d['jrole']} - {pay} - {d['vacancies']} per - {jt} - {d['city']}.")
+            hrs = ""
+            if d.get("start_time") and d.get("end_time"):
+                st = dt.datetime.strptime(d["start_time"], "%H:%M:%S").strftime("%I:%M %p")
+                et = dt.datetime.strptime(d["end_time"], "%H:%M:%S").strftime("%I:%M %p")
+                hrs = f" ({st} - {et})"
+            return _t(lang, f"Please confirm the new job post: {d['jrole']} - {pay} - {d['vacancies']} people - {jt}{hrs} - {d['city']}.",
+                      f"புதிய வேலைப் பதிவை உறுதி செய்யுங்கள்: {d['jrole']} - {pay} - {d['vacancies']} பேர் - {jt}{hrs} - {d['city']}.",
+                      f"Pudhu job post confirm pannunga: {d['jrole']} - {pay} - {d['vacancies']} per - {jt}{hrs} - {d['city']}.")
         j = d["job"]
         return _t(lang, f"Please confirm: {'close' if p.action == 'job_close' else 'open'} your {j['job_role']} job post.",
                   f"உறுதி செய்யுங்கள்: {j['job_role']} வேலைப் பதிவை {'மூடு' if p.action == 'job_close' else 'திற'}.",
@@ -1952,9 +1988,10 @@ class HrEditor:
                 elif p.action == "leave_cancel":
                     one("UPDATE attendance SET is_leave = 0, leave_reason = NULL WHERE id = %s AND vendor_id = %s", (d["att_id"], v))
                 elif p.action == "job_create":
-                    one("INSERT INTO hiring_posts (vendor_id, job_role, salary, salary_type, vacancies, job_type, job_city, is_jobavailable) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s, 1)",
-                        (v, d["jrole"], _money(d["amount"]).replace(",", ""), d["kind"], d["vacancies"], d["jtype"], d["city"]))
+                    one("INSERT INTO hiring_posts (vendor_id, job_role, salary, salary_type, vacancies, job_type, job_city, start_time, end_time, is_jobavailable) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 1)",
+                        (v, d["jrole"], _money(d["amount"]).replace(",", ""), d["kind"], d["vacancies"], d["jtype"], d["city"],
+                         d.get("start_time") or "09:00:00", d.get("end_time") or "21:00:00"))
                     d["new_id"] = cur.lastrowid
                 else:
                     one("UPDATE hiring_posts SET is_jobavailable = %s WHERE id = %s AND vendor_id = %s",

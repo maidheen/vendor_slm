@@ -171,13 +171,13 @@ async function refreshStatus() {
 refreshStatus();
 setInterval(refreshStatus, 30000);
 const EXAMPLES = {
-  secretary: ["shop address sollu", "biryani price enna", "active offers enna", "masala dosa add pannu", "Chicken Biryani ku 20% offer poster podu", "What can I ask?"],
-  hr: ["staff names sollu", "inniku yaaru varala", "shortlisted yaaru", "interview eppo", "resign aanavanga yaaru"],
-  sales: ["inniku sales evlo", "pona maasam sales evlo", "adhigam vithadhu endha dish", "average bill evlo", "en average rating enna?"],
-  accounting: ["staff salary evlo tharom", "salary kudukkatha attendance days evlo", "pending bills evlo", "cash vs upi evlo vandhuchu", "subscription payment history"],
-  admin: ["is my business verified", "en plan eppo expire aagum", "walk-ins evlo", "evlo followers irukku", "evlo per direction kettanga"],
+  secretary: ["inniku enna nadandhuchu?", "daily summary sollu", "shop address sollu", "Chicken Biryani ku 20% offer poster podu", "What can I ask?"],
+  hr: ["staff names sollu", "inniku yaaru varala", "job post podu", "shortlisted yaaru", "interview eppo"],
+  admin: ["shop address sollu", "biryani price enna", "masala dosa add pannu", "inniku enna feedback vandhuchu?", "is my business verified"],
+  marketing: ["Chicken Biryani ku 20% offer poster podu", "inniku sales evlo", "campaign analytics kaattu", "active offers enna", "adhigam vithadhu endha dish"],
+  accounting: ["pending bills evlo", "ethana peru order pottirukkaanga?", "walk-ins evlo", "staff salary evlo tharom", "cash vs upi evlo vandhuchu"],
 };
-const LOGO = { secretary: "PS", hr: "HR", sales: "SM", accounting: "AC", admin: "AM" };
+const LOGO = { secretary: "PS", hr: "HR", admin: "AM", marketing: "MK", accounting: "AC" };
 const $ = id => document.getElementById(id);
 let vendorId = null, active = ROLES[0].id;
 const busy = {};   // role -> waiting for an answer

@@ -58,6 +58,7 @@ _log_lock = threading.Lock()
 
 def get_secretary(source: str, vendor_id: int, role: str) -> dict:
     """source: 'api' (the Vendor App) or 'dev' (the local test page) - kept apart as well."""
+    role = C.ROLE_ALIASES.get(role, role)
     key = (source, vendor_id, role)
     now = time.time()
     with _sessions_lock:
@@ -175,6 +176,7 @@ def refresh_poster(req: dict) -> dict:
 
 
 def answer(source: str, vendor_id: int, role: str, question: str) -> dict:
+    role = C.ROLE_ALIASES.get(role, role)
     s = get_secretary(source, vendor_id, role)
     with s["lock"]:                              # one question at a time per conversation
         reply = s["sec"].ask(question)

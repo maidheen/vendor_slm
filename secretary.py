@@ -739,6 +739,7 @@ class Secretary:
     def __init__(self, vendor_id: int | None = None, role: str = C.DEFAULT_ROLE):
         """vendor_id=None -> all vendors (local admin CLI). Otherwise only that vendor's data is visible.
         role: one of config.ROLES - this instance can read ONLY that role's tables (no mingling)."""
+        role = C.ROLE_ALIASES.get(role, role)
         if role not in C.ROLES:
             raise ValueError(f"Unknown role '{role}'. Use one of: {', '.join(C.ROLES)}")
         self.role = role
@@ -764,8 +765,8 @@ class Secretary:
         self.last_answer: str | None = None
         # HR changes by chat: HR tab only, and only on the test copy of the database (config.HR_EDIT_DB)
         self.hr = hr_editor.HrEditor(self.vendor_id) if (self.vendor_id is not None and role == "hr" and hr_editor.enabled()) else None
-        # offers by chat: Personal Secretary only
-        self.offer = offer_editor.OfferEditor(self.vendor_id) if (self.vendor_id is not None and role == "secretary") else None
+        # offers by chat: Marketing Manager and Personal Secretary (master)
+        self.offer = offer_editor.OfferEditor(self.vendor_id) if (self.vendor_id is not None and role in C.MEDIA_ROLES) else None
         # offer poster / video, asked step by step when a detail is missing: Personal Secretary only
         self.media_flow = media_bridge.OfferMediaFlow(self.vendor_id) \
             if (self.vendor_id is not None and role in C.MEDIA_ROLES) else None
@@ -823,7 +824,7 @@ class Secretary:
         ask_first: a whole request in one sentence ("chicken biryani ku 20% video") is said back and made only after
         a Yes - a misheard voice request must never become a wrong poster."""
         if self.role not in C.MEDIA_ROLES:
-            return L.wrong_role(self.role, "secretary", lang)      # the web layer hands it to the Secretary
+            return L.wrong_role(self.role, "marketing", lang)      # Marketing Manager owns AI poster / video
         self.last_english, self.last_sql = None, f"(media: {cmd['kind']})"
         if not media_bridge.is_complete(cmd):
             # a detail is missing ("offer poster podu"): ask for it step by step
@@ -873,6 +874,8 @@ class Secretary:
         self._last_error = failed
         if items:                                    # remembered for a later "video create pannu" with no dish
             self.last_dish = menu_name or (items[0].get("refresh") or {}).get("dish") or cmd["dish"]
+            if self.vendor_id and (cmd.get("discount") or cmd.get("offer_text")):
+                offer_editor.sync_offer_to_menu(self.vendor_id, self.last_dish, cmd.get("discount"), cmd.get("offer_text"))
         self.last_media = items[0] if items else None
         self.last_media_items = items
         return "\n\n".join(texts)
@@ -1500,6 +1503,8 @@ class Secretary:
                     prof = dict(self._turn["profile"] or {})
                     prof["status"] = (H._rows(cur, "SELECT status FROM vendors LIMIT 1") or [[None]])[0][0]
                     return H.profile_status(lg, prof)
+                if name in ("daily_summary", "campaign_analytics"):
+                    return getattr(H, name)(cur, lg)
                 if name in ("bill_detail", "cancelled_orders"):
                     return getattr(H, name)(cur, lg, **kw)
                 if name in ("guest_count", "top_revenue"):
@@ -1575,7 +1580,7 @@ class Secretary:
             return None, None
         skip = set()
         text = f"{question} || {english}"
-        if self.role == "sales" and SOLD_TOTAL_RE.match(question):
+        if self.role == "marketing" and SOLD_TOTAL_RE.match(question):
             # "intha maasam evlo vithathu": no dish named = that period's sales (never left to the model's guess)
             tf = intents._time_filter(intents.time_text(question, english), "created_at")
             self.last_english = english
@@ -1586,7 +1591,7 @@ class Secretary:
             if sql is None:
                 return None, None
             allowed_roles = intents.owner(sql, text)
-            if self.role not in allowed_roles:
+            if self.role != "secretary" and self.role not in allowed_roles:
                 if isinstance(sql, tuple) and sql[1] in NAME_HANDLERS:
                     # needs a staff / dish name and reads another role's tables: never run it here, try the
                     # next rule ("endha naal la sales adhigam" is a sales question, not about a person)
@@ -2045,7 +2050,7 @@ class Secretary:
         if not got:
             return None
         if got.get("question"):
-            if got["role"] != self.role:
+            if self.role != "secretary" and got["role"] != self.role:
                 text = L.wrong_role(self.role, got["role"], lang)
                 self.switch_question, self.switch_lang = got["question"], lang
                 return text
@@ -2400,7 +2405,7 @@ class Secretary:
             if norm != question and REMOVE_RE.search(norm) and not COUNTING_RE.search(norm):
                 if not self.menu:
                     if self.vendor_id is not None and self.role not in C.MENU_EDIT_ROLES:
-                        return L.wrong_role(self.role, "secretary", L.TA)
+                        return L.wrong_role(self.role, "admin", L.TA)
                 elif (self.menu.parse_change(norm, norm) or {}).get("item"):
                     if menu_asking:
                         self.menu.cancel()            # a new dish named: the earlier "which dish?" is dropped
@@ -3186,7 +3191,7 @@ class Secretary:
             o_lang = L.TANGLISH if polite == L.EN and re.search(
                 r"\b(oru|podu|podanum|poda|ku|kku|venum|pannu|pannanum|kudu|kudunga)\b", question, re.I) else polite
             if not getattr(self, "media_flow", None):
-                return L.wrong_role(self.role, "secretary", o_lang)
+                return L.wrong_role(self.role, "marketing", o_lang)
             self.last_lang = o_lang
             # Tanglish heard in Tamil script ("இன்று காப்பிற்குப் போடு" -> "inniku offer podu"): the flow reads the
             # Tanglish text, so the Tamil words are never taken for a dish name
@@ -3260,7 +3265,7 @@ class Secretary:
         # "oru offer podu", "biryani ku 10% discount podu": a new offer, step by step (Personal Secretary)
         if self.vendor_id is not None and offer_editor.OfferEditor.is_offer_create(question):
             if not getattr(self, "offer", None):
-                return L.wrong_role(self.role, "secretary", lang)
+                return L.wrong_role(self.role, "marketing", lang)
             o_lang = L.TANGLISH if lang == L.EN and (L.detect(question) == L.TANGLISH or re.search(r"\b(oru|podu|podanum|poda|ku|kku|venum|pannu|kudu|kudunga|ellaa\w*|naal|vaaram|discount\s+podu)\b", question, re.I)) else lang
             started = self.offer.start(question, o_lang)
             if started:
@@ -3279,7 +3284,7 @@ class Secretary:
         if self.vendor_id is not None and staff_word and not ASKING_RE.search(question):
             kind = "hire_request" if HIRE_RE.search(question) else "layoff_request" if LAYOFF_RE.search(question) else None
             if kind:
-                if self.role != "hr":
+                if self.role not in ("hr", "secretary"):
                     return L.wrong_role(self.role, "hr", lang)
                 n = sum(int(x) for x in re.findall(r"\b(\d{1,2})\b", question))
                 who = {L.EN: f"{n} people" if n > 1 else "staff", L.TA: f"{n} பேரை" if n else "ஊழியர்களை",
@@ -3291,7 +3296,7 @@ class Secretary:
                                    or self.menu.mentions_change_to_existing_dish(question)))):
             if not self.menu:
                 if self.vendor_id is not None and self.role not in C.MENU_EDIT_ROLES:
-                    return L.wrong_role(self.role, "secretary", lang)   # menu changes: Personal Secretary only
+                    return L.wrong_role(self.role, "admin", lang)   # menu changes: Admin Manager / Personal Secretary
                 return L.msg("need_vendor", lang)
             # read by a fixed parser from the typed words: works even when Ollama is not running
             started = self.menu.start(question if lang != L.TA else english, lang, question,
@@ -3338,7 +3343,7 @@ class Secretary:
         # shop profile (address, timings, name, category, status): answered straight from the vendor record
         pkey = intents.profile_key(question, english) if self.vendor_id is not None else None
         powner = intents.PROFILE_OWNER["timings" if pkey.startswith("day_") else pkey] if pkey else None
-        if pkey and powner != self.role:
+        if self.role != "secretary" and pkey and powner != self.role:
             return L.wrong_role(self.role, powner, lang)
         if pkey:
             self._ensure_conn()
@@ -3373,7 +3378,7 @@ class Secretary:
             # peru?") is answered as that question - before the model gets a chance to guess
             m = understand.match(question)
             if m and m.score >= understand.SURE:
-                if m.role != self.role:
+                if self.role != "secretary" and m.role != self.role:
                     text = L.wrong_role(self.role, m.role, lang)
                     self.switch_question, self.switch_lang = m.question_en, lang
                     return text
@@ -3398,11 +3403,11 @@ class Secretary:
             return value
         sql = value if kind == "sql" else None
         self._from_rules = sql is not None
-        if sql is None and self.vendor_id is not None:
+        if sql is None and self.vendor_id is not None and self.role != "secretary":
             # nothing matched for this role: if the words clearly belong to another tab, send them there
             guess = intents.guess_role(question + " " + english)
-            if not guess and self.role != "secretary" and intents.SHORT_LIST.fullmatch(question):
-                guess = "secretary"           # "list drinks" on another tab: a word of the menu, which only the Secretary can read
+            if not guess and intents.SHORT_LIST.fullmatch(question):
+                guess = "admin"               # "list drinks" on another tab: a word of the menu, owned by Admin Manager
             if guess and guess != self.role and not intents.guess_role_has(self.role, question + " " + english):
                 return L.wrong_role(self.role, guess, lang)
         if sql is None:

@@ -931,7 +931,8 @@ def sales_special(original: str, t: str, tt: str, count_q: bool, skip=()):
             return f"SELECT COUNT(*) AS good_reviews FROM vendor_reviews WHERE {rc}"
         return f"SELECT rating, comment, created_at FROM vendor_reviews WHERE {rc} ORDER BY created_at DESC LIMIT 50"
     if re.search(r"\bguests?\b", t, re.I) or (re.search(r"\bcustomers?\b", t, re.I) and re.search(r"\b(vandh\w*|vanth\w*|came|visited)\b", t, re.I)
-                                             and count_q and not WALKIN.search(t)):
+                                             and count_q and not WALKIN.search(t)) \
+            or re.search(r"\b(?:ethana|evlo|how\s+many)\s+(?:peru|per|people|customers?)\s+order\w*", t, re.I):
         return ("py", "guest_count", {"cond": cond})
     recent = RECENT_BILL.search(t)
     if recent and not amount_filter(original) and not ONLINE.search(t):
@@ -1066,6 +1067,12 @@ def special(original: str, english: str, skip=()):
 
     if HELP.search(t) and len(original.split()) <= 10:
         return None if "help" in skip else ("py", "help", {})
+    if re.search(r"\b(daily\s+summary|today'?s?\s+summary|inniku\s+enna\s+nadandh\w*|updates?\s+enna|inniku\s+update\w*|today\s+updates?)\b|"
+                 r"இன்று\s*என்ன\s*நடந்தது|தினசரி\s*சுருக்கம்", t, re.I) and "daily_summary" not in skip:
+        return ("py", "daily_summary", {})
+    if re.search(r"\b(campaign\s+analytics|campaign\s+performance|post\s+views|views?\s+and\s+likes?)\b", t, re.I) \
+            and "campaign_analytics" not in skip:
+        return ("py", "campaign_analytics", {})
     # ---- answers that only say what Ziddu does / does not keep (asked as such, never another figure instead) ----
     if BANK_BALANCE.search(t) and "bank_balance" not in skip:
         return ("py", "bank_balance", {})
@@ -1323,33 +1330,42 @@ def special(original: str, english: str, skip=()):
 
 
 # ======================================================================= role ownership (no-mingling)
-ALL_ROLES = {"secretary", "hr", "sales", "accounting", "admin"}
+ALL_ROLES = {"secretary", "hr", "admin", "marketing", "accounting"}
 HANDLER_OWNER = {
     "help": ALL_ROLES, "not_available": ALL_ROLES,
+    "daily_summary": {"secretary"},
+    "campaign_analytics": {"marketing"},
     "salary": {"accounting"}, "staff_salaries": {"accounting"}, "staff_list": {"hr"},
-    "compare": {"sales"}, "top_dishes": {"sales"}, "online_orders": {"sales"},
-    "dish_price": {"secretary"}, "dish_exists": {"secretary"}, "dish_description": {"secretary"}, "avg_price": {"secretary"}, "activity": {"admin"}, "no_attendance": {"hr"}, "attendance_day": {"hr"}, "post_shares": {"admin"}, "offer_shares": {"admin"}, "share_split": {"admin"}, "plan_list": {"admin"}, "plan_left": {"admin"},
-    "missing_dishes": {"secretary"}, "tips": {"secretary"}, "post_saves": {"secretary"}, "repeat_customers": {"sales"},
+    "compare": {"marketing"}, "top_dishes": {"marketing"}, "online_orders": {"accounting"},
+    "dish_price": {"admin"}, "dish_exists": {"admin"}, "dish_description": {"admin"}, "avg_price": {"admin"},
+    "activity": {"admin"}, "no_attendance": {"hr"}, "attendance_day": {"hr"},
+    "post_shares": {"marketing"}, "offer_shares": {"marketing"}, "share_split": {"admin"},
+    "plan_list": {"admin"}, "plan_left": {"admin"},
+    "missing_dishes": {"admin"}, "tips": {"marketing"}, "post_saves": {"marketing"}, "repeat_customers": {"marketing"},
     "staff_paid_total": {"accounting"},
     "bank_balance": {"accounting"}, "accounts_summary": {"accounting"}, "profit_info": {"accounting"},
     "account_status": {"admin"}, "profile_status": {"admin"}, "vendor_id": {"admin"},
     "registered": {"admin"}, "my_plan": {"admin"}, "paid_to_ziddu": {"accounting"}, "method_total": {"accounting"},
-    "salary_due": {"accounting"}, "salary_paid": {"accounting"}, "salary_filter": {"accounting"}, "bill_detail": {"sales", "accounting"}, "cancelled_orders": {"sales", "accounting"},
-    "guest_count": {"sales"}, "top_revenue": {"sales"}, "compare_periods": {"sales"}, "peak_hours": {"sales"},
-    "day_average": {"sales"}, "source_orders": {"sales"}, "dish_sold": {"sales"}, "late_staff": {"hr"}, "attendance_rank": {"hr"},
-    "never_came": {"hr"}, "job_applicants": {"hr"}, "joined": {"hr"}, "staff_by": {"hr"}, "job_posts": {"hr"}, "category_dishes": {"secretary"}, "offers": {"secretary"},
+    "salary_due": {"accounting"}, "salary_paid": {"accounting"}, "salary_filter": {"accounting"},
+    "bill_detail": {"accounting", "marketing"}, "cancelled_orders": {"accounting", "marketing"},
+    "guest_count": {"accounting"}, "top_revenue": {"marketing"}, "compare_periods": {"marketing"}, "peak_hours": {"marketing"},
+    "day_average": {"marketing"}, "source_orders": {"accounting"}, "dish_sold": {"marketing"},
+    "late_staff": {"hr"}, "attendance_rank": {"hr"}, "never_came": {"hr"},
+    "job_applicants": {"hr"}, "joined": {"hr"}, "staff_by": {"hr"}, "job_posts": {"hr"},
+    "category_dishes": {"admin"}, "offers": {"marketing"},
     # staff_person: decided by the question (salary -> accounting, otherwise hr), see owner()
 }
-PROFILE_OWNER = {"address": "secretary", "timings": "secretary", "name": "secretary", "category": "secretary",
-                 "status": "admin", "details": "secretary"}
+PROFILE_OWNER = {"address": "admin", "timings": "admin", "name": "admin", "category": "admin",
+                 "status": "admin", "details": "admin"}
 SALARY_WORDS = _rx(r"\b(salary|salaries|sambalam|wages?|pay|paid|payment|tharom|kudukkurom)\b|சம்பள")
 ACCOUNTING_TABLES = {"vendor_payments", "staff_salary_payments", "vendor_employee_payment_history",
-                     "vendor_subscription_payment_history"}
+                     "vendor_subscription_payment_history", "walkin"}
 HR_TABLES = {"staff", "employees", "attendance", "hiring_posts", "applicants", "employment_progress", "calls",
              "employee_layoff", "employee_resignation"}
-SECRETARY_TABLES = {"menu_items", "menu_categories", "menu_sub_categories", "offers", "posts", "feed_post_metrics"}
+ADMIN_MENU_TABLES = {"menu_items", "menu_categories", "menu_sub_categories", "vendor_reviews"}
+MARKETING_TABLES = {"offers", "posts", "feed_post_metrics"}
 ADMIN_TABLES = {"vendor_onboarding_payment_status", "payment_plans", "vendor_profile_visits", "get_direction",
-                "walkin", "follows", "shares"}
+                "follows", "shares"}
 
 
 def sql_tables(sql: str) -> set[str]:
@@ -1365,17 +1381,17 @@ def sql_owner(sql: str) -> str | None:
         return "accounting"                      # unpaid attendance days = money owed
     if "bills" in tables:
         return "accounting" if ("'pending'" in s or "group by payment_method" in s
-                                 or "lower(payment_method)" in s) else "sales"
-    if "vendor_reviews" in tables:
-        return "sales"
+                                 or "lower(payment_method)" in s or "order_type" in s) else "marketing"
     if tables & HR_TABLES:
         return "hr"
-    if tables & SECRETARY_TABLES:
-        return "secretary"
+    if tables & MARKETING_TABLES:
+        return "marketing"
+    if tables & ADMIN_MENU_TABLES:
+        return "admin"
     if tables & ADMIN_TABLES:
         return "admin"
     if "vendors" in tables:
-        return "secretary"
+        return "admin"
     return None
 
 
@@ -1385,6 +1401,8 @@ def owner(spec, text: str) -> set[str]:
         name = spec[1]
         if name == "staff_person":
             return {"accounting"} if SALARY_WORDS.search(text) else {"hr"}
+        if name == "activity":
+            return {"accounting"} if spec[2].get("kind") == "walkin" else {"admin"}
         return HANDLER_OWNER.get(name, ALL_ROLES)
     o = sql_owner(spec)
     return {o} if o else ALL_ROLES
@@ -1392,17 +1410,16 @@ def owner(spec, text: str) -> set[str]:
 
 ROLE_HINTS = [   # for questions no rule matched: guess the owning tab from its words
     ("accounting", _rx(r"\b(salary|salaries|sambalam|wages?|payments? history|paid staff|unpaid|pending bills?|cash|upi|"
-                       r"payment method|subscription payments?|plan payments?)\b|சம்பள|நிலுவை")),
-    ("admin", _rx(r"\b(verified|verification|verify|subscription|plan|expiry|expire|renew|walk.?ins?|followers?|follows?|"
-                  r"shares?|directions?|profile visits?|visitors?)\b|"
+                       r"payment method|subscription payments?|plan payments?|walk.?ins?|orders?)\b|சம்பள|நிலுவை|நேரில்|வாக்[\s-]?இன்")),
+    ("admin", _rx(r"\b(verified|verification|verify|subscription|plan|expiry|expire|renew|followers?|follows?|"
+                  r"shares?|directions?|profile visits?|visitors?|menu|dish|dishes|items?|food|price|vilai|category|"
+                  r"address|timings?|shop name|kadai|reviews?|ratings?|feedback|customers? feedback)\b|"
                   r"\b(?:shop|kadai|store|business|hotel)\b.{0,30}\b(?:name|peru|peyar)\b.{0,30}\b(?:change|maath\w*|math\w*|update|edit|rename)\b|"
-                  r"சந்தா|பின்தொடர்")),
+                  r"சந்தா|பின்தொடர்|மெனு|உணவு|விலை|முகவரி|ரிவ்யூ|மதிப்பீடு")),
     ("hr", _rx(r"\b(staff|employees?|workers?|attendance|present|absent|leave|hiring|hire|jobs?|applicants?|"
                r"candidates?|interviews?|resign\w*|layoffs?|calls?)\b|ஊழியர்|வருகை|விடுப்பு|நேர்காணல்")),
-    ("sales", _rx(r"\b(online|sales?|revenue|income|bills?|orders?|reviews?|ratings?|customers? feedback|selling|sold|"
-                  r"vithadhu|vithathu|vyabaram)\b|விற்பனை|ரிவ்யூ|மதிப்பீடு")),
-    ("secretary", _rx(r"\b(menu|dish|dishes|items?|food|price|vilai|category|offers?|discount|posts?|reels?|"
-                      r"address|timings?|shop name|kadai)\b|மெனு|உணவு|விலை|முகவரி|ஆஃபர்")),
+    ("marketing", _rx(r"\b(sales?|revenue|income|bills?|selling|sold|vithadhu|vithathu|vyabaram|offers?|discount|"
+                      r"posters?|videos?|reels?|posts?|campaigns?|views?|likes?)\b|விற்பனை|ஆஃபர்|போஸ்டர்|வீடியோ")),
 ]
 
 

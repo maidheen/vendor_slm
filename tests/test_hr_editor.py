@@ -553,7 +553,7 @@ def main() -> None:
     check(a.startswith("1. inniku sales evlo") and "\n\n2. top selling dish ethu" in a and "vithathu" in a and not mq.switch_to,
           "two Sales questions in one message: both answered, numbered", a)
     a = chat(mq, "inniku sales evlo and pending bills evlo")
-    check("2. pending bills evlo" in a and "[Accounting]" in a and "pending bills" in a.lower() and not mq.switch_to,
+    check("2. pending bills evlo" in a and "[Accounts Manager]" in a and "pending bills" in a.lower() and not mq.switch_to,
           "Sales + Accounting question: the Accounting part answered by Accounting", a)
     sq = Secretary(2, "secretary")
     a = chat(sq, "biryani price enna and active offers enna?")
@@ -606,7 +606,7 @@ def main() -> None:
     for q in ("vera ennalam onkitta kekalam nee ennalam pannuvaa", "what can i ask", "help"):
         chat(hp, "candidate add pannu", "Ravi")
         a = chat(hp, q)
-        check("List la irukura number" not in a and "Hiring" in a and not hp.hr.pending, f"'{q}' while picking a job: HR guide", a)
+        check("List la irukura number" not in a and "Staff recruitment" in a and not hp.hr.pending, f"'{q}' while picking a job: HR guide", a)
 
     # log
     log = open(os.environ["SLM_HR_LOG"], encoding="utf-8").read()

@@ -117,7 +117,7 @@ MANAGE_SERVICES = os.getenv("SLM_MANAGE_SERVICES", "1").lower() not in ("0", "fa
 POSTER_SERVICE_CMD = ["run_server.py"]
 VIDEO_SERVICE_CMD = ["app.py"]
 SERVICE_START_TIMEOUT_S = int(os.getenv("SLM_SERVICE_START_TIMEOUT_S", "90"))
-MEDIA_ROLES = {"secretary"}            # only the Personal Secretary makes posters / videos
+MEDIA_ROLES = {"secretary", "marketing"}     # Personal Secretary (master) and Marketing Manager (campaign)
 
 # --- Model (Ollama) -------------------------------------------------------
 OLLAMA_URL = os.getenv("SLM_OLLAMA_URL", "http://localhost:11434")
@@ -189,15 +189,16 @@ VENDOR_TABLES = {
 # Each role can read ONLY these tables. Its temporary per-vendor copies are built only for these,
 # and every query (rule-based or model-written) is rejected if it names any other table.
 ROLES = {
-    "secretary": ["vendors", "menu_items", "menu_categories", "menu_sub_categories", "offers", "posts",
-                  "feed_post_metrics"],
+    "secretary": list(VENDOR_TABLES.keys()),
     "hr": ["staff", "employees", "attendance", "hiring_posts", "applicants", "employment_progress", "calls",
            "employee_layoff", "employee_resignation"],
-    "sales": ["bills", "menu_items", "vendor_reviews"],
-    "accounting": ["bills", "staff", "employees", "attendance", "staff_salary_payments", "vendor_payments",
-                   "vendor_employee_payment_history", "vendor_subscription_payment_history"],
     "admin": ["vendors", "vendor_onboarding_payment_status", "payment_plans", "vendor_profile_visits",
-              "get_direction", "walkin", "follows", "shares"],
+              "get_direction", "walkin", "follows", "shares", "menu_items", "menu_categories",
+              "menu_sub_categories", "vendor_reviews"],
+    "marketing": ["bills", "menu_items", "offers", "posts", "feed_post_metrics", "walkin", "vendor_reviews"],
+    "accounting": ["bills", "walkin", "staff", "employees", "attendance", "staff_salary_payments", "vendor_payments",
+                   "vendor_employee_payment_history", "vendor_subscription_payment_history"],
 }
+ROLE_ALIASES = {"sales": "marketing", "accounts": "accounting"}
 DEFAULT_ROLE = "secretary"
-MENU_EDIT_ROLES = {"secretary"}          # only the Personal Secretary may add / edit / remove dishes
+MENU_EDIT_ROLES = {"secretary", "admin"}          # Admin Manager and Personal Secretary may add / edit / remove dishes

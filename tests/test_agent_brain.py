@@ -114,16 +114,16 @@ class TestToolsOnRealRows(unittest.TestCase):
         allowed, data, _ = self._data("hr")
         self.assertNotIn("query_sales_insights", allowed)
         self.assertNotIn("query_sales_insights", data)
-        allowed, _, _ = self._data("sales")
+        allowed, _, _ = self._data("marketing")
         self.assertNotIn("query_hr_attendance_details", allowed)
         allowed, _, _ = self._data("secretary")
-        self.assertEqual(allowed, ["query_menu_offers_db"])
+        self.assertIn("query_menu_offers_db", allowed)
 
     def test_answers_all_five_tabs(self):
         cases = [("hr", "yen arun leave pottaan?", ["Arun"]),
                  ("hr", "staff attendance overall eppadi irukku?", ["staff"]),
-                 ("sales", "yen sales kammi aachu?", ["record aagala"]),
-                 ("sales", "why is my rating low?", ["Rating"]),
+                 ("marketing", "yen sales kammi aachu?", ["record aagala"]),
+                 ("admin", "why is my rating low?", ["Rating"]),
                  ("accounting", "pending bills yen ivlo irukku?", ["pending", "record aagala"]),
                  ("admin", "overall summary sollu", ["verified"]),
                  ("admin", "ஏன் followers கம்மியா இருக்கு?", ["பதிவு ஆகல", "followers"]),
@@ -147,10 +147,10 @@ class TestToolsOnRealRows(unittest.TestCase):
             a = s.ask("yen arun leave pottaan?")
             self.assertIn("Emergency", a)
             self.assertEqual(s.last_sql, "(agent brain: read-only tools)")
-            s = self.S(2, "sales")
+            s = self.S(2, "marketing")
             self.assertIn("record aagala", s.ask("yen sales kammi aachu?"))
             # fixed rules and write flows are untouched
-            self.assertIn("Rs.", self.S(2, "sales").ask("inniku sales evlo"))
+            self.assertIn("Rs.", self.S(2, "marketing").ask("inniku sales evlo"))
             m = self.S(2, "secretary")
             self.assertIn("209", m.ask("egg biryani vilai 20 roobai eththu"))
             m.ask("no")

@@ -96,7 +96,7 @@ class TestDemoSentences(unittest.TestCase):
         _, a = self.ask("hr", "இவ்ளோ தப்பா சொல்ற.")
         self.assertIn("மன்னிக்கவும்", a)
         s, _ = self.ask("hr", "இன்னைக்கு எவ்வளவு சேலை இருக்கு.")
-        self.assertEqual(s.switch_to, "sales")
+        self.assertEqual(s.switch_to, "marketing")
 
     def test_probe_findings(self):
         for role, q, want in [("hr", "என்கிட்ட வேலை செய்றவங்க எத்தனை பேர்", "7 ஊழியர்கள்"),
@@ -266,6 +266,48 @@ class TestDemoSentences(unittest.TestCase):
             self.assertNotIn("menuvil illai", ans.lower(), q)
             self.assertRegex(ans, r"Endha dish|Which dish", q)
             self.assertIn("1. ", ans, q)
+
+    def test_7b_restructured_5_agents(self):
+        import offer_editor as OE
+        # 1) Personal Secretary: master agent + daily executive summary
+        sec = self.S(2, "secretary")
+        for q in ("inniku enna nadandhuchu?", "daily summary sollu"):
+            ans = sec.ask(q)
+            self.assertIsNone(sec.switch_to, q)
+            for k in ("Sales:", "Staff:", "Hiring:", "Pending bills:", "Campaigns:"):
+                self.assertIn(k, ans, q)
+
+        # 2) HR Manager: job post with shift/time + out-of-domain poster handoff to Marketing Manager
+        hr = self.S(2, "hr")
+        jp = hr.ask("ennukuu job post cookuu 20000 salarey masam full day 9 to 9 pottu job poster create panni live pannu")
+        self.assertTrue(hr.awaiting_confirm)
+        self.assertIn("09:00 AM - 09:00 PM", jp)
+        hr.ask("cancel")
+        hr_out = hr.ask("poster ready panni poduvoma?")
+        self.assertEqual(hr.switch_to, "marketing")
+        self.assertIn("Marketing Manager", hr_out)
+
+        # 3) Admin Manager: customer feedback + store details
+        adm = self.S(2, "admin")
+        fb = adm.ask("inniku enna feedback vandhuchu?")
+        self.assertIsNone(adm.switch_to)
+        self.assertRegex(fb.lower(), r"review|rating|feedback")
+
+        # 4) Marketing Manager: campaign analytics + fixed discount parsing
+        mkt = self.S(2, "marketing")
+        ca = mkt.ask("campaign analytics kaattu")
+        self.assertIsNone(mkt.switch_to)
+        self.assertIn("views", ca.lower())
+        oe = OE.OfferEditor(2)
+        self.assertEqual(oe._value("Biryani 250 irukku, 200 ku 50 discount offer podu"), ("fixed", 50.0))
+
+        # 5) Accounts Manager: dine-in walk-ins & orders placed
+        acc = self.S(2, "accounting")
+        acc.ask("walk-ins evlo")
+        self.assertIsNone(acc.switch_to)
+        acc.ask("ethana peru order pottirukkaanga?")
+        self.assertIsNone(acc.switch_to)
+
 
 
 

@@ -1291,43 +1291,93 @@ def offers(cur, lang: str, which: str, count_only: bool, text: str = "", start: 
 # ---------------------------------------------------------------- help / not available
 ROLE_HELP = {
     "secretary": (
-        "- Shop: address, timings, shop name, category\n- Menu: list dishes, price of a dish, dishes in a category, "
-        "out of stock\n- Offers and posts: active offers, top posts\n- Changes: add, edit or remove a dish",
-        "- கடை: முகவரி, நேரம், கடை பெயர்\n- மெனு: உணவுப் பட்டியல், ஒரு உணவின் விலை, வகை வாரியான உணவுகள்\n"
-        "- ஆஃபர்கள், போஸ்ட்கள்\n- மாற்றங்கள்: உணவு சேர்க்க, மாற்ற, நீக்க",
-        "- Kadai: address, timing, kadai peyar\n- Menu: dish list, dish vilai, category la enna dishes, stock illatha\n"
-        "- Offers, posts\n- Changes: dish add, edit, remove"),
+        "- Daily executive summary (sales, staff, hiring, pending bills, campaigns)\n"
+        "- Full cross-department access across HR, Admin, Marketing & Accounts\n"
+        "- Shop, menu, offers, AI posters & AI videos",
+        "- தினசரி சுருக்கம் (விற்பனை, ஊழியர்கள், பணியமர்த்தல், நிலுவை பில்கள், பிரச்சாரம்)\n"
+        "- HR, Admin, Marketing, Accounts அனைத்திலும் முழு அணுகல்\n"
+        "- கடை, மெனு, ஆஃபர்கள், AI போஸ்டர் & வீடியோ",
+        "- Daily summary (inniku enna nadandhuchu?)\n"
+        "- HR, Admin, Marketing, Accounts ellaam inga irundhe kekkalam\n"
+        "- Kadai, menu, offers, AI poster & video"),
     "hr": (
-        "- Staff list and count\n- Attendance: who came / is absent / on leave, a person's days this month\n"
-        "- Hiring: jobs posted, applicants per job, shortlisted / hired, interviews, joining dates, calls\n"
-        "- Resignations and layoffs",
-        "- ஊழியர் பட்டியல், எண்ணிக்கை\n- வருகை: யார் வந்தார்கள் / வரவில்லை / விடுப்பு\n"
-        "- பணியமர்த்தல்: வேலைகள், விண்ணப்பதாரர்கள், நேர்காணல்\n- ராஜினாமா / பணிநீக்கம்",
-        "- Staff list, count\n- Attendance: yaaru vandhanga / varala / leave\n"
-        "- Hiring: jobs, applicants, shortlisted / hired, interview, calls\n- Resign / layoff"),
-    "sales": (
-        "- Sales: today, this month, last month, this month vs last month, best day\n"
-        "- Bills: average bill, biggest bill, QR vs counter\n- Top and least selling dishes\n"
-        "- Reviews: rating, bad reviews, rating breakdown",
-        "- விற்பனை: இன்று, இந்த மாதம், கடந்த மாதம், ஒப்பீடு\n- பில்கள்: சராசரி, பெரிய பில்\n"
-        "- அதிகம் / குறைவாக விற்ற உணவுகள்\n- ரிவ்யூக்கள், மதிப்பீடு",
-        "- Sales: inniku, indha maasam, pona maasam, compare, best day\n- Bills: average, biggest, QR vs counter\n"
-        "- Adhigam / kammiya vithadhu\n- Reviews, rating, bad reviews"),
-    "accounting": (
-        "- Salaries: each person's salary, total salary by pay type\n- Staff payment history, unpaid attendance days\n"
-        "- Pending (unpaid) bills, cash vs UPI\n- Subscription payment history",
-        "- சம்பளம்: ஒவ்வொருவரின் சம்பளம், மொத்த சம்பளம்\n- ஊழியர் கட்டண வரலாறு, சம்பளம் கொடுக்காத நாட்கள்\n"
-        "- நிலுவை பில்கள், ரொக்கம் vs UPI\n- சந்தா கட்டண வரலாறு",
-        "- Salary: oruthar salary, motham salary\n- Staff payment history, salary kudukkatha naal\n"
-        "- Pending bills, cash vs UPI\n- Subscription payment history"),
+        "- Job posts (with role, vacancies, salary, shift & timings)\n- Staff recruitment & interviews\n"
+        "- Staff list, attendance, absent & leave requests",
+        "- வேலைப் பதிவுகள் (பதவி, காலிப்பணியிடம், சம்பளம், ஷிப்ட், நேரம்)\n- பணியமர்த்தல் & நேர்காணல்\n"
+        "- ஊழியர் பட்டியல், வருகை, விடுப்பு",
+        "- Job posts (role, salary, shift & timings)\n- Staff recruitment & interviews\n"
+        "- Staff list, attendance & leave requests"),
     "admin": (
-        "- Verification status\n- Subscription plan, limits and expiry\n"
-        "- Walk-ins, profile visits, direction requests\n- Followers and shares",
-        "- சரிபார்ப்பு நிலை\n- சந்தா திட்டம், காலாவதி\n- நேரில் வந்தவர்கள், வழி கேட்டவர்கள்\n"
-        "- பின்தொடர்பவர்கள், பகிர்வுகள்",
-        "- Verification status\n- Subscription plan, expiry\n- Walk-ins, profile visits, directions\n"
-        "- Followers, shares"),
+        "- Menu updates: add, edit or remove dishes, check prices & stock\n"
+        "- Store details: shop name, address, timings, category, language & verification\n"
+        "- Customer feedback & reviews",
+        "- மெனு மாற்றங்கள்: உணவு சேர்க்க, மாற்ற, நீக்க, விலை & ஸ்டாக்\n"
+        "- கடை விவரம்: பெயர், முகவரி, நேரம், வகை, சரிபார்ப்பு & சந்தா\n"
+        "- வாடிக்கையாளர் கருத்துகள் & ரிவ்யூக்கள்",
+        "- Menu updates: dish add, edit, remove, price & stock\n"
+        "- Store details: shop name, address, timings, category, verification\n"
+        "- Customer feedback & reviews"),
+    "marketing": (
+        "- AI Poster & AI Video generation\n- Offers & menu discount sync\n"
+        "- Campaign analytics: post views, likes, offer walk-ins\n- Sales: today, this month, top-selling dishes",
+        "- AI போஸ்டர் & AI வீடியோ உருவாக்கம்\n- ஆஃபர்கள் & மெனு தள்ளுபடி\n"
+        "- பிரச்சார பகுப்பாய்வு: views, likes, ஆஃபர் வருகைகள்\n- விற்பனை: இன்று, இந்த மாதம், அதிகம் விற்ற உணவுகள்",
+        "- AI Poster & AI Video generation\n- Offers & menu discount sync\n"
+        "- Campaign analytics: views, likes, offer walk-ins\n- Sales: inniku, indha maasam, adhigam vithadhu"),
+    "accounting": (
+        "- Billing & pending (unpaid) payments/bills\n- Dine-in walk-ins & orders placed\n"
+        "- Salaries, staff payment history, cash vs UPI & subscription payments",
+        "- பில்லிங் & நிலுவை கட்டணங்கள்\n- நேரில் வந்தவர்கள் & ஆர்டர்கள்\n"
+        "- சம்பளம், ஊழியர் கட்டண வரலாறு, ரொக்கம் vs UPI",
+        "- Billing & pending bills\n- Dine-in walk-ins & orders placed\n"
+        "- Salary, staff payment history, cash vs UPI & subscription payments"),
 }
+
+
+def daily_summary(cur, lang: str) -> str:
+    """Personal Secretary: crisp executive daily summary across sales, staff, hiring, pending bills, and campaigns."""
+    b_cnt, b_tot = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE DATE(created_at) = CURDATE() AND payment_status IN ('paid','success')")[0]
+    pend_cnt, pend_tot = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status = 'pending'")[0]
+    staff_cnt = _rows(cur, "SELECT COUNT(*) FROM staff")[0][0]
+    att_pres, att_leave = _rows(cur, "SELECT COALESCE(SUM(is_leave=0),0), COALESCE(SUM(is_leave=1),0) FROM attendance WHERE attendance_date = CURDATE()")[0]
+    app_today = _rows(cur, "SELECT COUNT(*) FROM applicants WHERE DATE(created_at) = CURDATE()")[0][0]
+    iv_today = _rows(cur, "SELECT COUNT(*) FROM applicants WHERE selection_status='interview' AND DATE(interview_at) = CURDATE()")[0][0]
+    act_offers = _rows(cur, "SELECT COUNT(*) FROM offers WHERE validity_to >= NOW()")[0][0]
+    p_views, p_likes = _rows(cur, "SELECT COALESCE(SUM(views),0), COALESCE(SUM(likes),0) FROM feed_post_metrics")[0]
+    return _t(lang,
+              f"Today's summary:\n"
+              f"- Sales: {int(b_cnt)} bills, Rs.{_money(b_tot)}\n"
+              f"- Staff: {int(staff_cnt)} total (today: {int(att_pres)} present, {int(att_leave)} on leave)\n"
+              f"- Hiring: {int(app_today)} new applicants today, {int(iv_today)} interviews scheduled today\n"
+              f"- Pending payments: {int(pend_cnt)} bills (Rs.{_money(pend_tot)})\n"
+              f"- Campaigns: {int(act_offers)} active offers, {int(p_views)} post views, {int(p_likes)} likes",
+              f"இன்றைய சுருக்கம்:\n"
+              f"- விற்பனை: {int(b_cnt)} பில்கள், ரூ.{_money(b_tot)}\n"
+              f"- ஊழியர்கள்: மொத்தம் {int(staff_cnt)} (இன்று: {int(att_pres)} வருகை, {int(att_leave)} விடுப்பு)\n"
+              f"- பணியமர்த்தல்: இன்று {int(app_today)} விண்ணப்பங்கள், {int(iv_today)} நேர்காணல்கள்\n"
+              f"- நிலுவை பில்கள்: {int(pend_cnt)} பில்கள் (ரூ.{_money(pend_tot)})\n"
+              f"- பிரச்சாரம்: {int(act_offers)} ஆஃபர்கள், {int(p_views)} பார்வைகள், {int(p_likes)} விருப்பங்கள்",
+              f"Inniku daily summary boss:\n"
+              f"- Sales: {int(b_cnt)} bills, Rs.{_money(b_tot)}\n"
+              f"- Staff: motham {int(staff_cnt)} peru (inniku: {int(att_pres)} present, {int(att_leave)} leave)\n"
+              f"- Hiring: inniku {int(app_today)} applicants, {int(iv_today)} interviews scheduled\n"
+              f"- Pending bills: {int(pend_cnt)} bills (Rs.{_money(pend_tot)})\n"
+              f"- Campaigns: {int(act_offers)} active offers, {int(p_views)} post views, {int(p_likes)} likes")
+
+
+def campaign_analytics(cur, lang: str) -> str:
+    """Marketing Manager: campaign analytics (views, likes, offer walk-ins, active offers)."""
+    posts_cnt = _rows(cur, "SELECT COUNT(*) FROM posts")[0][0]
+    p_views, p_likes = _rows(cur, "SELECT COALESCE(SUM(views),0), COALESCE(SUM(likes),0) FROM feed_post_metrics")[0]
+    act_offers = _rows(cur, "SELECT COUNT(*) FROM offers WHERE validity_to >= NOW()")[0][0]
+    walkins = _rows(cur, "SELECT COUNT(*) FROM walkin")[0][0]
+    return _t(lang,
+              f"Campaign analytics: {int(posts_cnt)} posts with {int(p_views)} views and {int(p_likes)} likes. "
+              f"Active offers: {int(act_offers)}, offer walk-ins: {int(walkins)}.",
+              f"பிரச்சார பகுப்பாய்வு: {int(posts_cnt)} போஸ்ட்கள், {int(p_views)} பார்வைகள், {int(p_likes)} விருப்பங்கள். "
+              f"செயலில் உள்ள ஆஃபர்கள்: {int(act_offers)}, நேரில் வந்தவர்கள்: {int(walkins)}.",
+              f"Campaign analytics: {int(posts_cnt)} posts, {int(p_views)} views, {int(p_likes)} likes. "
+              f"Active offers: {int(act_offers)}, walk-ins: {int(walkins)}.")
 
 
 def help_text(lang: str, role: str | None = None) -> str:

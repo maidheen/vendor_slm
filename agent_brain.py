@@ -230,7 +230,7 @@ TOOLS = {
                              "shop details, closed days, verification status, subscription plan, walk-ins, followers, visits"),
 }
 # each tab's own manager tool first; another tool is offered only when this tab can see its tables
-OWN_TOOL = {"sales": "query_sales_insights", "hr": "query_hr_attendance_details", "secretary": "query_menu_offers_db",
+OWN_TOOL = {"sales": "query_sales_insights", "marketing": "query_sales_insights", "hr": "query_hr_attendance_details", "secretary": "query_menu_offers_db",
             "accounting": "query_accounting_summary", "admin": "query_admin_overview"}
 
 

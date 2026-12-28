@@ -200,7 +200,7 @@ class TestRouting(Base):
         self.assertIn("discount", answer.lower())
 
     def test_other_roles_hand_off_to_secretary(self):
-        for role in ("hr", "sales", "accounting", "admin"):
+        for role in ("hr", "accounting", "admin"):
             sec = make_secretary(role)
             with mock.patch.object(MB.MediaBridge, "create_offer_poster") as mp, \
                     mock.patch.object(MB.MediaBridge, "create_offer_video") as mv:
@@ -209,21 +209,21 @@ class TestRouting(Base):
                 sec.ask("Create a Tamil poster for Masala Dosa 15% off")
             mp.assert_not_called()
             mv.assert_not_called()
-            self.assertEqual(sec_switch, "secretary", role)
-            self.assertEqual(sec.switch_to, "secretary", role)
+            self.assertEqual(sec_switch, "marketing", role)
+            self.assertEqual(sec.switch_to, "marketing", role)
             self.assertIsNone(sec.take_media())
 
     def test_web_answer_handoff_carries_media(self):
         """/api/ask and /dev/ask both use web.answer(): HR hands the poster request over and the media comes back."""
-        sessions = {r: {"sec": make_secretary(r), "lock": web.threading.Lock(), "last": 0} for r in ("hr", "secretary")}
+        sessions = {r: {"sec": make_secretary(r), "lock": web.threading.Lock(), "last": 0} for r in ("hr", "marketing", "secretary")}
         res = {"ok": True, "text": "poster ready", "media": {"type": "poster", "url": "http://127.0.0.1:5000/output/p.png"}}
         with mock.patch.object(web, "get_secretary", lambda src, vid, role: sessions[role]), \
                 mock.patch.object(web, "log_chat", lambda *a: None), \
                 mock.patch.object(MB.MediaBridge, "create_offer_poster", return_value=res):
             out = web.answer("dev", 2, "hr", "Chicken Biryani ku 20% offer poster podu")
-            self.assertEqual(out["switch_to"], "secretary")
-            self.assertIn("Create pannava? (Yes / No)", out["handoff_answer"])   # the Secretary says it back
-            made = web.answer("dev", 2, "secretary", "yes")                     # the Yes, in the Secretary tab
+            self.assertEqual(out["switch_to"], "marketing")
+            self.assertIn("Create pannava? (Yes / No)", out["handoff_answer"])   # Marketing Manager says it back
+            made = web.answer("dev", 2, "marketing", "yes")                     # the Yes, in the Marketing tab
             web.answer("api", 2, "secretary", "Chicken Biryani ku 20% offer poster podu")
             direct = web.answer("api", 2, "secretary", "yes")
         self.assertEqual(made["answer"], "poster ready")
@@ -756,9 +756,9 @@ class TestGuidedOfferFlow(GuidedBase):
         self.assertIsNone(self.sec.media_flow.pending)
 
     def test_other_roles_hand_off_guided_offer_to_secretary(self):
-        sec = make_secretary("sales")
+        sec = make_secretary("admin")
         sec.ask("oru offer podu")
-        self.assertEqual(sec.switch_to, "secretary")
+        self.assertEqual(sec.switch_to, "marketing")
 
 
 class TestAddToMenuThenMedia(GuidedBase):

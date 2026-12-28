@@ -26,6 +26,7 @@ import qa_handlers as H
 import nicknames
 import tanglish_normalizer
 import agent_brain
+import step_interpreter
 import conversation
 import warmth as W
 import smalltalk
@@ -716,15 +717,15 @@ def chat(messages: list[dict], temperature: float = 0.1, fmt: str | None = None,
     model = model or C.SQL_MODEL
     model = model if model not in _model_missing else C.BASE_MODEL
     body = {"model": model, "messages": messages, "stream": False, "think": False,
-            "options": {"temperature": temperature, "num_ctx": 8192,
+            "options": {"temperature": temperature, "num_ctx": C.OLLAMA_NUM_CTX,
                         "num_predict": 400, "repeat_penalty": 1.15}}   # cap length: no runaway answers
     if fmt:
         body["format"] = fmt
-    r = requests.post(f"{C.OLLAMA_URL}/api/chat", timeout=(5, 120), json=body)
+    r = requests.post(f"{C.OLLAMA_URL}/api/chat", timeout=(5, C.OLLAMA_TIMEOUT_S), json=body)
     if r.status_code == 404 and model != C.BASE_MODEL:    # "model not found": ziddu-tanglish not created yet
         _model_missing.add(model)
         body["model"] = C.BASE_MODEL
-        r = requests.post(f"{C.OLLAMA_URL}/api/chat", timeout=(5, 120), json=body)
+        r = requests.post(f"{C.OLLAMA_URL}/api/chat", timeout=(5, C.OLLAMA_TIMEOUT_S), json=body)
     r.raise_for_status()
     text = r.json()["message"]["content"]
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
@@ -830,7 +831,7 @@ class Secretary:
         mb = media_bridge.bridge()
         mf = getattr(self, "media_flow", None)
         menu_name = None
-        if mf and not (mf.pending and mf.pending.get("added")):
+        if mf and not (mf.pending and mf.pending.get("added")) and not cmd.get("on_menu"):
             try:
                 on_menu = mb.find_dish(self.vendor_id, cmd["dish"])
             except Exception:
@@ -843,7 +844,7 @@ class Secretary:
             dish = menu_name or cmd["dish"]
             what = {"poster": "poster", "video": "video", "both": "poster + video"}[cmd["kind"]]
             line = " - ".join(x for x in (dish, media_bridge.offer_label(cmd), what) if x)
-            self._media_confirm = dict(cmd, dish=dish, lang=lang)
+            self._media_confirm = dict(cmd, dish=dish, lang=lang, on_menu=True)   # checked (or just added): not again
             return _t3(lang, f"I understood: {line}. Shall I create it? (Yes / No)",
                        f"நான் புரிஞ்சுக்கிட்டது: {line}. உருவாக்கவா? (ஆமா / வேண்டாம்)",
                        f"Naan purinjadhu: {line}. Create pannava? (Yes / No)")
@@ -874,8 +875,10 @@ class Secretary:
         """One step of the guided offer poster / video (media_bridge.OfferMediaFlow)."""
         self.last_english, self.last_sql = None, "(media: guided offer)"
         note = res.get("note")                       # "Done! 'Peking Duck' is now on your menu ..."
-        if "generate" in res:
-            made = self._media(res["generate"], lang)
+        if "generate" in res:                        # the last answer: said back first, made only after Yes
+            made = self._media(res["generate"], lang, ask_first=True)
+            if getattr(self, "_media_confirm", None) and getattr(self, "media_flow", None):
+                self.media_flow.pending = None       # the steps are done: only the Yes / No is open now
             return f"{note}\n{made}" if note else made
         if note and res.get("text"):
             return f"{note}\n{res['text']}"
@@ -2227,6 +2230,9 @@ class Secretary:
         confirm = self.__dict__.pop("_media_confirm", None)
         if confirm and len(question.split()) <= 5:
             yes, no = bool(L.YES_RE.match(question)), bool(L.NO_RE.match(question))
+            if not yes and not no and not media_bridge._kind_in(question):
+                said = step_interpreter.confirm("Create this offer poster / video? (Yes / No)", question)
+                yes, no = said is True, said is False          # by meaning ("seri boss pannidunga"), guarded
             cl = confirm.pop("lang", L.EN)
             k2 = media_bridge._kind_in(tanglish_normalizer.from_tamil_script(question))
             if k2 and k2 != confirm.get("kind") and not yes:     # "illa poster podhum": the same, as a poster

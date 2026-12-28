@@ -1,5 +1,6 @@
 """Central configuration for the Vendor SLM (Personal Secretary)."""
 import os
+import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -127,6 +128,10 @@ MODEL = os.getenv("SLM_MODEL", "ziddu-tanglish")            # understands the ow
 BASE_MODEL = os.getenv("SLM_BASE_MODEL", "qwen3:1.7b")
 # SQL, the relevance check and the worded answers: the fine-tune too (SLM_SQL_MODEL=qwen3:1.7b to go back)
 SQL_MODEL = os.getenv("SLM_SQL_MODEL", MODEL)
+# a 7B (ziddu-tanglish-7b) runs on the CPU here: 2-3x slower than the 3B, so it gets more time per answer
+IS_7B = bool(re.search(r"7b", MODEL, re.I))
+OLLAMA_TIMEOUT_S = int(os.getenv("SLM_OLLAMA_TIMEOUT_S", "300" if IS_7B else "120"))
+OLLAMA_NUM_CTX = int(os.getenv("SLM_OLLAMA_NUM_CTX", "4096" if IS_7B else "8192"))   # smaller context: less RAM on CPU
 
 # --- Limits ---------------------------------------------------------------
 MAX_ROWS = 200           # max rows fetched / listed

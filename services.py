@@ -212,15 +212,19 @@ def ollama_ready(timeout: float = 2.0) -> bool:
 TRAINING = Path(__file__).resolve().parent / "training"
 
 
-def _modelfile() -> Path | None:
+def _modelfile(name: str | None = None) -> Path | None:
     """The Modelfile to build ziddu-tanglish from: ALWAYS the fine-tune (Modelfile.gguf) when it and its .gguf are
-    there; the glossary-only Modelfile (qwen3 base) only when there is no fine-tune."""
-    ft = TRAINING / "Modelfile.gguf"
+    there; the glossary-only Modelfile (qwen3 base) only when there is no fine-tune. A 7B name
+    (ziddu-tanglish-7b) is built only from Modelfile.7b.gguf + its .gguf - never from the 3B or glossary files."""
+    seven = bool(re.search(r"7b", name or C.MODEL, re.I))
+    ft = TRAINING / ("Modelfile.7b.gguf" if seven else "Modelfile.gguf")
     if ft.is_file():
         m = re.search(r"^FROM\s+(.+?)\s*$", ft.read_text(encoding="utf-8", errors="replace"), re.M)
         src = m.group(1).strip().strip('"') if m else ""
         if src and (TRAINING / src).resolve().is_file() or Path(src).is_file():
             return ft
+    if seven:
+        return None                       # the 7B .gguf is not here yet: nothing to build it from
     base = TRAINING / "Modelfile"
     return base if base.is_file() else None
 
@@ -244,7 +248,7 @@ def ensure_model() -> str:
         return want
     modelfile = _modelfile()
     present = want in names or f"{want}:latest" in names
-    if present and not (modelfile and modelfile.name == "Modelfile.gguf" and _model_family(want) == "qwen3"):
+    if present and not (modelfile and modelfile.name.endswith(".gguf") and _model_family(want) == "qwen3"):
         return want                       # already there (and not the old glossary model over a waiting fine-tune)
     exe = _ollama_exe()
     if modelfile and exe and _is_local(C.OLLAMA_URL):

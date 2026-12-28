@@ -8,6 +8,7 @@ connection is patched to fail loudly if anything tries to open it.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -162,7 +163,10 @@ class TestRouting(Base):
         sec = make_secretary("secretary")
         res = {"ok": True, "text": "Unga offer poster ready", "media": {"type": "poster", "url": "http://127.0.0.1:5000/output/p.png"}}
         with mock.patch.object(MB.MediaBridge, "create_offer_poster", return_value=res) as m:
-            answer = sec.ask("Chicken Biryani ku 20% offer poster podu")
+            first = sec.ask("Chicken Biryani ku 20% offer poster podu")
+            self.assertIn("Naan purinjadhu: Chicken Biryani - 20% OFF - poster. Create pannava? (Yes / No)", first)
+            m.assert_not_called()                              # said back first, made only after Yes
+            answer = sec.ask("yes")
         self.assertEqual(answer, "Unga offer poster ready")
         args = m.call_args
         self.assertEqual(args.args[:3], (2, "Chicken Biryani", 20.0))
@@ -174,7 +178,7 @@ class TestRouting(Base):
         sec = make_secretary("secretary")
         res = {"ok": True, "text": "ok", "media": None}
         with mock.patch.object(MB.MediaBridge, "create_offer_poster", return_value=res) as m:
-            sec.ask("Create a Tamil poster for Masala Dosa 15% off")
+            ask_yes(sec, "Create a Tamil poster for Masala Dosa 15% off")
         self.assertEqual(m.call_args.args[3], "ta")             # the poster is in Tamil
         self.assertEqual(m.call_args.kwargs["reply_lang"], "en")  # the chat reply stays English
 
@@ -182,7 +186,8 @@ class TestRouting(Base):
         sec = make_secretary("secretary")
         res = {"ok": True, "text": "Your offer video is ready", "media": {"type": "video", "url": "http://127.0.0.1:5050/v.mp4"}}
         with mock.patch.object(MB.MediaBridge, "create_offer_video", return_value=res) as m:
-            answer = sec.ask("Create a promo video for Mutton Biryani 10% off")
+            answer = ask_yes(sec, "Create a promo video for Mutton Biryani 10% off")
+        self.assertIn("I understood: Mutton Biryani - 10% OFF - video. Shall I create it? (Yes / No)", sec.read_back)
         self.assertEqual(answer, "Your offer video is ready")
         self.assertEqual(m.call_args.args[:3], (2, "Mutton Biryani", 10.0))
         self.assertEqual(sec.take_media()["type"], "video")
@@ -216,10 +221,13 @@ class TestRouting(Base):
                 mock.patch.object(web, "log_chat", lambda *a: None), \
                 mock.patch.object(MB.MediaBridge, "create_offer_poster", return_value=res):
             out = web.answer("dev", 2, "hr", "Chicken Biryani ku 20% offer poster podu")
-            direct = web.answer("api", 2, "secretary", "Chicken Biryani ku 20% offer poster podu")
-        self.assertEqual(out["switch_to"], "secretary")
-        self.assertEqual(out["handoff_answer"], "poster ready")
-        self.assertEqual(out["media"], res["media"])
+            self.assertEqual(out["switch_to"], "secretary")
+            self.assertIn("Create pannava? (Yes / No)", out["handoff_answer"])   # the Secretary says it back
+            made = web.answer("dev", 2, "secretary", "yes")                     # the Yes, in the Secretary tab
+            web.answer("api", 2, "secretary", "Chicken Biryani ku 20% offer poster podu")
+            direct = web.answer("api", 2, "secretary", "yes")
+        self.assertEqual(made["answer"], "poster ready")
+        self.assertEqual(made["media"], res["media"])
         self.assertEqual(direct["media"], res["media"])
         self.assertNotIn("switch_to", direct)
 
@@ -482,7 +490,7 @@ class TestVideoBridge(Base):
         sec = make_secretary("secretary")
         with mock.patch.object(MB, "_default", FakeBridge()), \
                 mock.patch.object(MB.requests, "post", side_effect=requests.ConnectionError()):
-            a = sec.ask("Chicken Biryani ku 20% offer poster podu")
+            a = ask_yes(sec, "Chicken Biryani ku 20% offer poster podu")
         self.assertIn("Poster generator service", a)
         self.assertIsNone(sec.take_media())
 
@@ -577,6 +585,18 @@ OK_POSTER = {"ok": True, "text": "Unga offer poster ready", "media": {"type": "p
 OK_VIDEO = {"ok": True, "text": "Unga offer video ready", "media": {"type": "video", "url": "http://v/x.mp4"}}
 
 
+READ_BACK = re.compile(r"Create pannava\? \(Yes / No\)|Shall I create it\? \(Yes / No\)|உருவாக்கவா\?")
+
+
+def ask_yes(sec, text):
+    """Secretary.ask, answering "yes" to the read-back before anything is made (the read-back is kept on sec)."""
+    a = sec.ask(text)
+    if READ_BACK.search(a or ""):
+        sec.read_back = a
+        a = sec.ask("yes")
+    return a
+
+
 class MenuBridge(MB.MediaBridge):
     """MediaBridge reading a fixed menu instead of ziddu_db (menu_matches / find_dish run for real on it)."""
 
@@ -602,8 +622,15 @@ class GuidedBase(Base):
         self.sec.media_flow = MB.OfferMediaFlow(2, mb=self.mb)
         self.sec.offer = None
 
-    def say(self, text):
+    def say(self, text, confirm=True):
+        """One message. A read-back ("Naan purinjadhu: ... Create pannava? (Yes / No)") is checked - nothing made
+        yet - and answered "yes" (confirm=False leaves it waiting), as the vendor does."""
+        made = (self.poster.call_count, self.video.call_count)
         a = self.sec.ask(text)
+        if confirm and READ_BACK.search(a or ""):
+            self.assertEqual((self.poster.call_count, self.video.call_count), made, "made before the Yes")
+            self.read_back = a
+            a = self.sec.ask("yes")
         return a, self.sec.form_data, self.sec.take_media()
 
 
@@ -625,13 +652,17 @@ class TestGuidedOfferFlow(GuidedBase):
         self.assertEqual((f["step"], f["fields"]["media_type"]), ("offer", "poster"))
         self.poster.assert_not_called()
 
-        a, f, m = self.say("Buy 1 Get 1")
+        a, f, m = self.say("Buy 1 Get 1", confirm=False)                     # the read-back, nothing made yet
+        self.assertIn("Naan purinjadhu: Chicken biriyani - BUY 1 GET 1 - poster. Create pannava? (Yes / No)", a)
+        self.assertEqual((f["step"], f["completed"], f["fields"]["offer"]), ("confirm", True, "BUY 1 GET 1"))
+        self.poster.assert_not_called()
+        a, f, m = self.say("yes")
         self.poster.assert_called_once()
         args, kw = self.poster.call_args
         self.assertEqual(args[:3], (2, "Chicken biriyani", None))           # no percentage...
         self.assertEqual(kw["offer_text"], "BUY 1 GET 1")                  # ...the offer goes as text
         self.assertEqual(m, OK_POSTER["media"])                             # shown in the chat
-        self.assertEqual((f["step"], f["completed"], f["fields"]["offer"]), ("generate", True, "BUY 1 GET 1"))
+        self.assertIsNone(f)                                                # made: no form left open
         self.video.assert_not_called()
 
         self.say("thank you")                                               # the finished form is not shown again
@@ -770,10 +801,10 @@ class TestAddToMenuThenMedia(GuidedBase):
         self.assertEqual(self.added, [("Peking Duck", 450.0, "Main Course")])   # inserted once
         args, kw = self.poster.call_args                                    # ...and the poster made at once,
         self.assertEqual(args[:3], (2, "Peking Duck", 20.0))               # nothing asked again
-        self.assertIn("ippo unga menu la irukku", a)
+        self.assertIn("ippo unga menu la irukku", self.read_back)          # said with the read-back
         self.assertIn("Unga offer poster ready", a)
         self.assertEqual(m["type"], "poster")
-        self.assertTrue(f["completed"])
+        self.assertIsNone(f)                                                # made: no form left open
 
     def test_single_shot_video_with_custom_offer_and_new_category(self):
         a, f, m = self.say("Karupatti Halwa ku Buy 1 Get 1 offer video podu")
@@ -920,8 +951,8 @@ class TestPriceClauseAndBoth(GuidedBase):
         self.assertIsNone(self.sec.media_flow.pending)
         p_args, p_kw = self.poster.call_args
         v_args, v_kw = self.video.call_args
-        self.assertEqual((p_args[1], p_kw["offer_text"]), ("Mutton Biriyani", "BUY 1 GET 1"))
-        self.assertEqual((v_args[1], v_kw["offer_text"]), ("Mutton Biriyani", "BUY 1 GET 1"))
+        self.assertEqual((p_args[1], p_kw["offer_text"]), ("Mutton Biryani", "BUY 1 GET 1"))   # the menu's spelling
+        self.assertEqual((v_args[1], v_kw["offer_text"]), ("Mutton Biryani", "BUY 1 GET 1"))
         self.assertIn("Unga offer poster ready", a)
         self.assertIn("Unga offer video ready", a)
         self.assertEqual(m["type"], "poster")                               # media = the first
@@ -931,7 +962,8 @@ class TestPriceClauseAndBoth(GuidedBase):
         sec = self.sec
         with mock.patch.object(web, "get_secretary", return_value={"sec": sec, "lock": __import__("threading").Lock()}), \
                 mock.patch.object(web, "log_chat"):
-            out = web.answer("dev", 2, "secretary", "Veg Biryani ku 10% poster and video podu")
+            web.answer("dev", 2, "secretary", "Veg Biryani ku 10% poster and video podu")
+            out = web.answer("dev", 2, "secretary", "yes")
         self.assertEqual([x["type"] for x in out["media_items"]], ["poster", "video"])
         self.assertEqual(out["media"]["type"], "poster")
 
@@ -1024,10 +1056,11 @@ class TestWhyFailed(GuidedBase):
 
 
 class TestSingleShotStillDirect(GuidedBase):
+    """One sentence with everything: one read-back and one Yes, no step-by-step questions."""
     def test_percent_poster_made_at_once(self):
         a, f, m = self.say("Chicken Biryani ku 20% offer poster create pannu")
         args, kw = self.poster.call_args
-        self.assertEqual(args[:3], (2, "Chicken Biryani", 20.0))
+        self.assertEqual(args[:3], (2, "Chicken biriyani", 20.0))                  # one Yes, then the menu's spelling
         self.assertIsNone(f)                                                # no questions, no form
         self.assertEqual(m["type"], "poster")
 

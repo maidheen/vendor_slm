@@ -179,5 +179,58 @@ class TestStepInterpreterInFlow(GuidedBase):
         self.poster.assert_not_called()
 
 
+
+class TestGuidedReadBack(GuidedBase):
+    """The guided flow's last answer is said back; the poster / video is made only after Yes."""
+
+    def _to_offer(self, kind="poster"):
+        self.say("oru offer podu")
+        self.say("Chicken Biryani")
+        self.say(kind)
+
+    def test_fifteen_is_read_back_then_made_on_yes(self):
+        self._to_offer()
+        a, f, _ = self.say("15", confirm=False)
+        self.assertIn("Naan purinjadhu: Chicken biriyani - 15% OFF - poster. Create pannava? (Yes / No)", a)
+        self.assertEqual(f["step"], "confirm")
+        self.poster.assert_not_called()
+        a, f, m = self.say("yes")
+        self.assertEqual(self.poster.call_args[0][:3], (2, "Chicken biriyani", 15.0))
+        self.assertEqual(m["type"], "poster")
+        self.assertIsNone(f)
+
+    def test_no_makes_nothing_and_closes(self):
+        self._to_offer("video")
+        self.say("20%", confirm=False)
+        a, f, _ = self.say("vendaam")
+        self.assertIn("create pannala", a.lower())
+        self.assertIsNone(f)
+        self.poster.assert_not_called()
+        self.video.assert_not_called()
+        self.assertIsNone(self.sec.media_flow.pending)
+
+    def test_tamil_yes(self):
+        self._to_offer("both")
+        self.say("பை ஒன் கெட் ஒன்.", confirm=False)
+        self.say("ஆமா")
+        self.assertEqual(self.poster.call_args[1]["offer_text"], "BUY 1 GET 1")
+        self.assertEqual(self.video.call_args[1]["offer_text"], "BUY 1 GET 1")
+
+    def test_novel_yes_by_meaning(self):
+        chat, _ = fake_model({"seri boss pannidunga": {"confirm": "yes"}})
+        mock.patch.object(SI, "_chat", chat).start()
+        self._to_offer()
+        self.say("20%", confirm=False)
+        self.say("seri boss pannidunga")
+        self.poster.assert_called_once()
+
+    def test_one_shot_needs_one_yes_only(self):
+        a, f, _ = self.say("Chicken Biryani ku 20% offer poster podu", confirm=False)
+        self.assertIn("Create pannava? (Yes / No)", a)
+        self.poster.assert_not_called()
+        self.say("yes")
+        self.poster.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

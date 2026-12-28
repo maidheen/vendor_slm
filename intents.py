@@ -569,12 +569,12 @@ def _wants_list(text: str) -> bool:
 
 
 # ======================================================================= extended vendor / HR questions
-HELP = _rx(r"\b(help|what can (i|you) ask|what (all )?can you (do|tell|answer)|what do you do|what all can i ask|"
+HELP = _rx(r"\b(help|what\s+(?:questions?\s+)?can\s+(?:i|you)\s+ask|what (all )?can you (do|tell|answer)|what do you do|what all can i ask|"
            r"enna ellam kek\w*|enna lam kek\w*|ennalam kek\w*|enna enna kek\w*|enna kekkalam|enna panna mudiyum|enna ellam panna mudiyum|"
            r"nee enna pannuv\w*|unnala enna panna mudiyum|"
            r"enna help pannuva|enna (ellam |lam )?theriyum|enna therinjukkalam|options|features|"
-           r"(enna|edhu|ethu|what|which)\s+(\w+\s+)?(q\w*st\w*n\w*|kelvi\w*)|kek\w*\s+mudiyum\w*|kekk?a\s+mudiyum|kekalam\w*|kekkalam\w*)\b|"
-           r"என்ன\s*(?:வெல்லாம்|எல்லாம்|லாம்)?\s*கேட்க\S*|என்னெல்லாம்\s*கேட்க\S*|உதவி|"
+           r"(enna|edhu|ethu|what|which)\s+(\w+\s+)?(q\w*st\w*n\w*|kelvi\w*)|kek\w*\s+mudiyum\w*|kekk?a\s+mudiyum|kek[ea]*l[ae]*m\w*)\b|"
+           r"என்ன\s*(?:வெல்லாம்|எல்லாம்|லாம்)?\s*(?:கேட்க|கேக்க)\S*|என்னெல்லாம்\s*(?:கேட்க|கேக்க)\S*|உதவி|கேள்விகள்\S*\s*.*(?:கேட்க|கேக்க)\S*|"
            r"நீ\s*என்ன\s*(?:வெல்லாம்|எல்லாம்)?\s*(?:பண்ணுவ|செய்வ|பண்ண\s*முடியும்)|பண்ண\s*முடியும்")
 # clearly off-topic: refused at once, never sent to the model (the model is not consistent about these)
 OFF_TOPIC = _rx(r"\b(poem|poetry|kavithai|kavidhai|joke|jokes|story|kadhai|kathai|song|paattu|paatu|movie|movies|"
@@ -1069,7 +1069,7 @@ def special(original: str, english: str, skip=()):
                     f"ORDER BY created_at DESC LIMIT 50")
         return f"SELECT COUNT(*) AS reviews FROM vendor_reviews WHERE is_hidden = 0 AND rating = {stars}"
 
-    if HELP.search(t) and len(original.split()) <= 10:
+    if HELP.search(t) and len(original.split()) <= 18:
         return None if "help" in skip else ("py", "help", {})
     if re.search(r"\b(daily\s+summary|today'?s?\s+summary|inniku\s+enna\s+nadandh\w*|updates?\s+enna|inniku\s+update\w*|today\s+updates?|"
                  r"reminders?\s+enna|pending\s+enna\s+irukku|reminders?|follow.?ups?)\b|"
@@ -1248,7 +1248,7 @@ def special(original: str, english: str, skip=()):
         where = "payment_status = 'pending'" + (f" AND {tf[0]}" if tf else "")
         if EXPLICIT_LIST.search(t):
             return (f"SELECT id AS bill_no, total_price, order_source, created_at FROM bills WHERE {where} "
-                    "ORDER BY created_at DESC LIMIT 50")
+                    "ORDER BY created_at DESC LIMIT 200")
         return f"SELECT COUNT(*) AS pending_bills, COALESCE(SUM(total_price), 0) AS pending_amount FROM bills WHERE {where}"
     if PAY_METHOD.search(t) and not STAFF.search(t):
         return ("SELECT COALESCE(payment_method, 'Not recorded') AS payment_method, COUNT(*) AS bills, "
@@ -1543,14 +1543,14 @@ def match(original: str, english: str, skip=()):
                     f"WHERE payment_status IN ('paid', 'success'){cond} GROUP BY DATE(created_at) ORDER BY day LIMIT 50")
         if EXPLICIT_LIST.search(t) and re.search(r"\bbills?\b|பில்", t, re.I):
             return ("SELECT id AS bill_no, total_price, payment_method, created_at FROM bills "
-                    f"WHERE {where} ORDER BY created_at DESC LIMIT {_limit(t, 20)}")
+                    f"WHERE {where} ORDER BY created_at DESC LIMIT {_limit(t, 200)}")
         return f"SELECT COUNT(*) AS bills, COALESCE(SUM(total_price), 0) AS total_sales FROM bills WHERE {where}"
 
     # ---------------- reviews ----------------
     if REVIEWS.search(t):
         if lst and not (AVG.search(t) and not EXPLICIT_LIST.search(t)) or LATEST.search(t):
             return ("SELECT rating, comment, created_at FROM vendor_reviews WHERE is_hidden = 0 "
-                    f"ORDER BY created_at DESC LIMIT {_limit(t, 1 if RECENT.search(t) and not re.search(r'reviews|ratings', original, re.I) else 10)}")
+                    f"ORDER BY created_at DESC LIMIT {_limit(t, 1 if RECENT.search(t) and not re.search(r'reviews|ratings', original, re.I) else 200)}")
         return "SELECT ROUND(AVG(rating), 2) AS avg_rating, COUNT(*) AS reviews FROM vendor_reviews WHERE is_hidden = 0"
 
     # ---------------- attendance ----------------
@@ -1590,12 +1590,12 @@ def match(original: str, english: str, skip=()):
             return "SELECT COUNT(*) AS job_posts, SUM(is_jobavailable = 1) AS open_jobs FROM hiring_posts"
         if re.search(r"\b(closed?|moodi\w*|mudinj\w*|filled|expired|not open|not available)\b|மூடிய|முடிந்த", t, re.I):
             return ("SELECT job_role, salary, COALESCE(salary_type, 'unknown') AS salary_type, job_type, created_at AS posted_on FROM hiring_posts WHERE is_jobavailable = 0 "
-                    "ORDER BY created_at DESC LIMIT 50")
+                    "ORDER BY created_at DESC LIMIT 200")
         if re.search(r"\b(open|openings?|available|active|current|vacanc\w*|thirandh\w*)\b|திறந்த|காலி", t, re.I):
             return ("SELECT job_role, salary, COALESCE(salary_type, 'unknown') AS salary_type, vacancies AS open_vacancies, job_type, created_at AS posted_on FROM hiring_posts WHERE is_jobavailable = 1 "
-                    "ORDER BY created_at DESC LIMIT 50")
+                    "ORDER BY created_at DESC LIMIT 200")
         return ("SELECT job_role, salary, COALESCE(salary_type, 'unknown') AS salary_type, vacancies, job_type, is_jobavailable FROM hiring_posts "
-                "ORDER BY is_jobavailable DESC, created_at DESC LIMIT 50")
+                "ORDER BY is_jobavailable DESC, created_at DESC LIMIT 200")
 
     # ---------------- plan / offers / followers ----------------
     if PLAN.search(t) and re.search(r"\b(payments?|paid|history|transactions?|bills?|invoices?|kat[ti]\w*|kuduth\w*|spent)\b|கட்டண", t, re.I):

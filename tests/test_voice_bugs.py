@@ -317,9 +317,13 @@ class TestDemoSentences(unittest.TestCase):
         self.assertIn("live briefing", br.lower())
         self.assertIn("(Yes / No)", br)
         self.assertIsNotNone(sec._next)
-        for greet in ("hi", "vanakkam", "inniku epdi irukku"):
+        for greet in ("hi", "vanakkam", "ஹாய்", "ஹலோ"):
             g_ans = sec.ask(greet)
-            self.assertIn("briefing", g_ans.lower(), greet)
+            self.assertNotIn("live briefing", g_ans.lower(), greet)
+            self.assertRegex(g_ans, r"Personal Secretary|Enna help venum|என்ன உதவி", greet)
+        for br_q in ("briefing kodu", "inniku epdi irukku"):
+            b_ans = sec.ask(br_q)
+            self.assertIn("briefing", b_ans.lower(), br_q)
 
         # 2) One-word execution of Secretary's own suggestion ("sari pannu" / "okey podu")
         res = {"ok": True, "text": "poster ready", "media": {"type": "poster", "url": "http://127.0.0.1:5000/output/p.png"}}
@@ -527,6 +531,52 @@ class TestDemoSentences(unittest.TestCase):
         out2 = ed.start("mutton biryani ready", "tanglish")
         self.assertEqual(out2, "Updated Mutton Biryani")
         self.assertEqual(executed, [("Mutton Biryani", False), ("Mutton Biryani", True)])
+
+    def test_full_lists_no_truncation_and_voice_commands(self):
+        import tanglish_normalizer as TN
+        self.assertEqual(TN.fix_voice_words("ful list"), "full list")
+        self.assertEqual(TN.fix_voice_words("show aal list"), "show all list")
+        self.assertEqual(TN.fix_voice_words("நான் மணி லிஸ்ட்டை கம்பி"), "மெனு லிஸ்ட் காமி")
+
+        # Admin Manager: "show aal list" and "ful list" show FULL menu list (all rows, no 15-item cutoff)
+        adm = self.S(2, "admin")
+        ans_menu = adm.ask("show aal list")
+        self.assertIsNone(adm.switch_to)
+        self.assertNotIn("Innum ", ans_menu)
+        self.assertNotIn("show more", ans_menu)
+        self.assertIn("1. ", ans_menu)
+        self.assertIn("25. ", ans_menu)
+
+        # Marketing / Secretary: Offers list shows all rows without truncation
+        sec = self.S(2, "secretary")
+        ans_offers = sec.ask("offers list kaattu")
+        self.assertNotIn("Innum ", ans_offers)
+        self.assertNotIn("show more", ans_offers)
+
+        # Accounts Manager: Bills list shows all rows without truncation
+        acc = self.S(2, "accounting")
+        ans_bills = acc.ask("bills list kaattu")
+        self.assertNotIn("Innum ", ans_bills)
+        self.assertNotIn("show more", ans_bills)
+
+    def test_universal_help_variants_all_5_tabs(self):
+        help_qs = (
+            "naa unkiita ennalam kekalm",
+            "enna questions lam onkitta kekealm",
+            "enna questions lam unkitta kekalam",
+            "நான் உன்கிட்ட என்னெல்லாம் கேட்கலாம்.",
+            "நான் உன் கிட்ட என்னெல்லாம் கேட்கணும்",
+        )
+        for role in ("secretary", "hr", "admin", "marketing", "accounting"):
+            for hq in help_qs:
+                s = self.S(2, role)
+                ans = s.ask(hq)
+                self.assertIsNone(s.switch_to, f"{role}: {hq}")
+                self.assertRegex(ans, r"Ivlo ellam kekkalam|You can ask|நீங்கள் இவற்றைக் கேட்கலாம்", f"{role}: {hq}")
+
+    def test_sales_drop_suggestion_and_normalization(self):
+        import tanglish_normalizer as TN
+        self.assertEqual(TN.fix_voice_words("ஏன் இச்செயலாள கடவி வா?"), "ஏன் இன்னைக்கு சேல்ஸ் இல்ல?")
 
 
 if __name__ == "__main__":

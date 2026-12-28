@@ -331,7 +331,7 @@ FU_LIST = re.compile(r"\b(avanga|avangaloda|avangalukku|their|them|they|names?|p
                      r"show\s+them|ellaarum|ellarum|kaattu|sollu)\b|அவர்க\S*|பெயர்\S*|பட்டியல்\S*|யார் யார்|"
                      r"எவை எவை|காட்டு\S*|விவர\S*", re.I)        # Tamil words with their endings (பெயர்கள்)
 # only "list kaattu" / "list send pannu" / "full list": no topic named at all
-BARE_LIST = re.compile(r"(?=.*(\blist\b|பட்டியல்))\s*((full|whole|motha|motham|the|me|please|pls|enakku|enaku|antha|andha|"
+BARE_LIST = re.compile(r"(?=.*(\blist\b|பட்டியல்))\s*((full|all|whole|motha|motham|the|me|please|pls|enakku|enaku|antha|andha|"
                        r"list|show|give|send|kaattu|sollu|sollunga|anuppu|anuppunga|kudu|kudunga|pannu|pannunga|venum|"
                        r"பட்டியல்\S*|காட்டு\S*|அனுப்பு\S*|சொல்லு\S*|முழு|எனக்கு)[\s?.!,]*)+", re.I)
 FU_FILLER = re.compile(r"\b(full|whole|send|anuppu|anuppunga|enakku|enaku|enna|ennanu|what|are|is|the|all|me|pls|please|da|ah|um|nu|ellam|ellame|tell|show|give|"
@@ -1271,10 +1271,6 @@ class Secretary:
             rules = getattr(self, "_from_rules", False)
             best = self._best_label(sql, cols, rows, original) if rules else None
             limit = None
-            if not best and len(rows) > PAGE_SIZE + 5 and not re.search(r"\b(full|whole|muzhu\w*)\b|முழு", original, re.I):
-                limit = PAGE_SIZE
-                self._turn["paged"] = True
-                self._page = {"cols": cols, "rows": rows, "next": PAGE_SIZE, "question": original}
             render = lambda lg: self._render_rows(cols, rows, lg, 0, limit, best)
             where = re.search(r"\bWHERE (.*?) (?:GROUP|ORDER) BY", sql) if {"present_days", "unpaid_days", "check_in"} & set(cols) else None
             if rules and where:                              # days without a check-in are only assumed to be worked
@@ -1551,15 +1547,7 @@ class Secretary:
                                           intents.period_label(typed, lg, this_month), ctx=self._turn,
                                           show_salary=self.role == "accounting")
                 if name == "offers":
-                    size = None if re.search(r"\b(full|whole|muzhu\w*)\b|முழு", typed, re.I) else PAGE_SIZE
-                    answer, total = H.offers(cur, lg, kw["which"], kw["count"], text, 0, size)
-                    if size and total > size:
-
-                        def part(lg2, start, limit):
-                            with self.conn.cursor() as cur2:
-                                return H.offers(cur2, lg2, kw["which"], False, text, start, limit)[0]
-                        self._turn["paged"] = True
-                        self._page = {"part": part, "total": total, "next": size, "question": typed.strip()}
+                    answer, _total = H.offers(cur, lg, kw["which"], kw["count"], text, 0, None)
                     return answer
             return None
 
@@ -2154,6 +2142,16 @@ class Secretary:
         if out:
             self.last_lang = lang
             self.last_sql = "(agent brain: read-only tools)"
+            if self.role == "secretary" and agent_brain.WHY_RE.search(question) \
+                    and re.search(r"\b(sales?|vyabaram|vyaparam|orders?|bills?)\b|விற்பனை|சேல்ஸ்", question, re.I):
+                dish = dishes[0] if dishes else "Chicken biriyani"
+                cmd = f"{dish} ku 15% offer poster podu"
+                self._next = {"role": "secretary", "idea": True, "lang": lang,
+                              "do": {L.EN: cmd, L.TA: cmd, L.TANGLISH: cmd}}
+                out += "\n\n" + _t3(lang,
+                                    "Shall I create an offer poster for your top dish to boost sales? (Yes / No)",
+                                    "விற்பனையை அதிகரிக்க முக்கிய உணவுக்கு ஒரு ஆஃபர் போஸ்டர் போடலாமா? (ஆம் / இல்லை)",
+                                    "Sales-ah boost panna top dish-ku oru offer poster podalama? (Yes / No)")
         return out
 
     def _brain_on_miss(self, question: str, answer: str) -> str:
@@ -2428,6 +2426,12 @@ class Secretary:
                     if started:
                         self.last_lang = L.TA
                         return started
+        if not self._busy() and self.vendor_id is not None and intents.HELP.search(question) and len(question.split()) <= 18:
+            lg = getattr(self, "_force_lang", None)
+            if lg not in (L.EN, L.TA, L.TANGLISH):
+                lg = L.TA if L.TAMIL_SCRIPT_RE.search(typed_q0) else self._talk_lang(question)
+            self.last_lang = lg
+            return H.help_text(lg, self.role)
         # "yen arun leave?", "overall business eppadi poguthu?": the agent brain picks read-only tools, reads the
         # rows (reasons / notes too) and answers from them only; a "why" with no recorded reason says so honestly
         if not self._busy() and self._brain_wanted(question):
@@ -2889,7 +2893,7 @@ class Secretary:
         if self._busy() or self.vendor_id is None:
             return None
         if self.role == "secretary" and re.fullmatch(
-                r"\W*(?:hi+|hello+|hey+|vanakkam|வணக்கம்|inniku\s+ep+a?di\s+irukku\w*|epdi\s+irukku\w*)\W*", question or "", re.I):
+                r"\W*(?:briefing(?:\s+kodu)?|inniku\s+ep+a?di\s+irukku\w*|epdi\s+irukku\w*)\W*", question or "", re.I):
             lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
             return self.briefing(lang)
         k = smalltalk.kind(question)
@@ -2897,7 +2901,10 @@ class Secretary:
             lang = self._talk_lang(question)
             self.last_lang = lang
             if self.role == "secretary" and k == "hi":
-                return self.briefing(lang)
+                return _t3(lang,
+                           "Hello! I'm your Personal Secretary. How can I help you today?",
+                           "வணக்கம்! நான் உங்கள் Personal Secretary. என்ன உதவி வேண்டும் சொல்லுங்கள்?",
+                           "Vanakkam boss! Naan unga Personal Secretary. Enna help venum sollunga?")
             return smalltalk.reply(k, self.role, lang, L.ROLE_NAMES[self.role][lang], nicknames.get(self.vendor_id, self.role))
         typed = tanglish_normalizer.from_tamil_script(question)
         forced = getattr(self, "_force_lang", None)    # Tamil script read as Latin: the answer stays Tamil
@@ -3322,7 +3329,7 @@ class Secretary:
             return fu[1]
         if fu and fu[0] == "rewrite":
             question = fu[1]
-        elif self.role == "secretary" and self.vendor_id is not None and BARE_LIST.fullmatch(question):
+        elif self.role in ("secretary", "admin") and self.vendor_id is not None and BARE_LIST.fullmatch(question):
             # nothing to follow up on: repeat an offers / posts question, otherwise the vendor means the menu
             prev = (getattr(self, "ctx", None) or {}).get("question", "")
             question = prev if re.search(r"\b(offers?|posts?)\b", prev, re.I) else (

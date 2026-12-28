@@ -636,6 +636,10 @@ _VOICE_WORDS = [
     (r"\b(?!videos?\b)v[ie]{1,2}d[iey]{1,2}y?o\w*", "video"),
     (r"\b(?!posters?\b)[pb]ost+[ae]r\w*", "poster"),
     (r"^\s*ran\b(?=\s+(?:offer|poster|video|dish|item|discount))|\bran\b(?=\s+(?:offer|poster|video|discount)\b)", "oru"),
+    (r"\bful\s+list\b", "full list"),
+    (r"\bshow\s+aal\s+list\b", "show all list"),
+    (r"\b(?:onkitta|unkiita|un\s+kitta)\b", "unkitta"),
+    (r"\b(?:kekealm|kekalm|kekkalam|kekkanum|kekanum)\b", "kekalam"),
     (r"\blisd\w*laam\b|\blist\w*laam\b|\blistellaam\b", "list ellaam"),
     (r"\blisd\w*|\blistt\w*|\blistai\w*|\blistu\b|\blistum\b", "list"),
     (r"\bkaami(?:nga|ngo|ga)?\b(?=\s*(?:enakku|enaku|ennaku|da|di|pa|pls|please|boss|bro)?\s*[.!?]*\s*$)", "kaattu"),
@@ -669,6 +673,12 @@ _VOICE_TA = [
     (r"வந்த\s+உங்க(?=\s+லிஸ்ட்)", "வந்தவங்க"),
     (r"(லிஸ்ட்\S*\s+)கம்மி(?![^\s.?!])", r"\1காமி"),
     (r"டிஃப்ரெண்ட்\S*|டிஃபரன்ஸ்\S*|டிஃப்ரன்ஸ்\S*|டிபரன்ஸ்\S*|வித்தியாசம்", "வித்தியாசம்"),
+    (r"(?:நான்\s+)?மணி\s*லிஸ்ட்\S*\s*கம்பி", "மெனு லிஸ்ட் காமி"),
+    (r"மணி\s*லிஸ்ட்\S*", "மெனு லிஸ்ட்"),
+    (r"(?<=\s)கம்பி(?![^\s.?!])", "காமி"),
+    (r"கேட்கணும்|கேக்கலாம்|கேக்கணும்", "கேட்கலாம்"),
+    (r"உன்\s+கிட்ட", "உன்கிட்ட"),
+    (r"ஏன்\s*இச்செயலாள\s*கடவி\s*வா\??", "ஏன் இன்னைக்கு சேல்ஸ் இல்ல?"),
 ]
 _VOICE_TA_RX = [(re.compile(p), r) for p, r in _VOICE_TA]
 

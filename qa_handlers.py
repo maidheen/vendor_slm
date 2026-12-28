@@ -2002,3 +2002,48 @@ def risk_radar(cur, lang: str) -> str:
     return _t(lang, en_txt, ta_txt, tg_txt)
 
 
+def expenses_summary(cur, lang: str) -> str:
+    """Accounts Manager: pending bills, supplier/Ziddu payouts, and staff salary expenses summary."""
+    pend_cnt, pend_tot = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status = 'pending'")[0]
+    (staff_paid,) = _rows(cur, "SELECT COALESCE(SUM(amount_paise), 0) / 100 FROM vendor_payments WHERE status = 'paid'")[0]
+    (sub_paid,) = _rows(cur, "SELECT COALESCE(SUM(amount_paise), 0) / 100 FROM vendor_subscription_payment_history WHERE status = 'paid'")[0]
+    sal_rows = _rows(cur, "SELECT COALESCE(salary_type, '-'), COUNT(*), COALESCE(SUM(salary_amount), 0) FROM staff GROUP BY salary_type ORDER BY salary_type")
+    sal_txt = ", ".join(f"{t}: {int(n)} staff (Rs.{_money(s)})" for t, n, s in sal_rows) if sal_rows else "0 staff"
+    return _t(lang,
+              f"Expenses & Outgoing Summary:\n"
+              f"1. Pending Bills: {int(pend_cnt)} unpaid bills (Rs.{_money(pend_tot)})\n"
+              f"2. Staff & Supplier Payouts (via Ziddu): Rs.{_money(staff_paid)}\n"
+              f"3. Subscription Payments: Rs.{_money(sub_paid)}\n"
+              f"4. Staff Salary Payroll: {sal_txt}",
+              f"செலவுகள் & நிலுவை சுருக்கம்:\n"
+              f"1. நிலுவை பில்கள்: {int(pend_cnt)} பில்கள் (ரூ.{_money(pend_tot)})\n"
+              f"2. ஊழியர் & சப்ளையர் கட்டணங்கள் (Ziddu): ரூ.{_money(staff_paid)}\n"
+              f"3. சந்தா கட்டணங்கள்: ரூ.{_money(sub_paid)}\n"
+              f"4. ஊழியர் சம்பள அமைப்பு: {sal_txt}",
+              f"Expenses & Outgoing Summary:\n"
+              f"1. Pending Bills: {int(pend_cnt)} unpaid bills (Rs.{_money(pend_tot)})\n"
+              f"2. Staff & Payouts (Ziddu moolama): Rs.{_money(staff_paid)}\n"
+              f"3. Subscription Payments: Rs.{_money(sub_paid)}\n"
+              f"4. Staff Salary Payroll: {sal_txt}")
+
+
+def how_to_check(lang: str, role: str) -> str:
+    """Explain how to query this tab with 3 concrete examples."""
+    if role == "accounting":
+        return _t(lang,
+                  "You can check bills, walk-ins, orders, and payouts like this:\n"
+                  "1. \"pending bills-la edhu first kattanum?\" (pending bill priority)\n"
+                  "2. \"inniku sales evlo?\" or \"cash vs upi evlo?\" (daily billing & collections)\n"
+                  "3. \"walk-ins evlo?\" or \"staff salary due evlo?\" (walk-ins & payouts)",
+                  "பில்கள், நேரில் வந்தவர்கள், ஆர்டர்கள் மற்றும் கட்டணங்களை இப்படிப் பார்க்கலாம்:\n"
+                  "1. \"நிலுவை பில்கள் எவ்வளவு?\" (pending bills)\n"
+                  "2. \"இன்னைக்கு சேல்ஸ் எவ்வளவு?\" அல்லது \"cash vs upi எவ்வளவு?\"\n"
+                  "3. \"நேரில் வந்தவர்கள் எத்தனை பேர்?\" அல்லது \"சம்பள பாக்கி எவ்வளவு?\"",
+                  "Bills, walk-ins, orders, payouts ellam ipdi kekkalam:\n"
+                  "1. \"pending bills-la edhu first kattanum?\" (pending bills priority)\n"
+                  "2. \"inniku sales evlo?\" illa \"cash vs upi evlo?\" (billing & collections)\n"
+                  "3. \"walk-ins evlo?\" illa \"staff salary due evlo?\" (walk-ins & payouts)")
+    return help_text(lang, role)
+
+
+

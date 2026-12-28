@@ -578,6 +578,84 @@ class TestDemoSentences(unittest.TestCase):
         import tanglish_normalizer as TN
         self.assertEqual(TN.fix_voice_words("ஏன் இச்செயலாள கடவி வா?"), "ஏன் இன்னைக்கு சேல்ஸ் இல்ல?")
 
+    def test_accounts_manager_routing_revenue_help_expenses(self):
+        # 1. Out-of-domain routing: leave -> hr, dish rate -> admin
+        acc = self.S(2, "accounting")
+        a_leave = acc.ask("arun inniku leave pottirukkaana?")
+        self.assertEqual(acc.switch_to, "hr", a_leave)
+
+        acc2 = self.S(2, "accounting")
+        a_leave_ta = acc2.ask("அருண் இன்னைக்கு லீவ் போட்டிருக்கானா?")
+        self.assertEqual(acc2.switch_to, "hr", a_leave_ta)
+
+        acc3 = self.S(2, "accounting")
+        a_rate = acc3.ask("chicken biryani evlo rate?")
+        self.assertEqual(acc3.switch_to, "admin", a_rate)
+
+        acc4 = self.S(2, "accounting")
+        a_rate_ta = acc4.ask("சிக்கன் பிரியாணி எவ்வளவு ரேட்?")
+        self.assertEqual(acc4.switch_to, "admin", a_rate_ta)
+
+        # 2. Revenue / daily billing queries answered directly inside Accounts
+        for rq in ("inniku sales evlo?", "sales evlo aayirukku?", "billing evlo?"):
+            acc_rev = self.S(2, "accounting")
+            r_ans = acc_rev.ask(rq)
+            self.assertIsNone(acc_rev.switch_to, f"{rq}: {r_ans}")
+            self.assertRegex(r_ans, r"bills|sales|Rs\.", f"{rq}: {r_ans}")
+
+        # 3. Tamil-script help, expenses summary, and how-to-check
+        for hq in ("நான் உங்ககிட்ட என்னென்ன?", "நான் உன் கிட்ட என்னென்னு கொய்ஸ்ட்டின்ஸ் கேட்கலாம்",
+                   "உன் கிட்ட நான் கேட்கவும்", "நான் உன்கிட்ட என்னென்ன கேக்கலாம்?"):
+            acc_h = self.S(2, "accounting")
+            h_ans = acc_h.ask(hq)
+            self.assertIsNone(acc_h.switch_to, f"{hq}: {h_ans}")
+            self.assertRegex(h_ans, r"பில்லிங்|Billing|நீங்கள் இவற்றைக் கேட்கலாம்", f"{hq}: {h_ans}")
+
+        for eq in ("புரியல நாம என்னென்ன எக்ஸ்பென்ஸ் எல்லாம் பார்த்தோம்?", "expenses enna?"):
+            acc_e = self.S(2, "accounting")
+            e_ans = acc_e.ask(eq)
+            self.assertIsNone(acc_e.switch_to, f"{eq}: {e_ans}")
+            self.assertRegex(e_ans, r"Expenses|செலவுகள்|Pending Bills|நிலுவை பில்கள்", f"{eq}: {e_ans}")
+
+        acc_how = self.S(2, "accounting")
+        how_ans = acc_how.ask("அப்போ எப்படி பார்க்கணும்?")
+        self.assertIsNone(acc_how.switch_to)
+        self.assertIn("1.", how_ans)
+
+    def test_marketing_manager_hr_boundary_offers_vera_and_video(self):
+        # 1. Strict HR boundary for salary query
+        mkt = self.S(2, "marketing")
+        s_ans = mkt.ask("arun salary evlo?")
+        self.assertEqual(mkt.switch_to, "hr", s_ans)
+
+        # 2. Clean offer list (offers only, no 65-item menu dump)
+        mkt2 = self.S(2, "marketing")
+        o_ans = mkt2.ask("offer list kaattu")
+        self.assertIsNone(mkt2.switch_to)
+        self.assertRegex(o_ans, r"Active offers|Mudinja offers|offers", o_ans)
+        self.assertNotIn("Unga dishes", o_ans)
+
+        # 3. "idhu vendaam vera offer podu" keeps active dish and asks for new offer
+        mkt3 = self.S(2, "marketing")
+        mkt3.ask("chicken biryani ku 20% offer poster podu")
+        mkt3._last_media_dish = "Chicken biriyani"
+        v_ans = mkt3.ask("idhu vendaam vera offer podu")
+        self.assertRegex(v_ans, r"vera enna offer|what other offer|வேற என்ன ஆஃபர்", v_ans)
+        self.assertIn("Chicken biriyani", v_ans)
+
+        # 4. Video triggers & campaign analytics in Tamil
+        for vq in ("வீடியோ எப்படி கிரியேட் பண்ணலாம்?", "வீடியோவும் கிரியேட் பண்ணு"):
+            mkt_v = self.S(2, "marketing")
+            va = mkt_v.ask(vq)
+            self.assertIsNone(mkt_v.switch_to, f"{vq}: {va}")
+            self.assertRegex(va, r"dish|டிஷ்|video|வீடியோ", f"{vq}: {va}")
+
+        for cq in ("இந்த வாரம் எவ்வளவு போஸ்ட் போட்டிருக்கோம்?", "நான் போட்ட போஸ்டர் எவ்வளவு வியூஸ் போயிருக்கு?"):
+            mkt_c = self.S(2, "marketing")
+            ca = mkt_c.ask(cq)
+            self.assertIsNone(mkt_c.switch_to, f"{cq}: {ca}")
+            self.assertRegex(ca, r"பிரச்சார பகுப்பாய்வு|Campaign analytics|views|பார்வைகள்", f"{cq}: {ca}")
+
 
 if __name__ == "__main__":
     unittest.main()

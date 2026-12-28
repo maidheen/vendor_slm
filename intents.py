@@ -574,8 +574,8 @@ HELP = _rx(r"\b(help|what\s+(?:questions?\s+)?can\s+(?:i|you)\s+ask|what (all )?
            r"nee enna pannuv\w*|unnala enna panna mudiyum|"
            r"enna help pannuva|enna (ellam |lam )?theriyum|enna therinjukkalam|options|features|"
            r"(enna|edhu|ethu|what|which)\s+(\w+\s+)?(q\w*st\w*n\w*|kelvi\w*)|kek\w*\s+mudiyum\w*|kekk?a\s+mudiyum|kek[ea]*l[ae]*m\w*)\b|"
-           r"என்ன\s*(?:வெல்லாம்|எல்லாம்|லாம்)?\s*(?:கேட்க|கேக்க)\S*|என்னெல்லாம்\s*(?:கேட்க|கேக்க)\S*|உதவி|கேள்விகள்\S*\s*.*(?:கேட்க|கேக்க)\S*|"
-           r"நீ\s*என்ன\s*(?:வெல்லாம்|எல்லாம்)?\s*(?:பண்ணுவ|செய்வ|பண்ண\s*முடியும்)|பண்ண\s*முடியும்")
+           r"என்ன\s*(?:வெல்லாம்|எல்லாம்|என்ன|லாம்)?\s*(?:கேட்க|கேக்க)\S*|என்னெல்லாம்\s*(?:கேட்க|கேக்க)\S*|உதவி|கேள்விகள்\S*\s*.*(?:கேட்க|கேக்க)\S*|"
+           r"உன்கிட்ட\s*என்னென்ன\b|நீ\s*என்ன\s*(?:வெல்லாம்|எல்லாம்)?\s*(?:பண்ணுவ|செய்வ|பண்ண\s*முடியும்)|பண்ண\s*முடியும்")
 # clearly off-topic: refused at once, never sent to the model (the model is not consistent about these)
 OFF_TOPIC = _rx(r"\b(poem|poetry|kavithai|kavidhai|joke|jokes|story|kadhai|kathai|song|paattu|paatu|movie|movies|"
                 r"padam|cricket|ipl|match score|football|weather|mazhai|news|politics|election|horoscope|"
@@ -663,7 +663,7 @@ ATTENDANCE_DAY = _rx(r"\b(attendance|present|came|coming|(?:vandh|vanth|vant)\w*
 # a period / ranking, not one day: "attendance this month", "who came most days", "ethana naal vandhanga"
 ATTENDANCE_PERIOD = _rx(r"\b(month|maasam|week|vaaram|year|days|naal|naatkal|most|least|always|never|late|regular|"
                         r"times|thadava|percentage|%)\b|மாத|வார|நாட்கள்|அதிக|குறைவ|தாமத")
-LEAVE = _rx(r"\b(leave|leaves|lev|on leave)\b|விடுப்பு")
+LEAVE = _rx(r"\b(leave|leaves|lev|on leave)\b|விடுப்பு|லீவ்")
 ATT_REPORT = _rx(r"\b(attendance)\s*(report|summary|details|list)?\b|வருகை")
 PER_JOB = _rx(r"\b(per job|each job|job ?wise|endha job|entha job|which job|every job)\b|வேலை வாரியாக")
 APP_STATUS = [("shortlisted", _rx(r"\bshort ?list\w*\b|தேர்வான")), ("hired", _rx(r"\b(hired|hire|selected|select)\b|தேர்ந்தெடுக்கப்பட்ட")),
@@ -1086,9 +1086,19 @@ def special(original: str, english: str, skip=()):
             and not re.search(r"\b(expense|bill|bills)\s+alert\b", t, re.I) \
             and "risk_radar" not in skip:
         return ("py", "risk_radar", {})
-    if re.search(r"\b(campaign\s+analytics|campaign\s+performance|post\s+views|views?\s+and\s+likes?)\b", t, re.I) \
+    if (re.search(r"\b(campaign\s+analytics|campaign\s+performance|post\s+views|views?\s+and\s+likes?)\b", t, re.I)
+            or (POSTS.search(t) and re.search(r"\b(views?|likes?|impressions?|performance|analytics|evlo|ethana|how\s+many|count)\b|வியூஸ்|பார்வை|எவ்வளவு|எத்தனை", t, re.I)
+                and not SHARES.search(t) and not RECENT.search(t) and not POST_TOP.search(t)
+                and not re.search(r"\b(job|velai|vela|hiring|vacanc\w*)\b", t, re.I))) \
             and "campaign_analytics" not in skip:
         return ("py", "campaign_analytics", {})
+    if re.search(r"\b(expenses?|selavu|selavugal)\b|எக்ஸ்பென்ஸ்|செலவு", t, re.I) \
+            and not PROFIT.search(t) and not TOTAL_SALARY.search(t) \
+            and not re.search(r"\b(alert|priority)\b", t, re.I) and "expenses_summary" not in skip:
+        return ("py", "expenses_summary", {})
+    if re.search(r"\b(?:appo|apo)\s+eppadi\s+paakkanum\b|அப்போ\s*எப்படி\s*பார்க்கணும்", t, re.I) \
+            and "how_to_check" not in skip:
+        return ("py", "how_to_check", {})
     if REVIEWS.search(t) and re.search(r"\b(reply|replies|respond|response|badhil|bathil|pathil|suggest\w*|draft|enna\s+podalam|enna\s+sollalam|podalaam|sollalaam)\b|பதில்|பரிந்துரை", t, re.I) \
             and "feedback_reply" not in skip:
         return ("py", "feedback_reply", {"cond": tf[0] if tf else None})
@@ -1159,7 +1169,7 @@ def special(original: str, english: str, skip=()):
                 "FROM employee_layoff l LEFT JOIN employees e ON e.id = l.employee_id ORDER BY date DESC LIMIT 50")
     if STAFF_TYPE.search(t):
         return ("SELECT staff_type, COUNT(*) AS staff FROM staff GROUP BY staff_type ORDER BY staff_type")
-    if PERSONISH.search(t) and "staff_person" not in skip:
+    if PERSONISH.search(t) and not REVIEWS.search(t) and "staff_person" not in skip:
         return ("py", "staff_person", {})          # handler returns None if no staff name -> asked again with skip
     # "salaryy evlo tharom" (no staff name, no 'staff' word): everyone's salary
     if re.search(r"\b(salary|salaries|sambalam|wages?)\b|சம்பள", t, re.I) and "staff_salaries" not in skip \
@@ -1361,6 +1371,8 @@ HANDLER_OWNER = {
     "daily_summary": {"secretary"},
     "priority_plan": {"secretary"},
     "risk_radar": {"secretary"},
+    "expenses_summary": {"accounting"},
+    "how_to_check": ALL_ROLES,
     "campaign_analytics": {"marketing"},
     "feedback_reply": {"admin"},
     "bill_priority": {"accounting"},
@@ -1435,6 +1447,8 @@ def owner(spec, text: str) -> set[str]:
             return {"accounting"} if spec[2].get("kind") == "walkin" else {"admin"}
         return HANDLER_OWNER.get(name, ALL_ROLES)
     o = sql_owner(spec)
+    if o == "marketing" and isinstance(spec, str) and "bills" in sql_tables(spec):
+        return {"marketing", "accounting"}
     return {o} if o else ALL_ROLES
 
 

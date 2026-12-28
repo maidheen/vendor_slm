@@ -117,7 +117,9 @@ def api_tests():
         check("Sales refuses staff and points to HR Manager",
               st == 200 and "HR Manager" in r["answer"] and not has(r["answer"], staff2), r)
         st, r = ask(API, 2, "accounting", "inniku sales evlo")
-        check("Accounting refuses sales and points to Sales Manager", st == 200 and "Sales Manager" in r["answer"], r)
+        check("Accounting answers daily sales/billing directly", st == 200 and re.search(r"Inniku|Today|bills", r.get("answer", ""), re.I) and "switch_to" not in r, r)
+        st, r = ask(API, 2, "accounting", "arun inniku leave pottirukkaana?")
+        check("Accounting refuses HR leave and points to HR Manager", st == 200 and "HR Manager" in r["answer"], r)
 
         # --- conversations never mingle between roles ---
         ask(API, 2, "sales", "pona maasam sales evlo")
@@ -199,8 +201,8 @@ def handoff_job_tests():
           and re.search(r"Rs\.\d", r.get("handoff_answer") or ""), r)
     st, r = ask(DEV, 2, "hr", "staff names sollu")
     check("API: own question is not handed over", st == 200 and "switch_to" not in r, r)
-    st, r = ask(DEV, 58, "accounting", "inniku sales evlo")
-    check("API: handoff stays with the same vendor (58)", st == 200 and r.get("switch_to") == "marketing" and "handoff_answer" in r, r)
+    st, r = ask(DEV, 58, "accounting", "is my business verified")
+    check("API: handoff stays with the same vendor (58)", st == 200 and r.get("switch_to") == "admin" and "handoff_answer" in r, r)
     before = one("SELECT COUNT(*) FROM hiring_posts WHERE vendor_id=2")
     last = None
     for q in ["job post podanum", "Cook", "15000 monthly", "2", "full time"]:

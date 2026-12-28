@@ -304,7 +304,7 @@ GREETING_RE = re.compile(r"^\s*(?:(?:hi+|hello+|helo|hlo|hey+|hai|hy|vanakkam|va
                          r"(?:[\s\W]*(?:da|di|dei|bro|boss|nga|sir|madam|anna|akka|ji|pa|ma|machan|all|there|"
                          r"டா|பா|ங்க|சார்|மா|அண்ணா))*[\s\W]*", re.I)
 # handlers that only answer when the question names a staff member / dish / category
-NAME_HANDLERS = {"staff_person", "dish_price", "category_dishes", "dish_exists", "dish_description", "job_applicants", "joined"}
+NAME_HANDLERS = {"staff_person", "dish_price", "dish_sold", "category_dishes", "dish_exists", "dish_description", "job_applicants", "joined"}
 
 # ---- bare casual follow-ups ----
 WHO_RE = re.compile(r"\s*((unga|un|ungaloda|your|ur)\s+(peru|peyar|per|pēru|name)\s*(enna|ena|sollu)?|what('?s| is)\s+(your|ur|ya)\s+name|who\s+are\s+you|"
@@ -1500,8 +1500,10 @@ class Secretary:
                     prof = dict(self._turn["profile"] or {})
                     prof["status"] = (H._rows(cur, "SELECT status FROM vendors LIMIT 1") or [[None]])[0][0]
                     return H.profile_status(lg, prof)
-                if name in ("daily_summary", "campaign_analytics", "bill_priority", "risk_radar"):
+                if name in ("daily_summary", "campaign_analytics", "bill_priority", "risk_radar", "expenses_summary"):
                     return getattr(H, name)(cur, lg)
+                if name == "how_to_check":
+                    return H.how_to_check(lg, self.role)
                 if name == "priority_plan":
                     out, top_dish = H.priority_plan(cur, lg)
                     cmd = f"{top_dish} ku 15% offer poster podu"
@@ -1592,12 +1594,19 @@ class Secretary:
                 return None, None
             allowed_roles = intents.owner(sql, text)
             if self.role != "secretary" and self.role not in allowed_roles:
+                if self.role == "marketing" and isinstance(sql, tuple) and sql[1] in ("staff_person", "salary_breakdown", "salary_due"):
+                    return "reply", L.wrong_role(self.role, "hr", lang)
                 if isinstance(sql, tuple) and sql[1] in NAME_HANDLERS:
+                    if sql[1] == "staff_person" and (intents.LEAVE.search(text) or intents.ATTENDANCE.search(text)) and not intents.REVIEWS.search(text):
+                        return "reply", L.wrong_role(self.role, "hr", lang)
+                    if sql[1] == "dish_price" and re.search(r"\b(price|vilai|rate|cost)\b|விலை|ரேட்", text, re.I):
+                        return "reply", L.wrong_role(self.role, "admin", lang)
                     # needs a staff / dish name and reads another role's tables: never run it here, try the
                     # next rule ("endha naal la sales adhigam" is a sales question, not about a person)
                     skip.add(sql[1])
                     continue
-                return "reply", L.wrong_role(self.role, sorted(allowed_roles)[0], lang)
+                target = "marketing" if allowed_roles == {"marketing", "accounting"} else sorted(allowed_roles)[0]
+                return "reply", L.wrong_role(self.role, target, lang)
             if not isinstance(sql, tuple):
                 self.last_english = english
                 return "sql", sql
@@ -1916,6 +1925,12 @@ class Secretary:
             return None
         q = (question or "").strip()
         mf = getattr(self, "media_flow", None)
+        if re.search(r"\b(?:vera|another|different|change|maath\w*)\s+(?:offer|discount)\b|வேற\s*ஆஃபர்", q, re.I) \
+                and (mf and mf.pending or getattr(self, "_last_media_dish", None) or (getattr(self, "ctx", None) or {}).get("dish")):
+            return None
+        if re.search(r"\b(?:vera|another|different|change|maath\w*)\s+(?:offer|discount)\b|வேற\s*ஆஃபர்", q, re.I) \
+                and (mf and mf.pending or getattr(self, "_last_media_dish", None) or (getattr(self, "ctx", None) or {}).get("dish")):
+            return None
         if self.hr and self.hr.pending and (self.hr.pending.data or {}).get("queue"):
             return None                      # multi-person HR queue: "venam" drops only the current person
         at_own_no = has_confirm or bool(mf and (mf.awaiting_yes_no or (mf.pending and mf.pending.get("waiting", "").startswith("add_"))))
@@ -2432,6 +2447,22 @@ class Secretary:
                 lg = L.TA if L.TAMIL_SCRIPT_RE.search(typed_q0) else self._talk_lang(question)
             self.last_lang = lg
             return H.help_text(lg, self.role)
+        if re.search(r"\b(?:vera|another|different|change|maath\w*)\s+(?:offer|discount)\b|வேற\s*ஆஃபர்", question, re.I) \
+                and self.role in C.MEDIA_ROLES and getattr(self, "media_flow", None):
+            mf = self.media_flow
+            dish = (mf.pending.get("dish") if mf.pending else None) or getattr(self, "_last_media_dish", None) \
+                or (getattr(self, "ctx", None) or {}).get("dish") or getattr(self, "_advice_dish", None)
+            kind = (mf.pending.get("kind") if mf.pending else None) or "poster"
+            if dish:
+                mf.pending = {"dish": dish, "kind": kind, "waiting": "offer"}
+                lg = getattr(self, "_force_lang", None)
+                if lg not in (L.EN, L.TA, L.TANGLISH):
+                    lg = L.TA if L.TAMIL_SCRIPT_RE.search(typed_q0) else self._talk_lang(question)
+                self.last_lang = lg
+                return _t3(lg,
+                           f"Sure, what other offer should we put for {dish}? (Example: 20% Off, Buy 1 Get 1, Rs.50 Off)",
+                           f"சரி, {dish}-க்கு வேற என்ன ஆஃபர் போடலாம்? (உதா: 20% Off, Buy 1 Get 1, Rs.50 Off)",
+                           f"Sari, {dish}-ku vera enna offer podalam? (Example: 20% Off, Buy 1 Get 1, Rs.50 Off)")
         # "yen arun leave?", "overall business eppadi poguthu?": the agent brain picks read-only tools, reads the
         # rows (reasons / notes too) and answers from them only; a "why" with no recorded reason says so honestly
         if not self._busy() and self._brain_wanted(question):

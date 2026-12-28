@@ -21,6 +21,7 @@ import pymysql
 
 import config as C
 import language as L
+import tanglish_normalizer
 from hr_editor import _money, _t, parse_date
 
 EN, TA, TG = L.EN, L.TA, L.TANGLISH
@@ -172,6 +173,7 @@ class OfferEditor:
         return d if d and d >= today else None
 
     def _value(self, text: str) -> tuple[str | None, float | None]:
+        text = tanglish_normalizer.spoken_offer(text)       # "duventti parsand" -> "20 percent"
         m = PERCENT.search(text)
         if m and m.group(1):
             return "percentage", float(m.group(1))

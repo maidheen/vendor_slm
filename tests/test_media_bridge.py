@@ -40,6 +40,7 @@ def make_secretary(role: str, vendor_id: int = 2) -> S.Secretary:
     sec.conn, sec.schema, sec.columns, sec.history = None, "", {}, []
     sec.menu = sec.hr = sec.offer = None
     sec.last_answer = None
+    sec.convo, sec.last_dish, sec.media_flow, sec._last_error = [], None, None, None
     return sec
 
 

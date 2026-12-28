@@ -724,3 +724,43 @@ def fix_voice_words(text: str) -> str:
         t = rx.sub(rep, t)
     t = tamil_sound_fix(t)
     return re.sub(r"\s{2,}", " ", t).strip()
+
+
+# ---------------------------------------------------------------- spoken offers
+# The mic writes English offer words in Tamil script or by sound: "டுவெண்ட்டி பர்சன்ட்", "duventti parsand of",
+# "பை ஒன் கெட் ஒன்", "அம்பது ரூபாய் ஆஃப்". spoken_offer() turns them into "20 percent off", "buy 1 get 1", "50 rupees off".
+_NUM_WORDS = [
+    (r"(?:twenty|tw?wenty|duvent+i|tuvent+i|டுவெண்ட்டி|டுவெண்டி|ட்வெண்டி|ட்வென்டி|டுவென்டி)\s*(?:five|faiv|ஃபைவ்|பைவ்)", "25"),
+    (r"(?:fifteen|fiftee?n|ஃபிஃப்டீன்|பிப்டீன்|ஃபிப்டீன்)", "15"),
+    (r"(?:twenty|tw?wenty|duvent+i|tuvent+i|டுவெண்ட்டி|டுவெண்டி|ட்வெண்டி|ட்வென்டி|டுவென்டி)", "20"),
+    (r"(?:thirty|therti|thert+i|தேர்ட்டி|தர்ட்டி|தேர்டி)", "30"),
+    (r"(?:forty|fourty|ஃபோர்ட்டி|போர்ட்டி)", "40"),
+    (r"(?:fifty|fifti|ஃபிஃப்டி|பிஃப்டி|பிப்டி|ஃபிப்டி|ambathu|ambadhu|அம்பது|ஐம்பது)", "50"),
+    (r"(?:ten|டென்|pathu|paththu|பத்து)", "10"),
+    (r"(?:irubathu|irupathu|இருபது)", "20"),
+    (r"(?:muppathu|முப்பது)", "30"),
+    (r"(?:five|ஃபைவ்|அஞ்சு)", "5"),
+    (r"(?:one|ஒன்|ஒண்ணு|onnu)", "1"),
+    (r"(?:two|டூ|ரெண்டு)", "2"),
+]
+_UNIT = r"(?=\s*(?:%|percent\w*|per\s*cent|pa?r?s[ae]n\w*|பர்ச\S*|பெர்ச\S*|சதவீத\S*|rs\b|rupees?|roobai|rubai|rupa\w*|ரூபாய்\S*|ரூ|off|of\b|ஆஃப்|ஆப்|get|கெட்|free|ஃப்ரீ|\d))"
+_NUM_RX = [(re.compile(rf"(?<![\w\u0B80-\u0BFF]){p}(?![\w\u0B80-\u0BFF]){_UNIT}", re.I), n) for p, n in _NUM_WORDS]
+_SPOKEN_OFFER = [(re.compile(a, re.I), b) for a, b in [
+    (r"(?:பை|buy|bai)\s*(?:one|ஒன்|ஒண்ணு|1)\s*(?:கெட்|get|ket)\s*(?:one|ஒன்|ஒண்ணு|1)(?:\s*(?:ஃப்ரீ|ப்ரீ|free))?", "buy 1 get 1"),
+    (r"(?:பை|buy|bai)\s*(\d+)\s*(?:கெட்|get|ket)\s*(\d+)(?:\s*(?:ஃப்ரீ|ப்ரீ|free))?", r"buy \1 get \2"),
+    (r"(?:ஒண்ணு|ஒன்னு|onnu|1)\s*(?:வாங்கினா|வாங்குனா|vaanginaa?|vaangunaa?)\s*(?:ஒண்ணு|ஒன்னு|onnu|1)\s*(?:ஃப்ரீ|ப்ரீ|இலவசம்|free)", "buy 1 get 1"),
+    (r"பர்சன்டேஜ்|பர்சன்ட்|பர்சென்ட்|பெர்சன்ட்|parsand\w*|parsent\w*", "percent"),
+    (r"ரூபாய்|roobai|rubai", "rupees"),
+    (r"ஆஃப்|ஆப்(?![\u0B80-\u0BFF])", "off"),
+]]
+
+
+def spoken_offer(text: str) -> str:
+    """Spoken offer words -> plain ones the offer parsers read ("duventti parsand of" -> "20 percent off")."""
+    t = text or ""
+    for _ in range(2):                       # "buy one get one": both numbers, then the buy/get rule
+        for rx, n in _NUM_RX:
+            t = rx.sub(n, t)
+    for rx, rep in _SPOKEN_OFFER:
+        t = rx.sub(rep, t)
+    return re.sub(r"\b(\d+)\s+percent\s+of\b\.?", r"\1 percent off", t, flags=re.I)

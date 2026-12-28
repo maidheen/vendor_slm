@@ -637,7 +637,7 @@ _FILLER = re.compile(
 def parse_offer(text: str) -> dict | None:
     """The offer in a message: {"discount": 20.0} for a percentage, {"offer_text": "BUY 1 GET 1"} for anything else
     ("Rs.50 off" -> "RS.50 OFF", "bogo" / "1+1" -> "BUY 1 GET 1", "combo" -> "COMBO OFFER"); None when there is none."""
-    t = text or ""
+    t = tanglish_normalizer.spoken_offer(text or "")
     m = BUY_GET.search(t)
     if m:
         return {"discount": None, "offer_text": f"BUY {m.group(1)} GET {m.group(2)}"}
@@ -668,6 +668,26 @@ def _dish_from(text: str) -> str:
     dish = re.sub(r"(?:\s+\d{3,6}(?:\.\d+)?)+$", "", dish).strip(" -")   # a stray price ("... 600"); "Chicken 65" stays
     dish = tanglish_normalizer.clean_dish_name(dish)
     return dish.title() if dish.islower() else dish
+
+
+# Answers to "poster or video?" as the mic writes them: "rendume", "போத்தும்", "bo path", "posdarum", "farsd poster", "veediyo"
+_SPOKEN_BOTH = re.compile(r"\b(?:rend[ua]m\w*|randum\w*|irandum\w*|both\w*|bo\s*th|bo\s*path|boath|pos[dt]ar(?:um|u?m)\b|"
+                          r"posterum|videovum|1\s*(?:&|and|,|\+)\s*2)\b|ரெண்டும்|இரண்டும்|போத்|போ\s*பாத்|போஸ்டரும்|வீடியோவும்", re.I)
+_SPOKEN_VIDEO = re.compile(r"\b(?:vee?di?y?o\w*|vidiyo\w*|2nd|second|rendavathu)\b|வீடியோ|விடியோ|இரண்டாவது|ரெண்டாவது", re.I)
+_SPOKEN_POSTER = re.compile(r"\b(?:pos[dt]h?ar\w*|poostar|1st|first|farsd|farst|muthal\w*)\b|போஸ்டர்|முதல்", re.I)
+
+
+def spoken_kind(text: str) -> str | None:
+    """The answer to "poster or video?" only: plain words first, then the mic's spellings."""
+    t = text or ""
+    if _SPOKEN_BOTH.search(t) or (_SPOKEN_POSTER.search(t) and _SPOKEN_VIDEO.search(t)):
+        return "both"
+    k = _kind_in(t)
+    if k:
+        return k
+    if _SPOKEN_VIDEO.search(t):
+        return "video"
+    return "poster" if _SPOKEN_POSTER.search(t) else None
 
 
 def _kind_in(text: str) -> str | None:
@@ -1014,7 +1034,7 @@ class OfferMediaFlow:
         if not p.get("kind"):
             k = _kind_in(text)
             if waiting == "kind":
-                k = k or ({"1": "poster", "2": "video"}.get(text.strip().rstrip(".")))
+                k = spoken_kind(text) or ({"1": "poster", "2": "video"}.get(text.strip().rstrip(".")))
                 if not k and APP_OFFER.fullmatch(text.strip()):
                     dish, self.pending = p.get("dish"), None
                     return {"app_offer": dish}

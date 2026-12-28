@@ -570,6 +570,7 @@ def _wants_list(text: str) -> bool:
 
 # ======================================================================= extended vendor / HR questions
 HELP = _rx(r"\b(help|what\s+(?:questions?\s+)?can\s+(?:i|you)\s+ask|what (all )?can you (do|tell|answer)|what do you do|what all can i ask|"
+           r"(?:now\s+)?i\s+(?:have\s+)?got\s+(?:any\s+)?questions?|"
            r"enna ellam kek\w*|enna lam kek\w*|ennalam kek\w*|enna enna kek\w*|enna kekkalam|enna panna mudiyum|enna ellam panna mudiyum|"
            r"nee enna pannuv\w*|unnala enna panna mudiyum|"
            r"enna help pannuva|enna (ellam |lam )?theriyum|enna therinjukkalam|options|features|"
@@ -695,7 +696,7 @@ SHORT_LIST = re.compile(r"\s*(?:(?:show|list|display|kaattu|kaatu|give)\s+(?:me\
                         rf"(?:\s+{_CAT_WORD})?|(?:show\s+)?(?P<b>[^\W\d_]+(?:\s+[^\W\d_]+)?)\s+(?:{_CAT_WORD}\s+)?list"
                         r"(?:\s+(?:kaattu|kaatu|sollu|tha|kudu|pannu))?)[\s?.!]*", re.I)
 HAVE_DISH = _rx(r"\b(irukk?a|irukk?aa|irukk?u\s*thaane?|is there|do (we|i) have|have we got|available ah|kidaikkuma)\b|இருக்கா|கிடைக்குமா")
-WALKIN = _rx(r"\b(walk.?ins?|walked in|nerla vandh\w*|direct ah vandh\w*)\b|நேரில்|வாக்[\s-]?இன்")
+WALKIN = _rx(r"\b(walk.?ins?|walked in|dine.?in|nerla vandh\w*|nera vandh\w*|nera vanth\w*|direct ah vandh\w*)\b|நேரில்|நேரா\s*வந்து|வாக்[\s-]?இன்")
 DIRECTIONS = _rx(r"\b(directions?|route|map)\b")
 SHARES = _rx(r"\b(shares?|shared)\b|பகிர")
 

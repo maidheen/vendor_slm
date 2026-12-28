@@ -640,6 +640,9 @@ _VOICE_WORDS = [
     (r"\bshow\s+aal\s+list\b", "show all list"),
     (r"\b(?:onkitta|unkiita|un\s+kitta)\b", "unkitta"),
     (r"\b(?:kekealm|kekalm|kekkalam|kekkanum|kekanum)\b", "kekalam"),
+    (r"\bnera\s+van[td]hu\s+(?:saaptavanga|saptivgaa|saapduvaanga|saapdavanga|saptavanga)\b", "walkin"),
+    (r"\bdine[\s-]?in\b", "walkin"),
+    (r"\bethunai\b", "ethanai"),
     (r"\blisd\w*laam\b|\blist\w*laam\b|\blistellaam\b", "list ellaam"),
     (r"\blisd\w*|\blistt\w*|\blistai\w*|\blistu\b|\blistum\b", "list"),
     (r"\bkaami(?:nga|ngo|ga)?\b(?=\s*(?:enakku|enaku|ennaku|da|di|pa|pls|please|boss|bro)?\s*[.!?]*\s*$)", "kaattu"),
@@ -689,6 +692,10 @@ _VOICE_TA = [
     (r"லீவ்(?![\u0B80-\u0BFF])", "லீவ்"),
     (r"வீடியோ\s*எப்படி\s*கிரியேட்\s*பண்ணலாம்\??", "offer video create pannu"),
     (r"வீடியோவும்\s*கிரியேட்\s*பண்ணு", "offer video create pannu"),
+    (r"சாப்பிடுவாங்க", "சாப்பிட்டவங்க"),
+    (r"எத்தனை\s*பேருக்கா", "எத்தனை பேரு"),
+    (r"(?:நீங்க\s+)?நேரா\s*வந்து\s*சாப்பிட்டவங்க\S*", "நேரில்"),
+    (r"ஆன்லைன்ல\s*ஆர்டர்\s*பண்ணவங்க\S*", "ஆன்லைன் ஆர்டர்"),
 ]
 _VOICE_TA_RX = [(re.compile(p), r) for p, r in _VOICE_TA]
 

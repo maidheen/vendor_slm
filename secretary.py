@@ -2927,6 +2927,14 @@ class Secretary:
                 r"\W*(?:briefing(?:\s+kodu)?|inniku\s+ep+a?di\s+irukku\w*|epdi\s+irukku\w*)\W*", question or "", re.I):
             lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
             return self.briefing(lang)
+        if re.fullmatch(r"\s*call\.?\s*", question or "", re.I):
+            lang = getattr(self, "last_lang", L.EN)
+            if self.role == "secretary":
+                return _t3(lang,
+                           "Hello! I'm your Personal Secretary. How can I help you today?",
+                           "வணக்கம்! நான் உங்கள் Personal Secretary. என்ன உதவி வேண்டும் சொல்லுங்கள்?",
+                           "Vanakkam boss! Naan unga Personal Secretary. Enna help venum sollunga?")
+            return smalltalk.reply("hi", self.role, lang, L.ROLE_NAMES[self.role][lang], nicknames.get(self.vendor_id, self.role))
         k = smalltalk.kind(question)
         if k:
             lang = self._talk_lang(question)

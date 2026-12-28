@@ -1045,6 +1045,12 @@ def activity(cur, lang: str, kind: str, mode: str, cond: str | None, label: str,
         return head + ". " + _t(lang, "Customer names cannot be shown (privacy).", "வாடிக்கையாளர் பெயர்களை காட்ட முடியாது (privacy).",
                                 "Customer peyar kaatta mudiyadhu (privacy).")
     if not n or mode == "count":
+        if kind == "walkin" and not cond:
+            cb, ct = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status IN ('paid','success') AND order_source = 'counter'")[0]
+            if int(cb):
+                return head + _t(lang, f" (dine-in/counter bills: {int(cb)}, Rs.{_money(ct)}).",
+                                 f" (கவுண்டர் பில்கள்: {int(cb)}, ரூ.{_money(ct)}).",
+                                 f" (dine-in/counter bills: {int(cb)}, Rs.{_money(ct)}).")
         return head + "."
     if mode == "last":
         at = _rows(cur, f"SELECT MAX(created_at) {where}")[0][0]

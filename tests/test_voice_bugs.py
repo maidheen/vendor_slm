@@ -656,6 +656,41 @@ class TestDemoSentences(unittest.TestCase):
             self.assertIsNone(mkt_c.switch_to, f"{cq}: {ca}")
             self.assertRegex(ca, r"பிரச்சார பகுப்பாய்வு|Campaign analytics|views|பார்வைகள்", f"{cq}: {ca}")
 
+    def test_accounts_walkins_online_call_and_questions(self):
+        # 1. Walk-ins in Tanglish & noisy Tamil script
+        for wq in ("nera vandhu saaptavanga ethanai peru",
+                   "nera vanthu saptivgaa ethanai peru",
+                   "நீங்க நேரா வந்து சாப்பிடுவாங்க எத்தனை பேருக்கா",
+                   "dine-in ethanai peru"):
+            acc = self.S(2, "accounting")
+            ans = acc.ask(wq)
+            self.assertIsNone(acc.switch_to, f"{wq}: {ans}")
+            self.assertRegex(ans, r"walk-ins|நேரில்|வந்தவர்கள்", f"{wq}: {ans}")
+
+        # 2. Online orders in Tanglish & Tamil script
+        for oq in ("online la order pannavanga ethanai peru",
+                   "online la order pannvangaa ethunai peru",
+                   "ஆன்லைன்ல ஆர்டர் பண்ணவங்க எத்தனை பேரு",
+                   "ஆன்லைன் ஆர்டர் எத்தனை"):
+            acc = self.S(2, "accounting")
+            ans = acc.ask(oq)
+            self.assertIsNone(acc.switch_to, f"{oq}: {ans}")
+            self.assertRegex(ans, r"online \(QR\) orders|ஆன்லைன் \(QR\) ஆர்டர்கள்", f"{oq}: {ans}")
+
+        # 3. Standalone "Call." -> friendly greeting (not HR handoff)
+        for role in ("accounting", "secretary", "hr", "admin", "marketing"):
+            s = self.S(2, role)
+            c_ans = s.ask("Call.")
+            self.assertIsNone(s.switch_to, f"{role}: {c_ans}")
+            self.assertRegex(c_ans, r"Hello|Vanakkam|வணக்கம்|help|listening", f"{role}: {c_ans}")
+
+        # 4. "Now I got any questions!" -> HELP across all 5 tabs
+        for role in ("accounting", "secretary", "hr", "admin", "marketing"):
+            s = self.S(2, role)
+            h_ans = s.ask("Now I got any questions!")
+            self.assertIsNone(s.switch_to, f"{role}: {h_ans}")
+            self.assertRegex(h_ans, r"You can ask|Ivlo ellam kekkalam|நீங்கள் இவற்றைக் கேட்கலாம்", f"{role}: {h_ans}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -215,8 +215,54 @@ def bare_hour(text: str) -> tuple[int, int] | None:
     return (h + 12 if 1 <= h <= 7 else h % 12 if h == 12 and False else h, mi)
 
 
+_SPOKEN_SALARY_WORDS = [
+    (r"\b(?:only|mattum)\b|ஒன்லி|மட்டும்", " "),
+    (r"இருபதாயிரம்|இருபது\s*ஆயிரம்", "20000"),
+    (r"பதினைந்தாயிரம்|பதினைந்து\s*ஆயிரம்", "15000"),
+    (r"பத்தாயிரம்|பத்து\s*ஆயிரம்", "10000"),
+    (r"பன்னிரண்டாயிரம்|பன்னிரண்டு\s*ஆயிரம்", "12000"),
+    (r"முப்பதாயிரம்|முப்பது\s*ஆயிரம்", "30000"),
+    (r"நாற்பதாயிரம்|நாற்பது\s*ஆயிரம்", "40000"),
+    (r"ஐம்பதாயிரம்|ஐம்பது\s*ஆயிரம்", "50000"),
+    (r"ஐயாயிரம்|ஐந்து\s*ஆயிரம்", "5000"),
+    (r"(?:twenty|டுவெண்ட்டி|டுவெண்டி|ட்வெண்டி|ட்வென்டி|டுவென்டி)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)", "20000"),
+    (r"(?:fifteen|ஃபிஃப்டீன்|ஃபிப்டீன்|பிப்டீன்)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)", "15000"),
+    (r"(?:twelve|ட்வெல்வ்)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)", "12000"),
+    (r"(?:ten|டென்)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)", "10000"),
+    (r"(?:thirty|தேர்ட்டி|தர்ட்டி|தேர்டி)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)", "30000"),
+    (r"(?:forty|ஃபோர்ட்டி|போர்ட்டி)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)", "40000"),
+    (r"(?:fifty|ஃபிஃப்டி|ஃபிப்டி|பிப்டி|பிஃப்டி)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)", "50000"),
+    (r"(?:five|ஃபைவ்)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)", "5000"),
+    (r"(\d{1,3})\s*(?:தவுசண்ட்|தவுசன்ட்|தௌசண்ட்|ஆயிரம்)", r"\1k"),
+]
+
+_ROLE_VOICE_MAP = [
+    (re.compile(r"ட்வீட்ட\S*|வெட்ட\S*|வெயிட்ட\S*|வெய்ட்ட\S*|\b(?:waiter|weter|vetter)\b", re.I), "Waiter"),
+    (re.compile(r"குக்\S*|சமையல்\S*|\b(?:cook|chef|master)\b", re.I), "Cook"),
+    (re.compile(r"கேஷியர்\S*|காஷியர்\S*|\bcashier\b", re.I), "Cashier"),
+    (re.compile(r"மேனேஜர்\S*|மெனேஜர்\S*|\bmanager\b", re.I), "Manager"),
+    (re.compile(r"கிளீனர்\S*|\bcleaner\b", re.I), "Cleaner"),
+    (re.compile(r"ஹெல்பர்\S*|\bhelper\b", re.I), "Helper"),
+    (re.compile(r"டெலிவரி\S*|\bdelivery\b", re.I), "Delivery"),
+]
+
+
+def _normalize_job_role(text: str) -> str | None:
+    for rx, role in _ROLE_VOICE_MAP:
+        if rx.search(text or ""):
+            return role
+    return None
+
+
+def _spoken_salary_numbers(text: str) -> str:
+    t = text or ""
+    for pat, rep in _SPOKEN_SALARY_WORDS:
+        t = re.sub(pat, rep, t, flags=re.I)
+    return t
+
+
 def parse_salary(text: str) -> tuple[float | None, str | None]:
-    t = PHONE.sub(" ", text)
+    t = PHONE.sub(" ", _spoken_salary_numbers(text))
     t = re.sub(r"\b20\d\d-\d{1,2}-\d{1,2}\b|\b\d{1,2}(st|nd|rd|th)\b|\b\d{1,2}[/.-]\d{1,2}([/.-]\d{2,4})?\b|\b\d{1,2}(:\d{2})?\s*(am|pm|mani\w*)\b", " ", t, flags=re.I)
     kind = next((k for k, rx in SALARY_TYPES if re.search(rx, t, re.I)), None)
     m = re.search(r"(?:rs\.?|₹|salary|sambalam|சம்பளம்)\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?\b|\b(\d[\d,]{2,}(?:\.\d+)?)\s*(k)?\b|\b(\d{1,3})\s*k\b", t, re.I)
@@ -233,6 +279,27 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9஀-௿ ]", " ", (s or "").lower())
 
 
+_TA_CHAR_LATIN = {
+    "அ": "a", "ஆ": "aa", "இ": "i", "ஈ": "ee", "உ": "u", "ஊ": "oo", "எ": "e", "ஏ": "e", "ஐ": "ai", "ஒ": "o", "ஓ": "o", "ஔ": "au",
+    "க": "k", "ங": "ng", "ச": "s", "ஜ": "j", "ஞ": "nj", "ட": "t", "ண": "n", "த": "th", "ந": "n", "ன": "n",
+    "ப": "p", "ம": "m", "ய": "y", "ர": "r", "ற": "r", "ல": "l", "ள": "l", "ழ": "zh", "வ": "v", "ஷ": "sh", "ஸ": "s", "ஹ": "h",
+    "ா": "a", "ி": "i", "ீ": "ee", "ு": "u", "ூ": "oo", "ெ": "e", "ே": "e", "ை": "ai", "ொ": "o", "ோ": "o", "ௌ": "au", "்": "",
+}
+
+
+def _ta_word_to_latin(w: str) -> str:
+    out = []
+    for i, ch in enumerate(w):
+        if ch in _TA_CHAR_LATIN:
+            val = _TA_CHAR_LATIN[ch]
+            if val and ch not in "அஆஇஈஉஊஎஏஐஒஓஔாிீுூெேைொோௌ்":
+                nxt = w[i + 1] if i + 1 < len(w) else ""
+                if nxt not in "ாிீுூெேைொோௌ்":
+                    val += "a"
+            out.append(val)
+    return "".join(out)
+
+
 def _name_in(text: str, names: list[str]) -> list[str]:
     """Names (from the vendor's own people) mentioned in the text: whole words, small typos allowed.
     A Tamil case ending is cut first: "Arunukku" / "Arunoda" -> "Arun"."""
@@ -240,6 +307,8 @@ def _name_in(text: str, names: list[str]) -> list[str]:
     own = {w for n in names if n for w in _norm(n).split() if len(w) >= 3}
     text = tanglish_normalizer.split_suffixes(text, own)
     words = _norm(text).split()
+    if re.search(r"[\u0B80-\u0BFF]", text):
+        words = words + [_ta_word_to_latin(w) for w in words if re.search(r"[\u0B80-\u0BFF]", w)]
     found, exact_words, fuzzy = [], set(), {}
 
     def exact(w, p):
@@ -480,6 +549,11 @@ class HrEditor:
         hire_count = self._hire_count(text, lang)
         if hire_count:
             return hire_count
+        if re.search(r"\b(cancel|remove|delete|clear)\b|கேன்சல்|ரத்து", text, re.I) \
+                and (LEAVE.search(text) or re.search(r"\b(today|inniku|attendance|present)\b|இன்னைக்கு|வந்திருக்கா", text, re.I)):
+            cancelled = self._start_leave_cancel(text, lang)
+            if cancelled:
+                return cancelled
         if LEAVE.search(text) and not any(rx.search(text) for rx in (INTERVIEW, HIRE, LAYOFF, SHORTLIST, REJECT, CANDIDATE, JOB)):
             return self._start_leave(text, lang)
         phone = PHONE.search(text)
@@ -1185,6 +1259,28 @@ class HrEditor:
         d["staff"] = rows[0]
         return self._advance(lang)
 
+    def _start_leave_cancel(self, text: str, lang: str) -> str | None:
+        staff = [x for x in self._staff() if not x.get("laid_off")]
+        names = _name_in(text, [x["name"] for x in staff])
+        if not names:
+            return None
+        s = next((x for x in staff if x["name"] == names[0]), None)
+        if not s:
+            return None
+        d = parse_date(text) or _today()
+        row = (self._rows("SELECT id, is_leave, check_in FROM attendance WHERE staff_id = %s AND vendor_id = %s AND attendance_date = %s",
+                          (s["id"], self.vendor_id, d)) or [None])[0]
+        if row and row["is_leave"]:
+            self.pending = Pending(action="leave_cancel", data={"staff": s, "date": d, "att_id": row["id"]}, waiting="confirm")
+            return self._confirm_text(lang)
+        if row and row["check_in"]:
+            return _t(lang, f"{s['name']} has already checked in on {d:%d %b %Y} and is not on leave.",
+                      f"{s['name']} {d:%d %b %Y} அன்று ஏற்கனவே வருகை பதிவு செய்துள்ளார்; விடுப்பில் இல்லை.",
+                      f"{s['name']} {d:%d %b %Y} ku already check-in pannirukkaanga; leave la illa.")
+        return _t(lang, f"{s['name']} is not marked on leave on {d:%d %b %Y}, so there is no leave to cancel.",
+                  f"{s['name']} {d:%d %b %Y} அன்று விடுப்பில் இல்லை; கேன்சல் செய்ய எதுவும் இல்லை.",
+                  f"{s['name']} {d:%d %b %Y} ku leave la illa; cancel panna onnum illa.")
+
     def _advance_leave(self, lang: str) -> str | None:
         p, d = self.pending, self.pending.data
         s = d["staff"]
@@ -1276,7 +1372,7 @@ class HrEditor:
     def _reply_job_create(self, text: str, lang: str) -> str:
         p, d = self.pending, self.pending.data
         if p.waiting == "jrole":
-            r = " ".join(w.title() for w in re.findall(r"[^\W\d_]+", text) if w.lower() not in JOB_STOP)[:150]
+            r = _normalize_job_role(text) or " ".join(w.title() for w in re.findall(r"[^\W\d_]+", text) if w.lower() not in JOB_STOP)[:150]
             if not r:
                 return _t(lang, "Please say the role, for example Cook.", "வேலையின் பெயரைச் சொல்லுங்கள்.", "Role peru sollunga, udharanam Cook.")
             d["jrole"] = r
@@ -1741,6 +1837,11 @@ class HrEditor:
             return _t(lang, f"Please confirm: mark {s['name']} ({s['role']}) on leave on {d['date']:%d %b %Y}. Reason: {why}.",
                       f"உறுதி செய்யுங்கள்: {s['name']} ({s['role']}) - {d['date']:%d %b %Y} விடுப்பு. காரணம்: {why}.",
                       f"Confirm pannunga: {s['name']} ({s['role']}) ku {d['date']:%d %b %Y} leave podanum. Kaaranam: {why}.") + warn
+        if p.action == "leave_cancel":
+            s = d["staff"]
+            return _t(lang, f"Please confirm: cancel leave for {s['name']} ({s['role']}) on {d['date']:%d %b %Y}.",
+                      f"உறுதி செய்யுங்கள்: {s['name']} ({s['role']}) - {d['date']:%d %b %Y} விடுப்பை ரத்து செய்யவா?",
+                      f"Confirm pannunga: {s['name']} ({s['role']}) ku {d['date']:%d %b %Y} leave ah cancel pannava?")
         if p.action == "job_create":
             pay = f"Rs.{_money(d['amount'])} {kinds[d['kind']][li]}"
             jt = {"full_time": ("full time", "முழு நேரம்", "full time"), "part_time": ("part time", "பகுதி நேரம்", "part time")}[d["jtype"]][li]
@@ -1832,6 +1933,8 @@ class HrEditor:
                                     (s["id"], v, s["staff_type"], d["date"], timings, d.get("reason")))
                     if n not in (1, 2):
                         raise RuntimeError(f"expected 1 row, changed {n}")
+                elif p.action == "leave_cancel":
+                    one("UPDATE attendance SET is_leave = 0, leave_reason = NULL WHERE id = %s AND vendor_id = %s", (d["att_id"], v))
                 elif p.action == "job_create":
                     one("INSERT INTO hiring_posts (vendor_id, job_role, salary, salary_type, vacancies, job_type, job_city, is_jobavailable) "
                         "VALUES (%s, %s, %s, %s, %s, %s, %s, 1)",
@@ -1854,6 +1957,10 @@ class HrEditor:
             return _t(lang, f"Done. {d['staff']['name']} is marked on leave on {d['date']:%d %b %Y}.",
                       f"முடிந்தது. {d['staff']['name']} {d['date']:%d %b %Y} விடுப்பு என குறிக்கப்பட்டது.",
                       f"Mudinjuduchu. {d['staff']['name']} ku {d['date']:%d %b %Y} leave pottaachu.")
+        if p.action == "leave_cancel":
+            return _t(lang, f"Done. Leave cancelled for {d['staff']['name']} on {d['date']:%d %b %Y}.",
+                      f"முடிந்தது. {d['staff']['name']} ({d['date']:%d %b %Y}) விடுப்பு ரத்து செய்யப்பட்டது.",
+                      f"Mudinjuduchu. {d['staff']['name']} ku {d['date']:%d %b %Y} leave cancel panniyachu.")
         if p.action == "job_create":
             return _t(lang, f"Done. Your {d['jrole']} job post is live ({d['vacancies']} people). Candidates can now apply.",
                       f"முடிந்தது. உங்கள் {d['jrole']} வேலைப் பதிவு வெளியானது ({d['vacancies']} பேர்).",

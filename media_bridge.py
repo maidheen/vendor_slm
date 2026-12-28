@@ -583,7 +583,8 @@ class MediaBridge:
 
 
 # ---------------------------------------------------------------- chat command parsing
-MEDIA_WORD = re.compile(r"\b(?P<video>videos?|reels?|promo\s+video|ad\s+video)\b|(?P<poster>\bposters?\b|\bbanners?\b)|"
+MEDIA_WORD = re.compile(r"\b(?P<video>videos?|reels?|promo\s+video|ad\s+video|v[ie]{1,2}d[iey]{1,2}y?o\w*)\b|"
+                        r"(?P<poster>\bposters?\b|\bbanners?\b|\bpos[dt]h?ar\w*\b)|"
                         r"(?P<ta_video>வீடியோ)|(?P<ta_poster>போஸ்டர்)", re.I)
 MAKE_WORD = re.compile(r"\b(create|make|generate|design|prepare|build|podu|podunga|pottu|pannu|pannunga|ready|"
                        r"podanum|podalam|podalaam|pannanum|podaanum|podunum|"
@@ -612,6 +613,7 @@ _FILLER = re.compile(
     r"kudu|kudunga|send|podanum|poda|a|an|the|for|of|on|with|in|to|me|my|please|pls|oru|ku|kku|kum|ukku|la|le|"
     r"kuu|kkuu|ukkuu|uku|oda|odu|aa|"
     r"offer|offers|off|discount|thallupadi|thalupadi|thallubadi|tallupadi|kazhivu|deal|poster|posters|banner|banners|video|videos|reel|reels|promo|promotional|ad|advert|"
+    r"v[ie]{1,2}d[iey]{1,2}y?o\w*|pos[dt]h?ar\w*|adhu|athu|"
     r"tamil|english|tanglish|format|portrait|square|story|stories|status|vertical|language|nga|da|ah|um|and|new|"
     r"free|flat|ah|dhaan|than|um|both|rendum|also|plus|"
     # talk around the request: "ippo ennukuu panipuri video create panni tha" -> "panipuri"
@@ -630,7 +632,9 @@ _FILLER = re.compile(
     r"podalaam\w*|podalam\w*|podala|pottaa|potta|pottal|pottaal|poduvom\w*|podava|podanuma|podunga|"
     r"pannalaam\w*|pannalam\w*|pannuvom\w*|pannava|pannanuma|seyyalaam\w*|seyyalam\w*|kodunga|kudukkalaam\w*|"
     r"start|again|innoru|another|vera|puthusa|puthu|pudhu|pudhusa|eppadi|irukkum|irukum|nalla|idea|"
-    r"sari|seri|ok|okay|yes|aama|illa|ithai|idhai|ithu|idhu|let'?s|lets|shall|we|can|i|want|need)\b|"
+    r"sari|seri|ok|okay|yes|aama|illa|ithai|idhai|ithu|idhu|let'?s|lets|shall|we|can|i|want|need|"
+    r"un|sonnen|solren|thara|nakkuval|vanthu|vandhu|"
+    r"munnoorup\w*|iranoonrup\w*|iranoorup\w*|naanoorup\w*|ainoorup\w*|noorup\w*)\b|"
     r"9\s*:\s*16|"
     r"வீடியோ|போஸ்டர்|ஆஃபர்|தமிழ்|உருவாக்கு\S*|போடு\S*|க்கு|[?.!,:;]", re.I)
 
@@ -647,6 +651,12 @@ def parse_offer(text: str) -> dict | None:
     m = PERCENT.search(t)
     if m and 0 < float(m.group(1)) <= 70:
         return {"discount": float(m.group(1)), "offer_text": None}
+    # price-drop offer: "300 rupees adhu 200 rupees" / "300 to 200" -> RS.100 OFF
+    drop = re.search(r"\b(\d{2,5})\s*(?:rs\.?|rupees?|₹)?\s*(?:adhu|athu|to|->|from|la\s*irundhu|irundhu|was)\s*(?:rs\.?|rupees?|₹)?\s*(\d{2,5})\s*(?:rs\.?|rupees?|₹)\b", t, re.I)
+    if drop:
+        old_p, new_p = int(drop.group(1)), int(drop.group(2))
+        if old_p > new_p > 0:
+            return {"discount": None, "offer_text": f"RS.{old_p - new_p} OFF"}
     m = FLAT.search(t)
     if m:
         return {"discount": None, "offer_text": f"RS.{m.group(1) or m.group(2)} OFF"}
@@ -693,8 +703,8 @@ def spoken_kind(text: str) -> str | None:
 
 def _kind_in(text: str) -> str | None:
     """"poster" / "video" / "both" ("poster and video", "rendum", "both") / None."""
-    poster_word = re.search(r"\b(posters?|banners?)\b|போஸ்டர்", text or "", re.I)
-    video_word = re.search(r"\b(videos?|promo\s+video|ad\s+video)\b|வீடியோ", text or "", re.I)
+    poster_word = re.search(r"\b(posters?|banners?|pos[dt]h?ar\w*)\b|போஸ்டர்", text or "", re.I)
+    video_word = re.search(r"\b(videos?|promo\s+video|ad\s+video|v[ie]{1,2}d[iey]{1,2}y?o\w*)\b|வீடியோ", text or "", re.I)
     reel_word = re.search(r"\breels?\b", text or "", re.I)
     if (poster_word and video_word) or re.search(r"\b(both|rendum|rendu\s*m|randum|irandum)\b|இரண்டும்", text or "", re.I):
         return "both"
@@ -1084,6 +1094,8 @@ class OfferMediaFlow:
                     p["dish"], p["options"] = p["options"][i], []
                     return self._next(lang)
                 return {"text": self._options_text(lang, again=True)}
+            if not p.get("options") and pick_option(text, 5) is not None:
+                return {"text": self._ask("dish", lang)}
             name = _dish_from(text)
             if name:
                 out = self._take_dish(name, lang)

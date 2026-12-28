@@ -1882,6 +1882,23 @@ class Secretary:
             conversation.remember(self.convo, question, answer)
         return answer
 
+    _REPEAT_RE = re.compile(
+        r"\W*(?:(?:please|konjam|bro|boss|sir|naan|naa|na|நான்)\s+)*"
+        r"(?:repeat(?:\s+(?:that|it|last\s+answer|pannu\w*|that\s+again))?|say\s+(?:that|it)\s+again|"
+        r"thirumba\s+sollu\w*|marubadiyum\s+sollu\w*|innoru\s+thadava\s+sollu\w*|"
+        r"(?:(?:கேட்டத|கிடல|சொன்னத|அத|இத)\s+)?(?:திரும்ப|மறுபடியும்)\s*சொல்லு\S*)\W*", re.I)
+
+    def _repeat_last(self, question: str) -> str | None:
+        if not self._busy() and self._REPEAT_RE.fullmatch(question or ""):
+            if self.convo:
+                return self.convo[-1][1]
+            lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
+            self.last_lang = lang
+            return _t3(lang, "You haven't asked anything yet.",
+                       "நீங்கள் இன்னும் எதுவும் கேட்கவில்லை.",
+                       "Neenga innum edhuvum kekkala boss.")
+        return None
+
     _HELP_ASK_RE = re.compile(r"\b(help|enna\s+(?:ellam\s+|lam\s+)?kek\w*|what\s+can\s+i\s+ask|enna\s+panna\s+mudiyum)\b|"
                               r"உதவி|என்ன\s*(?:வெல்லாம்|எல்லாம்|லாம்)?\s*கேட்க\S*|என்னெல்லாம்\s*கேட்க\S*",
                               re.I)
@@ -2219,6 +2236,9 @@ class Secretary:
         question = tanglish_normalizer.fix_voice_words((question or "").strip())   # "redi" -> "ready", "சேலை" -> sales
         if not question:
             return L.msg(f"clarify_{self.role}", getattr(self, "last_lang", L.EN))
+        rep = self._repeat_last(question)
+        if rep is not None:
+            return rep
         # Personal Secretary: Tanglish typed / spoken in Tamil script ("சிக்கன் பிரியாணிக்கு 20% ஆஃபர் போடு") is read as the
         # Latin Tanglish the rules know ("chicken biryani ku 20% offer podu"); the answer stays in Tamil. Plain Tamil
         # (no English word in it) is left as it is - it is understood natively.
@@ -2962,9 +2982,27 @@ class Secretary:
             # "illa offer video venum" at "which one?": a poster / video now, not the app offer
             moved_on = moved_on or bool(media_bridge._kind_in(tanglish_normalizer.fix_voice_words(question)))
             if moved_on:
+                d_off = getattr(self.offer.pending, "data", {}) or {}
+                tgt = d_off.get("target")
+                if isinstance(tgt, dict) and tgt.get("name"):
+                    self._last_offer_info = {
+                        "dish": tgt["name"],
+                        "discount": float(d_off["value"]) if d_off.get("otype") == "percentage" and d_off.get("value") else None,
+                        "offer_text": f"RS.{int(float(d_off['value']))} OFF" if d_off.get("otype") == "fixed" and d_off.get("value") else None,
+                    }
                 self.offer.cancel()
             else:
-                return self.offer.reply(question, lang)
+                res_off = self.offer.reply(question, lang)
+                if getattr(self.offer, "pending", None):
+                    d_off = self.offer.pending.data or {}
+                    tgt = d_off.get("target")
+                    if isinstance(tgt, dict) and tgt.get("name"):
+                        self._last_offer_info = {
+                            "dish": tgt["name"],
+                            "discount": float(d_off["value"]) if d_off.get("otype") == "percentage" and d_off.get("value") else None,
+                            "offer_text": f"RS.{int(float(d_off['value']))} OFF" if d_off.get("otype") == "fixed" and d_off.get("value") else None,
+                        }
+                return res_off
 
         # an unfinished offer poster / video (waiting for the dish, poster-or-video, the offer)
         mf = getattr(self, "media_flow", None)
@@ -3090,6 +3128,13 @@ class Secretary:
             return idea
         media_cmd = media_bridge.parse_media_command(question) if self.vendor_id is not None else None
         if media_cmd:
+            if not media_cmd.get("dish") and re.search(r"\b(sonnen|solren|ketten|kettaen)\b", question, re.I) \
+                    and getattr(self, "_last_offer_info", None):
+                info = self._last_offer_info
+                media_cmd["dish"] = info.get("dish") or ""
+                if media_cmd.get("discount") is None and not media_cmd.get("offer_text"):
+                    media_cmd["discount"] = info.get("discount")
+                    media_cmd["offer_text"] = info.get("offer_text")
             m_lang = L.TANGLISH if polite == L.EN and re.search(r"\b(podu|podunga|pannu|pannunga|ku|kku|venum|oru)\b",
                                                                 question, re.I) else polite
             self.last_lang = m_lang
@@ -3179,6 +3224,15 @@ class Secretary:
             started = self.offer.start(question, o_lang)
             if started:
                 self.last_lang = o_lang
+                if getattr(self.offer, "pending", None):
+                    d_off = self.offer.pending.data or {}
+                    tgt = d_off.get("target")
+                    if isinstance(tgt, dict) and tgt.get("name"):
+                        self._last_offer_info = {
+                            "dish": tgt["name"],
+                            "discount": float(d_off["value"]) if d_off.get("otype") == "percentage" and d_off.get("value") else None,
+                            "offer_text": f"RS.{int(float(d_off['value']))} OFF" if d_off.get("otype") == "fixed" and d_off.get("value") else None,
+                        }
                 return started
         staff_word = STAFF_WORD_RE.search(question)
         if self.vendor_id is not None and staff_word and not ASKING_RE.search(question):

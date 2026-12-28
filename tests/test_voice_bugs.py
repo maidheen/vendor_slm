@@ -134,6 +134,45 @@ class TestDemoSentences(unittest.TestCase):
                 self.assertIsNone(s.switch_to, f"{role}: {q}")
                 self.assertIn("நீங்கள் இவற்றைக் கேட்கலாம்:", a, f"{role}: {q}")
 
+    def test_7b_offer_hr_repeat_voice_bugs(self):
+        import media_bridge as MB, offer_editor as OE, hr_editor as HE
+        # 1) Offer video & poster routing + price-drop + never offer_editor
+        q_vid = "mutton biriyani ku 50 persandaj offer videyo create pannithaa?"
+        self.assertFalse(OE.OfferEditor.is_offer_create(q_vid))
+        cmd_vid = MB.parse_media_command(q_vid)
+        self.assertEqual(cmd_vid["kind"], "video")
+        self.assertEqual(cmd_vid["discount"], 50.0)
+        self.assertEqual(cmd_vid["dish"], "Mutton Biriyani")
+
+        q_drop = "illa enakku briyani vanthu munnoorupaa adhu iranoonrupaykku offer podanum posdar panni podu"
+        self.assertFalse(OE.OfferEditor.is_offer_create(q_drop))
+        cmd_drop = MB.parse_media_command(q_drop)
+        self.assertEqual(cmd_drop["kind"], "poster")
+        self.assertEqual(cmd_drop["offer_text"], "RS.100 OFF")
+        self.assertEqual(cmd_drop["dish"], "Briyani")
+        self.assertEqual(MB.parse_offer("munnoorupaykku")["offer_text"], "RS.300 OFF")
+
+        # 2) HR spoken salary, job role normalization, and Tamil-script leave cancel
+        self.assertEqual(HE.parse_salary("ஒன்லி டுவெண்ட்டி தவுசண்ட்")[0], 20000.0)
+        self.assertEqual(HE.parse_salary("இருபதாயிரம்")[0], 20000.0)
+        self.assertEqual(HE.parse_salary("ஃபிஃப்டீன் தவுசண்ட்")[0], 15000.0)
+        self.assertEqual(HE._normalize_job_role("ட்வீட்டருக்கு"), "Waiter")
+        self.assertEqual(HE._normalize_job_role("வெட்டருக்கு"), "Waiter")
+        self.assertEqual(HE._normalize_job_role("குக்"), "Cook")
+        self.assertEqual(HE._normalize_job_role("கேஷியர்"), "Cashier")
+        self.assertEqual(HE._normalize_job_role("மேனேஜர்"), "Manager")
+        self.assertEqual(HE._name_in("இன்னைக்கு பாத்து அருண் வந்திருக்காரா அருண் அவ்ளோ கேன்சல் போட முடியுமா", ["Arun", "Raja"]), ["Arun"])
+
+        # 3) Repeat last answer across all 5 agents
+        for role, q in (("sales", "inniku sales evlo"), ("secretary", "kadai address enna"),
+                        ("hr", "ethana staff irukanga"), ("accounting", "pending bills evlo"),
+                        ("admin", "my plan")):
+            s = self.S(2, role)
+            first = s.ask(q)
+            for rep in ("நான் கேட்டத திரும்ப சொல்லு", "நான் கிடல திரும்ப சொல்லு", "thirumba sollu", "repeat pannu", "marubadiyum sollu"):
+                self.assertEqual(s.ask(rep), first, f"{role}: {rep}")
+
+
 
 
 if __name__ == "__main__":

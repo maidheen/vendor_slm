@@ -95,7 +95,8 @@ class OfferEditor:
     def is_offer_create(text: str) -> bool:
         # a poster / video word makes it an offer POSTER / VIDEO (media_bridge), never an in-app offer
         import tanglish_normalizer
-        if re.search(r"\b(videos?|posters?|banners?|reels?)\b|வீடியோ|போஸ்டர்", tanglish_normalizer.fix_typos(text), re.I):
+        norm = tanglish_normalizer.fix_voice_words(tanglish_normalizer.fix_typos(text))
+        if re.search(r"\b(videos?|posters?|banners?|reels?|v[ie]{1,2}d[iey]{1,2}y?o\w*|pos[dt]h?ar\w*)\b|வீடியோ|போஸ்டர்", norm, re.I):
             return False
         # "chicken biryani ku 20% offer ready pannithaa?": a value and a doing word make it a request, "?" or not
         valued = bool(re.search(r"\d{1,2}\s*%|\brs\.?\s*\d|\d+\s*(?:rs|rupees?)\b|\bbuy\s*\d", text, re.I))

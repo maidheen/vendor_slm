@@ -1482,10 +1482,12 @@ class HrEditor:
                 return _t(lang, "Okay, nothing was changed.", "சரி, எதுவும் மாற்றப்படவில்லை.", "Sari, edhuvum maaththala.")
             return _t(lang, "Please answer Yes or No.", "ஆம் அல்லது இல்லை என்று சொல்லுங்கள்.", "Yes illa No nu sollunga.")
         if p.waiting == "pick":
+            from media_bridge import pick_option
             m = re.search(r"\b(\d{1,2})\b", text)
+            idx = (int(m.group(1)) - 1) if m else pick_option(text, len(p.options))
             pick = None
-            if m and 1 <= int(m.group(1)) <= len(p.options):
-                pick = p.options[int(m.group(1)) - 1]
+            if idx is not None and 0 <= idx < len(p.options):
+                pick = p.options[idx]
             else:
                 said = _norm(text)
                 hits = [r for r in p.options if _norm(r.get("job_role") or r.get("role") or "") and _norm(r.get("job_role") or r.get("role") or "") in said]

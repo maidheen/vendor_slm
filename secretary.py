@@ -1899,6 +1899,42 @@ class Secretary:
                        "Neenga innum edhuvum kekkala boss.")
         return None
 
+    _SPOKEN_CANCEL_RE = re.compile(
+        r"\b(?:cancel|stop|niruthu\w*|vendam|venam|venaam|vendaam|pannatha\w*|podatha\w*|thappa\s+purinjikitta\w*)\b|"
+        r"கேன்சல்|நிறுத்து|வேண்டாம்|வேணாம்|பண்ணாத\S*|போடாத\S*|தப்பா\s*புரிஞ்சு\S*", re.I)
+
+    def _cancel_active_flow(self, question: str) -> str | None:
+        has_confirm = bool(getattr(self, "_media_confirm", None))
+        if not (self._busy() or has_confirm):
+            return None
+        q = (question or "").strip()
+        mf = getattr(self, "media_flow", None)
+        if self.hr and self.hr.pending and (self.hr.pending.data or {}).get("queue"):
+            return None                      # multi-person HR queue: "venam" drops only the current person
+        at_own_no = has_confirm or bool(mf and (mf.awaiting_yes_no or (mf.pending and mf.pending.get("waiting", "").startswith("add_"))))
+        if at_own_no and L.NO_RE.match(q):
+            return None
+        is_cancel = (not at_own_no and bool(BARE_NO_RE.fullmatch(q))) or (
+            len(q.split()) <= 8 and bool(self._SPOKEN_CANCEL_RE.search(q))
+        )
+        if not is_cancel:
+            return None
+        if self.menu and self.menu.pending:
+            self.menu.cancel()
+        if getattr(self, "offer", None) and self.offer.pending:
+            self.offer.cancel()
+        if getattr(self, "media_flow", None) and self.media_flow.pending:
+            self.media_flow.cancel()
+        if self.hr and self.hr.pending:
+            self.hr.cancel()
+        self._media_confirm = None
+        self._action_queue = []
+        lang = L.TA if L.TAMIL_SCRIPT_RE.search(q) else self._talk_lang(q)
+        self.last_lang = lang
+        return _t3(lang, "Okay, cancelled. Nothing was created or changed.",
+                   "சரி, ரத்து செய்யப்பட்டது. எதுவும் உருவாக்கப்படவில்லை / மாற்றப்படவில்லை.",
+                   "Sari, cancel pannitten. Edhuvum create/change pannala.")
+
     _HELP_ASK_RE = re.compile(r"\b(help|enna\s+(?:ellam\s+|lam\s+)?kek\w*|what\s+can\s+i\s+ask|enna\s+panna\s+mudiyum)\b|"
                               r"உதவி|என்ன\s*(?:வெல்லாம்|எல்லாம்|லாம்)?\s*கேட்க\S*|என்னெல்லாம்\s*கேட்க\S*",
                               re.I)
@@ -2239,6 +2275,9 @@ class Secretary:
         rep = self._repeat_last(question)
         if rep is not None:
             return rep
+        cancelled = self._cancel_active_flow(question)
+        if cancelled is not None:
+            return cancelled
         # Personal Secretary: Tanglish typed / spoken in Tamil script ("சிக்கன் பிரியாணிக்கு 20% ஆஃபர் போடு") is read as the
         # Latin Tanglish the rules know ("chicken biryani ku 20% offer podu"); the answer stays in Tamil. Plain Tamil
         # (no English word in it) is left as it is - it is understood natively.

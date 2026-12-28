@@ -792,11 +792,16 @@ _RESTART = re.compile(r"\b(new|puthu\w*|pudhu\w*|vera|veru|innoru|another|again|
 
 
 _ORDINAL = [
-    (1, r"first|1st|muthal\w*|mudhal\w*|mudal\w*|modhal\w*|மொதல்\S*|முதல்\S*|onnu|ondru|ஒன்னு|ஒன்று"),
-    (2, r"second|2nd|rendaa?va\w*|irandaa?va\w*|rendu|two|ரெண்டாவது|இரண்டாவது|ரெண்டு|இரண்டு"),
-    (3, r"third|3rd|moonaa?va\w*|moonu|three|மூணாவது|மூன்றாவது|மூணு|மூன்று"),
-    (4, r"fourth|4th|naalaa?va\w*|naalu|four|நாலாவது|நான்காவது|நாலு"),
-    (5, r"fifth|5th|anjaa?va\w*|anju|five|அஞ்சாவது|ஐந்தாவது|அஞ்சு"),
+    (1, r"first|1st|muthal\w*|mudhal\w*|mudal\w*|modhal\w*|மொதல்\S*|முதல்\S*|onnu|ondru|one|ஃபர்ஸ்ட்|ஒண்ணு|ஒன்னு|ஒன்று|ஒன்"),
+    (2, r"second|2nd|rendaa?va\w*|irandaa?va\w*|rendu|irandu|two|செகண்ட்|ரெண்டாவது|இரண்டாவது|ரெண்டு|இரண்டு|டூ"),
+    (3, r"third|3rd|moonaa?va\w*|moonu|moondru|three|தேர்ட்|மூணாவது|மூன்றாவது|மூணு|மூன்று|த்ரீ"),
+    (4, r"fourth|4th|naalaa?va\w*|naalu|four|நாலாவது|நான்காவது|நாலு|ஃபோர்"),
+    (5, r"fifth|5th|anjaa?va\w*|anju|five|அஞ்சாவது|ஐந்தாவது|அஞ்சு|ஃபைவ்"),
+    (6, r"sixth|6th|aaraa?va\w*|aaru|six|ஆறாவது|ஆறு|சிக்ஸ்"),
+    (7, r"seventh|7th|ezhaa?va\w*|ezhu|seven|ஏழாவது|ஏழு|செவன்"),
+    (8, r"eighth|8th|ettaa?va\w*|ettu|eight|எட்டாவது|எட்டு|எய்ட்"),
+    (9, r"ninth|9th|onbathaa?va\w*|onbathu|nine|ஒன்பதாவது|ஒன்பது|நைன்"),
+    (10, r"tenth|10th|pathaa?va\w*|pathu|paththu|ten|பத்தாவது|பத்து|டென்"),
     (-1, r"last|kadaisi\w*|கடைசி\S*"),
 ]
 _ORDINAL_RX = [(n, re.compile(rf"(?:{p})", re.I)) for n, p in _ORDINAL]
@@ -804,7 +809,7 @@ _ORDINAL_RX = [(n, re.compile(rf"(?:{p})", re.I)) for n, p in _ORDINAL]
 _PICK_WORD = re.compile(
     r"(?:the|that|this|andha|antha|indha|intha|option|number|no|item|dish|one|adhu|athu|athe|adhe|thu|irukk\w*|"
     r"iruk\w*|ulla|venum|vendum|edu\w*|pick|select|choose|podu|pannu|ok|okay|sari|seri|please|pls|thaan|than|ah|a|"
-    r"da|bro|boss|la|le|il|vathu|vadhu|aavathu|அந்த|இந்த|அது|அதே|இருக்கிற\S*|இருக்கு\S*|இருக்கும்\S*|உள்ள|வேணும்|"
+    r"da|bro|boss|la|le|il|vathu|vadhu|aavathu|அந்த|இந்த|அது|அதே|நம்பர்|இருக்கிற\S*|இருக்கு\S*|இருக்கும்\S*|உள்ள|வேணும்|"
     r"வேண்டும்|போடு|எடு\S*|தான்|ல|டிஷ்|ஆப்ஷன்)", re.I)
 
 
@@ -1045,7 +1050,7 @@ class OfferMediaFlow:
         if not p.get("kind"):
             k = _kind_in(text)
             if waiting == "kind":
-                k = spoken_kind(text) or ({"1": "poster", "2": "video"}.get(text.strip().rstrip(".")))
+                k = spoken_kind(text) or {0: "poster", 1: "video"}.get(pick_option(text, 2))
                 if not k and APP_OFFER.fullmatch(text.strip()):
                     dish, self.pending = p.get("dish"), None
                     return {"app_offer": dish}

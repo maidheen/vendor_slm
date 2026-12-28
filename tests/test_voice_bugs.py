@@ -172,6 +172,37 @@ class TestDemoSentences(unittest.TestCase):
             for rep in ("நான் கேட்டத திரும்ப சொல்லு", "நான் கிடல திரும்ப சொல்லு", "thirumba sollu", "repeat pannu", "marubadiyum sollu"):
                 self.assertEqual(s.ask(rep), first, f"{role}: {rep}")
 
+    def test_7b_spoken_options_and_cancel(self):
+        import media_bridge as MB
+        # 1) Universal spoken option numbers 1-10
+        cases = [
+            (0, ("ஒண்ணு", "ஒன்று", "நம்பர் ஒண்ணு", "நம்பர் ஒன்", "ஒன்", "ஃபர்ஸ்ட்", "onnu", "ondru", "number onnu", "number one", "one", "first", "1st")),
+            (1, ("ரெண்டு", "இரண்டு", "நம்பர் ரெண்டு", "நம்பர் டூ", "டூ", "செகண்ட்", "rendu", "irandu", "number rendu", "number two", "two", "second", "2nd")),
+            (2, ("மூணு", "மூன்று", "நம்பர் மூணு", "நம்பர் த்ரீ", "த்ரீ", "தேர்ட்", "moonu", "moondru", "number moonu", "number three", "three", "third", "3rd")),
+            (3, ("நாலு", "naalu", "four")),
+            (4, ("அஞ்சு", "anju", "five")),
+            (5, ("ஆறு", "aaru", "six")),
+            (6, ("ஏழு", "ezhu", "seven")),
+            (7, ("எட்டு", "ettu", "eight")),
+            (8, ("ஒன்பது", "onbathu", "nine")),
+            (9, ("பத்து", "pathu", "ten")),
+        ]
+        for idx, phrases in cases:
+            for p in phrases:
+                self.assertEqual(MB.pick_option(p, 10), idx, p)
+
+        # 2) Universal spoken cancel / reject / stop guard inside active flows
+        for cancel_q in ("vendam", "venam", "வேண்டாம்", "வேணாம்", "create pannatha", "pannatha", "பண்ணாத",
+                         "podatha", "போடாத", "niruthu", "நிறுத்து", "stop", "cancel",
+                         "thappa purinjikitta", "தப்பா புரிஞ்சுகிட்ட", "illa", "illai", "இல்லை"):
+            s = self.S(2, "secretary")
+            s.ask("oru offer podu")
+            self.assertTrue(s._busy(), cancel_q)
+            ans = s.ask(cancel_q)
+            self.assertFalse(s._busy(), cancel_q)
+            self.assertRegex(ans, r"cancel|ரத்து|cancelled", cancel_q)
+
+
 
 
 

@@ -126,6 +126,7 @@ _PHONETIC_TAMIL: list[tuple[re.Pattern, str]] = [(re.compile(p), r) for p, r in 
     # "who is absent today": இன்றுக்கு யார் வரலை / இன்று யாரும் வரலேன் / எனக்கு யார வரவல்லை -> இன்று யார் வரவில்லை
     (r"(?:இன்றுக்கு|இன்னிக்கு|இன்னைக்கு|இனிக்கு|இன்று|எனக்கு)\s*(?:யாரும்|யாரை|யாரு|யார்|யார)\s*"
      r"(?:வந்து\s*)?(?:வரவில்லை|வரவல்லை|வரவில்ல|வரலேன்|வரல்ல|வரலை|வரலே|வரல)\S*", "இன்று யார் வரவில்லை"),
+    (r"(?<![\u0B80-\u0BFF])(?:மிக|இன்னிக்கு|இன்னைக்கு)\s*யாரால(?![\u0B80-\u0BFF])", "இன்று யார் வரவில்லை"),
     # "with us": நம்ம கிட்ட / நமக்கிட்ட / எங்க கிட்ட -> எங்களிடம்
     (r"(?:நம்ம|நமக்|நம|எங்க)\s*கிட்ட(?:யே)?", "எங்களிடம்"),
     # speech-to-text mishearings of the shop words (whole Tamil words only: "மசாலா" keeps its சாலா)
@@ -230,7 +231,7 @@ TA_LOANWORDS: dict[str, str] = {
     "ஜாப்": "job", "ஜாபு": "job", "டோட்டல்": "total", "ரிப்போர்ட்": "report", "அக்கவுண்ட்": "account",
     "அக்கவுன்ட்": "account", "பேங்க்": "bank", "பேலன்ஸ்": "balance", "ப்ராஃபிட்": "profit", "ப்ராபிட்": "profit",
     "டுடே": "today", "ஷோ": "show", "கேண்டிடேட்": "candidate", "கேண்டிடேட்ஸ்": "candidates",
-    "இன்டர்வியூ": "interview", "இண்டர்வியூ": "interview", "அட்டெண்டன்ஸ்": "attendance", "அட்டென்டன்ஸ்": "attendance",
+    "இன்டர்வியூ": "interview", "இண்டர்வியூ": "interview", "அட்டெண்டன்ஸ்": "attendance", "அட்டென்டன்ஸ்": "attendance", "டீடெயில்ஸ்": "details", "டீடைல்ஸ்": "details",
     "ஆட்": "add", "டெலீட்": "delete", "டிலீட்": "delete", "ரிமூவ்": "remove", "ரெமோ": "remove", "ரிமோ": "remove", "ரெமூவ்": "remove", "நீக்கு": "remove",
     "நீக்கிடு": "remove", "எடுத்துடு": "remove", "எடுத்திடு": "remove", "தூக்கிடு": "remove", "தூக்கு": "remove",
     "சப்பாத்தி": "chapathi", "சப்பாத்தியை": "chapathi", "சபாத்தி": "chapathi", "சபாத்தியை": "chapathi",
@@ -268,7 +269,7 @@ TA_COMMON: dict[str, str] = {
     "போடு": "podu", "போடுங்க": "podunga", "போடணும்": "podanum", "போட": "poda", "எனக்கு": "enakku", "எனக்": "enakku",
     "இன்னிக்கு": "inniku", "இன்னைக்கு": "inniku", "இனிக்கு": "inniku", "இனைக்கு": "inniku", "இன்று": "inniku", "இன்னிக்": "inniku", "நாளைக்கு": "naalaiku",
     "எவ்வளவு": "evlo", "எவ்ளோ": "evlo", "எவ்ளவு": "evlo", "என்ன": "enna", "எத்தனை": "ethana", "எது": "ethu",
-    "யாரு": "yaaru", "யார்": "yaaru", "காட்டு": "kaattu", "காட்டுங்க": "kaattunga", "சொல்லு": "sollu",
+    "யாரு": "yaaru", "யார்": "yaaru", "காட்டு": "kaattu", "காட்டுங்க": "kaattunga", "காமி": "kaami", "சொல்லு": "sollu", "சொல்": "sollu", "பற்றி": "pathi", "பத்தி": "pathi",
     "சொல்லுங்க": "sollunga", "ஒரு": "oru", "வேணும்": "venum", "வேண்டும்": "venum", "வேணாம்": "venaam",
     "வேண்டாம்": "venaam", "மாசம்": "maasam", "போன": "pona", "பொன": "pona", "இருக்கு": "irukku", "இருக்கா": "irukka",
     "ஆச்சு": "aachu", "கொடு": "kudu", "குடு": "kudu", "குடுங்க": "kudunga", "தா": "tha", "நான்": "naan", "நா": "naa",
@@ -647,6 +648,7 @@ _VOICE_WORDS = [
 _VOICE_WORDS_RX = [(re.compile(p, re.I), r) for p, r in _VOICE_WORDS]
 # Tamil script heard from the mic
 _VOICE_TA = [
+    (r"(?<![\u0B80-\u0BFF])(?:மிக|இன்னிக்கு|இன்னைக்கு)\s*யாரால(?![\u0B80-\u0BFF])", "இன்று யார் வரவில்லை"),
     (r"((?:எவ்வளவு|இன்னைக்கு|இன்று)\s*)சேலை", r"\1சேல்ஸ்"),
     (r"சேலை(?=\s*(?:இருக்கு|எவ்வளவு|ஆச்சு|ஆகி))", "சேல்ஸ்"),
     (r"((?:போன|இந்த|அந்த|முந்தின)\s*)மாஸ்(?!\S)", r"\1மாசம்"),

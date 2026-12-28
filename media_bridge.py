@@ -877,6 +877,7 @@ class OfferMediaFlow:
         # categories() -> the vendor's category names. Default: menu_editor.MenuEditor (menu-writer account).
         self.adder, self.categories = adder, categories
         self.pending: dict | None = None           # {"dish", "kind", "discount", "offer_text", "waiting", "options", ...}
+        self.last_offer: dict | None = None        # remembers last offer ("same offer" / "அதே ஆஃபர்")
 
     def _menu_editor(self):
         from menu_editor import MenuEditor          # lazy: menu_editor is only needed when a dish is added
@@ -1059,6 +1060,13 @@ class OfferMediaFlow:
                     return {"app_offer": dish}
             p["kind"] = k or p.get("kind")
         if waiting == "offer" and not offer_label(p):
+            if re.fullmatch(r"\W*(?:the\s+)?(?:same(?:\s+offer)?|adhe(?:\s+offer)?|athe(?:\s+offer)?|adhey(?:\s+offer)?|athey(?:\s+offer)?|அதே(?:\s*ஆஃபர்)?)\W*",
+                            text or "", re.I):
+                if self.last_offer:
+                    p.update(self.last_offer)
+                    return self._next(lang)
+                return {"text": _t(lang, "I don't have a previous offer yet. ", "முந்தைய ஆஃபர் எதுவும் இல்லை. ",
+                                   "Munnadi offer edhuvum illa. ") + self._ask("offer", lang)}
             n = re.fullmatch(r"\W*(\d{1,2})\s*(?:%|percent\w*|parsand\w*|ku)?\W*", text or "", re.I)
             if n and 1 <= int(n.group(1)) <= 90:
                 text = f"{n.group(1)}% off"            # "15" to "what offer?" = 15% off
@@ -1287,6 +1295,7 @@ class OfferMediaFlow:
                 p["waiting"] = need
                 return {"text": self._ask(need, lang)}
         p["waiting"] = "done"                              # form_data shows the completed form for this turn
+        self.last_offer = {"discount": p.get("discount"), "offer_text": p.get("offer_text")}
         return {"generate": {"kind": p["kind"], "dish": p["dish"], "discount": p.get("discount"),
                              "offer_text": p.get("offer_text"), "language": p.get("language"), "format": p.get("format")}}
 

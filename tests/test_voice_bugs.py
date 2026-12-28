@@ -238,6 +238,27 @@ class TestDemoSentences(unittest.TestCase):
             self.assertRegex(ans, r"Pannalaam|podalaama|offer", q)
             self.assertTrue(s.awaiting_confirm, q)
 
+    def test_7b_same_offer_and_tamil_hr_queries(self):
+        # 1) "same offer" / "அதே ஆஃபர்" reuses last offer in media flow
+        for same_q in ("same offer", "same", "அதே ஆஃபர்", "அதே"):
+            s = self.S(2, "secretary")
+            s.media_flow.last_offer = {"discount": None, "offer_text": "BUY 1 GET 1"}
+            s.ask("mutton biryani ku offer video podu")
+            if s.media_flow.pending and s.media_flow.pending.get("waiting") == "dish":
+                s.ask("1")
+            ans = s.ask(same_q)
+            self.assertNotIn("offer puriyala", ans.lower(), same_q)
+            self.assertIn("BUY 1 GET 1", ans, same_q)
+
+        # 2) Tamil-script staff details, possessive suffixes, and "மிக யாரால"
+        for q in ("அருண் அட்டென்டன்ஸ் டீடெயில்ஸ் காமி", "அருணோட டீடெயில்ஸ் சொல்லு", "அருணா பற்றி சொல் எனக்கு"):
+            _, a = self.ask("hr", q)
+            self.assertIn("Arun", a, q)
+            self.assertIn("வருகை", a, q)
+        _, a_abs = self.ask("hr", "மிக யாரால")
+        self.assertIn("வருகை", a_abs)
+
+
 
 
 

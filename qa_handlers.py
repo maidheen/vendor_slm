@@ -503,11 +503,17 @@ def _tamil_name(typed: str, names: list[str]) -> str | None:
         return None
     left = [w for w in L.tamil_to_english(typed).split() if L.TAMIL_SCRIPT_RE.search(w)]
     for w in left:
-        w = re.sub(r"(வுக்கு|வுடைய|வின்|ுக்கு|க்கு|ுடைய|ின்|வை|ை)[?.!,]*$", "", w.strip("?.!,"))
+        w = re.sub(r"(வுக்கு|வுடைய|வின்|ுக்கு|க்கு|ுடைய|ோட|ஓட|கிட்ட|ின்|வை|ை)[?.!,]*$", "", w.strip("?.!,"))
         for n in names:
             s = _sound(n.split()[0])
             if len(s) >= 2 and _sound(w) == s:
                 return n
+    for w in left:
+        w = re.sub(r"(வுக்கு|வுடைய|வின்|ுக்கு|க்கு|ுடைய|ோட|ஓட|கிட்ட|ின்|வை|ை)[?.!,]*$", "", w.strip("?.!,"))
+        sw = _sound(w)
+        best = max(names, key=lambda n: difflib.SequenceMatcher(None, sw, _sound(n.split()[0])).ratio(), default=None)
+        if best and len(_sound(best.split()[0])) >= 2 and difflib.SequenceMatcher(None, sw, _sound(best.split()[0])).ratio() >= 0.8:
+            return best
     return None
 
 

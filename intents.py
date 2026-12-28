@@ -645,7 +645,7 @@ PRICE_OF = _rx(r"\b(price|prices|vilai|rate|cost|evlo|how much)\b|விலை|�
 STAFF_UNPAID = _rx(r"\b(unpaid|not paid|pending|kudukkala|kudukkadha|kudukkatha|kodukala|balance)\b|கொடுக்காத|நிலுவை")
 SALARYISH = _rx(r"\b(salary|salaries|sambalam|pay|wages?|attendance|days)\b|சம்பள|வருகை")
 PERSONISH = _rx(r"\b(salary|sambalam|attendance|details?|role|days|naal|leave|vandh\w*|vanth\w*|came|present|"
-                r"absent|work\w*|velai)\b|சம்பள|வருகை|விவர|விடுப்பு|நாள்")
+                r"absent|work\w*|velai|about|pathi)\b|சம்பள|வருகை|விவர|விடுப்பு|நாள்|டீடெயில்ஸ்|டீடைல்ஸ்|அட்டென்டன்ஸ்|பற்றி|பத்தி")
 TOTAL_SALARY = _rx(r"\b(total|motham|selavu|expense|cost|overall|ellarukum)\b.*\b(salary|salaries|sambalam)\b|"
                    r"\b(salary|salaries|sambalam)\b.*\b(total|motham|selavu|expense|cost|overall)\b|மொத்த சம்பள")
 STAFF_TYPE = _rx(r"\b(own staff|ziddu staff|staff type|own vs ziddu|ziddu vs own|types? of staff)\b")

@@ -834,6 +834,8 @@ class Secretary:
                 else media_bridge.need_details_text(cmd, lang)
         mb = media_bridge.bridge()
         mf = getattr(self, "media_flow", None)
+        if mf:
+            mf.last_offer = {"discount": cmd.get("discount"), "offer_text": cmd.get("offer_text")}
         menu_name = None
         if mf and not (mf.pending and mf.pending.get("added")) and not cmd.get("on_menu"):
             try:

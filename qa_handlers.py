@@ -1924,3 +1924,81 @@ def bill_priority(cur, lang: str) -> str:
               f"- Total Pending: {cnt} bills, Rs.{_money(total_amt)}\n\n"
               f"Priority List (Adhiga amount & pazhaya date mudhal):\n" + "\n".join(lines))
 
+
+def priority_plan(cur, lang: str) -> tuple[str, str]:
+    """Personal Secretary: analyze all 4 departments and return a Top-3 Priority Action Plan + top dish for 'sari pannu'."""
+    b_cnt, b_tot = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE DATE(created_at) = CURDATE() AND payment_status IN ('paid','success')")[0]
+    pend_cnt, pend_tot = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status = 'pending'")[0]
+    att_leave = _rows(cur, "SELECT COALESCE(SUM(is_leave = 1), 0) FROM attendance WHERE attendance_date = CURDATE()")[0][0]
+    open_jobs = _rows(cur, "SELECT COUNT(*) FROM hiring_posts WHERE is_jobavailable = 1")[0][0]
+    act_offers = _rows(cur, "SELECT COUNT(*) FROM offers WHERE validity_to >= NOW()")[0][0]
+    rev_cnt, avg_rat = _rows(cur, "SELECT COUNT(*), ROUND(COALESCE(AVG(rating), 0), 2) FROM vendor_reviews WHERE is_hidden = 0")[0]
+    top_row = _rows(cur, "SELECT product_name FROM menu_items WHERE is_available = 1 ORDER BY is_bestseller DESC, id ASC LIMIT 1")
+    top_dish = top_row[0][0] if top_row else "Chicken biriyani"
+    out = _t(lang,
+             f"Top 3 Priority Action Plan:\n"
+             f"1. Marketing & Sales: Today {int(b_cnt)} bills (Rs.{_money(b_tot)}), {int(act_offers)} active offers — promote {top_dish} with a 15% Off offer poster.\n"
+             f"2. HR & Staffing: {int(att_leave)} staff on leave today, {int(open_jobs)} open job posts — review applicants or update shift coverage.\n"
+             f"3. Accounts & Reviews: Collect {int(pend_cnt)} pending bills (Rs.{_money(pend_tot)}) and reply to {int(rev_cnt)} customer reviews (avg {avg_rat}/5).\n"
+             f"Next Step: Shall I create a 15% Off offer poster for {top_dish} now? (Say 'sari pannu' or 'Yes')",
+             f"முதன்மை 3 செயல் திட்டம் (Top 3 Priority Action Plan):\n"
+             f"1. மார்க்கெட்டிங் & விற்பனை: இன்று {int(b_cnt)} பில்கள் (ரூ.{_money(b_tot)}), {int(act_offers)} செயலில் உள்ள ஆஃபர்கள் — {top_dish}-க்கு 15% ஆஃபர் போஸ்டர் போடுங்கள்.\n"
+             f"2. HR & பணியாளர்கள்: இன்று {int(att_leave)} பேர் விடுப்பு, {int(open_jobs)} காலிப் பணியிடங்கள் — விண்ணப்பதாரர்களைப் பாருங்கள்.\n"
+             f"3. கணக்கு & ரிவ்யூ: {int(pend_cnt)} நிலுவை பில்கள் (ரூ.{_money(pend_tot)}) வசூலித்து, {int(rev_cnt)} ரிவ்யூக்களுக்கு (சராசரி {avg_rat}/5) பதில் அளியுங்கள்.\n"
+             f"அடுத்த படி: {top_dish}-க்கு 15% ஆஃபர் போஸ்டர் இப்போதே உருவாக்கவா? ('sari pannu' அல்லது 'ஆம்' சொல்லுங்கள்)",
+             f"Top 3 Priority Action Plan boss:\n"
+             f"1. Marketing & Sales: Inniku {int(b_cnt)} bills (Rs.{_money(b_tot)}), {int(act_offers)} active offers — {top_dish} ku 15% Off offer poster podunga.\n"
+             f"2. HR & Staffing: Inniku {int(att_leave)} per leave, {int(open_jobs)} open jobs — applicants ah paarunga.\n"
+             f"3. Accounts & Reviews: {int(pend_cnt)} pending bills (Rs.{_money(pend_tot)}) follow-up pannunga, {int(rev_cnt)} reviews (avg {avg_rat}/5) ku reply podunga.\n"
+             f"Next Step: {top_dish} ku 15% Off offer poster ippo create pannava? ('sari pannu' illa 'Yes' sollunga)")
+    return out, top_dish
+
+
+def risk_radar(cur, lang: str) -> str:
+    """Personal Secretary: scan ziddu_db across all departments for operational risks and pair each with a fix."""
+    risks_en, risks_ta, risks_tg = [], [], []
+    b_cnt, b_tot = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE DATE(created_at) = CURDATE() AND payment_status IN ('paid','success')")[0]
+    avg_day = float(_rows(cur, "SELECT COALESCE(AVG(d_tot), 0) FROM (SELECT DATE(created_at) d, SUM(total_price) d_tot FROM bills WHERE payment_status IN ('paid','success') AND created_at >= CURDATE() - INTERVAL 7 DAY GROUP BY DATE(created_at)) t")[0][0] or 0)
+    if int(b_cnt) == 0 or (avg_day > 0 and float(b_tot) < avg_day * 0.5):
+        risks_en.append(f"Low Sales Alert: Today's sales are Rs.{_money(b_tot)} (7-day avg Rs.{_money(avg_day)}/day). Fix: Launch a 15% Off offer poster on your top dish.")
+        risks_ta.append(f"குறைந்த விற்பனை எச்சரிக்கை: இன்று ரூ.{_money(b_tot)} (7-நாள் சராசரி ரூ.{_money(avg_day)}). தீர்வு: முக்கிய உணவுக்கு 15% ஆஃபர் போஸ்டர் போடுங்கள்.")
+        risks_tg.append(f"Low Sales Alert: Inniku sales Rs.{_money(b_tot)} (7-day avg Rs.{_money(avg_day)}). Fix: Top dish ku 15% Off offer poster podunga.")
+
+    abs_rows = _rows(cur, "SELECT COALESCE(e.name, s.role), COUNT(*) AS c FROM attendance a JOIN staff s ON s.id = a.staff_id "
+                          "LEFT JOIN employees e ON e.id = s.employee_id WHERE a.is_leave = 1 AND a.attendance_date >= CURDATE() - INTERVAL 30 DAY "
+                          "GROUP BY a.staff_id, e.name, s.role HAVING COUNT(*) >= 2 ORDER BY c DESC LIMIT 3")
+    if abs_rows:
+        who = ", ".join(f"{n} ({int(c)}d)" for n, c in abs_rows)
+        risks_en.append(f"Frequent Staff Absences (30d): {who}. Fix: Check backup shift coverage in HR.")
+        risks_ta.append(f"அடிக்கடி விடுப்பு எடுப்பவர்கள் (30 நாட்கள்): {who}. தீர்வு: HR-ல் மாற்று ஷிப்ட் ஏற்பாடு செய்யுங்கள்.")
+        risks_tg.append(f"Frequent Staff Leaves (30d): {who}. Fix: HR la backup shift arrange pannunga.")
+
+    exp_cnt = int(_rows(cur, "SELECT COUNT(*) FROM offers WHERE validity_to BETWEEN NOW() AND NOW() + INTERVAL 3 DAY")[0][0] or 0)
+    act_cnt = int(_rows(cur, "SELECT COUNT(*) FROM offers WHERE validity_to >= NOW()")[0][0] or 0)
+    if exp_cnt > 0 or act_cnt == 0:
+        risks_en.append(f"Offer Gap: {exp_cnt} offers expiring within 3 days, {act_cnt} active offers. Fix: Create or renew an offer campaign.")
+        risks_ta.append(f"ஆஃபர் எச்சரிக்கை: {exp_cnt} ஆஃபர்கள் 3 நாட்களில் முடிகின்றன (செயலில்: {act_cnt}). தீர்வு: புதிய ஆஃபர் உருவாக்குங்கள்.")
+        risks_tg.append(f"Offer Alert: {exp_cnt} offers 3 naal la expire aagudhu (active: {act_cnt}). Fix: Puthu offer renew/create pannunga.")
+
+    pend_cnt, pend_tot = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status = 'pending'")[0]
+    if int(pend_cnt) > 0:
+        risks_en.append(f"Pending Bills Risk: {int(pend_cnt)} unpaid bills totaling Rs.{_money(pend_tot)}. Fix: Prioritize collecting the largest pending bill first.")
+        risks_ta.append(f"நிலுவை பில் எச்சரிக்கை: {int(pend_cnt)} பில்கள் (ரூ.{_money(pend_tot)}) நிலுவையில் உள்ளன. தீர்வு: பெரிய தொகை பில்லை முதலில் வசூலிக்கவும்.")
+        risks_tg.append(f"Pending Bills Risk: {int(pend_cnt)} pending bills (Rs.{_money(pend_tot)}). Fix: Periya pending bill ah first collect pannunga.")
+
+    bad_cnt = int(_rows(cur, "SELECT COUNT(*) FROM vendor_reviews WHERE is_hidden = 0 AND rating <= 2")[0][0] or 0)
+    if bad_cnt > 0:
+        risks_en.append(f"Negative Reviews Alert: {bad_cnt} low-rated reviews (<=2 stars). Fix: Send an empathetic apology reply in Admin Manager.")
+        risks_ta.append(f"குறைந்த மதிப்பீடு எச்சரிக்கை: {bad_cnt} மோசமான ரிவ்யூக்கள் (<=2 ஸ்டார்). தீர்வு: Admin Manager-ல் உடனே மன்னிப்புப் பதில் அனுப்புங்கள்.")
+        risks_tg.append(f"Negative Reviews Alert: {bad_cnt} low reviews (<=2 stars). Fix: Admin Manager la udane polite apology reply anuppunga.")
+
+    if not risks_en:
+        return _t(lang, "Risk Radar: All clear! No operational risks detected right now.",
+                  "ரிஸ்க் ரேடார்: எல்லாம் நன்றாக உள்ளது! எந்தப் பிரச்சனையும் இல்லை.",
+                  "Risk Radar: Ellam clear boss! Ippo endha problem-um illa.")
+    en_txt = "Risk & Anomaly Radar:\n" + _numbered(risks_en)
+    ta_txt = "ரிஸ்க் & பிரச்சனை எச்சரிக்கைகள்:\n" + _numbered(risks_ta)
+    tg_txt = "Risk & Anomaly Radar:\n" + _numbered(risks_tg)
+    return _t(lang, en_txt, ta_txt, tg_txt)
+
+

@@ -71,7 +71,8 @@ _STOCK_STATEMENT = re.compile(
     r"\s*(.+?)\s+(?:is\s+|ah\s+|now\s+|ippo\s+|inniku\s+)?"
     r"((out\s+of\s+stock|stock\s+(?:la\s+)?illa|unavailable|not\s+available|sold\s+out|finished|illa|mudinjiduchu|"
     r"mudinjiruchu|mudinjidichu|theernthuduchu|theerndhuduchu|kaali|kaali\s+aagiduchu)|"
-    r"(back\s+in\s+stock|available\s+now|now\s+available|marupadi\s+irukku|vandhuduchu|stock\s+vandhuduchu))\s*[.!]*\s*",
+    r"(back\s+in\s+stock|available\s+now|now\s+available|marupadi\s+irukku|vandhuduchu|stock\s+vandhuduchu|"
+    r"ready|ready\s+aagiduchu|stock\s+irukku|available|in\s+stock))\s*[.!]*\s*",
     re.I)
 
 
@@ -224,7 +225,7 @@ _PRICE_PATTERNS = [re.compile(p, re.I) for p in (
     rf"\b(?:price|vilai|rate)\s+{_NUM}")]
 _OUT_OF_STOCK = re.compile(r"\b(out\s+of\s+stock|unavailable|not\s+available|no\s+stock|stock\s+(la\s+)?illa\w*|"
                            r"kidaikkathu)\b|stock\s+without|ஸ்டாக்\S*\s+இல்ல\S*|கிடைக்காது", re.I)
-_IN_STOCK = re.compile(r"\b(back\s+in\s+stock|in\s+stock|available|kidaikkum)\b|கிடைக்கும்", re.I)
+_IN_STOCK = re.compile(r"\b(back\s+in\s+stock|in\s+stock|available|kidaikkum|ready)\b|கிடைக்கும்", re.I)
 _ASKING = re.compile(r"\b(how\s+many|how\s+much|evlo|ethana|count|which|what|list|show|kaattu|yaaru|when|eppo)\b|"
                      r"எத்தனை|எவ்வளவு|காட்டு", re.I)
 # without a clear verb these make it a question: "new dishes enna irukku"
@@ -512,7 +513,14 @@ class MenuEditor:
     def start(self, english: str, lang: str, original: str = "", typed: str = "") -> str | None:
         """Begin a menu change. Returns None if the message is not actually a menu change."""
         stock = self.stock_statement(typed or original or english) or self.stock_statement(english)
-        if stock:                                    # "masala dosa illa" -> "Masala Dosa out of stock"
+        if stock:                                    # "masala dosa illa" -> immediate 1-click toggle when unique
+            is_avail = stock.endswith("back in stock")
+            dish_nm = stock[: -len(" back in stock")] if is_avail else stock[: -len(" out of stock")]
+            matches, _ = self._find_items(dish_nm)
+            if len(matches) == 1:
+                self.pending = Pending(action="edit", data={"item": matches[0]["product_name"],
+                                                            "available": is_avail, "target": matches[0]})
+                return self._execute(lang)
             english = typed = original = stock
         d = self.parse_change(english, typed)
         if d is None:

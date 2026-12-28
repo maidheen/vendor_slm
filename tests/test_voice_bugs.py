@@ -442,6 +442,92 @@ class TestDemoSentences(unittest.TestCase):
         self.assertIn("Total Pending: 3 bills, Rs.4,500", out)
         self.assertIn("1. Bill #104 - Rs.2,500", out)
 
+    def test_secretary_multitask_chaining(self):
+        import secretary as sec_mod
+        q = "arun ku leave pottutu, chicken biryani ku 20% offer poster podu, appuram pending bill sollu"
+        parts = sec_mod.split_questions(q)
+        self.assertEqual(len(parts), 3, parts)
+        self.assertIn("leave", parts[0].lower())
+        self.assertIn("offer poster", parts[1].lower())
+        self.assertEqual(parts[2].lower(), "pending bill sollu")
+
+        s = self.S(2, "secretary")
+        ans = s.ask(q)
+        self.assertIn("HR Manager", ans)
+        self.assertIn("pending bill sollu", ans.lower())
+        self.assertIn("offer poster", ans.lower())
+
+    def test_secretary_priority_plan_and_sari_pannu(self):
+        import intents
+        for q in ("inniku enna pannalam?", "naalaikku enna plan?", "business growth idea sollu"):
+            spec = intents.match(q, q)
+            self.assertIsInstance(spec, tuple, q)
+            self.assertEqual(spec[1], "priority_plan", q)
+            self.assertEqual(intents.owner(spec, q), {"secretary"}, q)
+
+        s = self.S(2, "secretary")
+        ans = s.ask("inniku enna pannalam?")
+        self.assertIn("Top 3 Priority Action Plan", ans)
+        self.assertIsNotNone(s._next)
+        follow = s.ask("sari pannu")
+        self.assertNotIn("Mannikkavum", follow)
+
+    def test_secretary_risk_radar(self):
+        import intents
+        import qa_handlers as H
+        for q in ("edhavadhu problem irukka?", "alerts enna?", "risk check pannu"):
+            spec = intents.match(q, q)
+            self.assertIsInstance(spec, tuple, q)
+            self.assertEqual(spec[1], "risk_radar", q)
+            self.assertEqual(intents.owner(spec, q), {"secretary"}, q)
+
+        class FakeCur:
+            def __init__(self):
+                self.idx = 0
+                self.responses = [
+                    [(0, 0.0)],
+                    [(500.0,)],
+                    [("Arun", 3)],
+                    [(1,)],
+                    [(2,)],
+                    [(2, 1800.0)],
+                    [(1,)],
+                ]
+            def execute(self, sql, params=None):
+                self._res = self.responses[self.idx]
+                self.idx += 1
+            def fetchall(self):
+                return self._res
+
+        out = H.risk_radar(FakeCur(), "tanglish")
+        self.assertIn("Low Sales Alert", out)
+        self.assertIn("Arun (3d)", out)
+        self.assertIn("Pending Bills Risk", out)
+        self.assertIn("Negative Reviews Alert", out)
+
+    def test_one_click_menu_stock_toggle(self):
+        from menu_editor import MenuEditor
+        ed = MenuEditor(2, lambda *a, **kw: "")
+        ed._items = lambda: [{"id": 99, "product_name": "Mutton Biryani", "price": 260,
+                              "description": "", "is_available": 1, "is_bestseller": 0,
+                              "menu_category_id": 1, "category_name": "Biryani"}]
+        self.assertEqual(ed.stock_statement("mutton biryani kaali"), "Mutton Biryani out of stock")
+        self.assertEqual(ed.stock_statement("mutton biryani sold out"), "Mutton Biryani out of stock")
+        self.assertEqual(ed.stock_statement("mutton biryani ready"), "Mutton Biryani back in stock")
+
+        executed = []
+        def fake_exec(lang):
+            executed.append((ed.pending.data["item"], ed.pending.data["available"]))
+            ed.pending = None
+            return "Updated Mutton Biryani"
+        ed._execute = fake_exec
+
+        out1 = ed.start("mutton biryani sold out", "tanglish")
+        self.assertEqual(out1, "Updated Mutton Biryani")
+        out2 = ed.start("mutton biryani ready", "tanglish")
+        self.assertEqual(out2, "Updated Mutton Biryani")
+        self.assertEqual(executed, [("Mutton Biryani", False), ("Mutton Biryani", True)])
+
 
 if __name__ == "__main__":
     unittest.main()

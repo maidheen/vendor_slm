@@ -1076,6 +1076,16 @@ def special(original: str, english: str, skip=()):
                  r"இன்று\s*என்ன\s*நடந்தது|தினசரி\s*சுருக்கம்", t, re.I) and "daily_summary" not in skip \
             and not re.search(r"\bpending\s+bills?\b", t, re.I):
         return ("py", "daily_summary", {})
+    if re.search(r"\b(inniku\s+enna\s+pannalam\w*|naalaikk?u\s+enna\s+(?:plan|pannalam\w*)|today'?s?\s+action\s+plan|"
+                 r"priority\s+(?:action\s+)?plan|top\s*3\s+(?:priorit\w*|action\w*)|business\s+growth\s+idea\w*|"
+                 r"enna\s+plan\s+pannalam\w*)\b|இன்று\s*என்ன\s*பண்ணலாம்|நாளைக்கு\s*என்ன\s*பிளான்", t, re.I) \
+            and "priority_plan" not in skip:
+        return ("py", "priority_plan", {})
+    if re.search(r"\b(edhaa?vadhu\s+problem\s+irukk?a|any\s+problems?|alerts?\s+enna|risk\s+check|risk\s+radar|"
+                 r"anomal\w*|warnings?\s+enna|check\s+risks?)\b|ஏதாவது\s*பிரச்சனை\s*இருக்கா|ரிஸ்க்", t, re.I) \
+            and not re.search(r"\b(expense|bill|bills)\s+alert\b", t, re.I) \
+            and "risk_radar" not in skip:
+        return ("py", "risk_radar", {})
     if re.search(r"\b(campaign\s+analytics|campaign\s+performance|post\s+views|views?\s+and\s+likes?)\b", t, re.I) \
             and "campaign_analytics" not in skip:
         return ("py", "campaign_analytics", {})
@@ -1349,6 +1359,8 @@ ALL_ROLES = {"secretary", "hr", "admin", "marketing", "accounting"}
 HANDLER_OWNER = {
     "help": ALL_ROLES, "not_available": ALL_ROLES,
     "daily_summary": {"secretary"},
+    "priority_plan": {"secretary"},
+    "risk_radar": {"secretary"},
     "campaign_analytics": {"marketing"},
     "feedback_reply": {"admin"},
     "bill_priority": {"accounting"},

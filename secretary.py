@@ -471,7 +471,7 @@ _JOINER = re.compile(r"\s*(?:,|;|\?|\s\b(?:and|apram|appuram|aprom|apparam|aprm|
 # a piece that can stand alone: it asks something or tells me to do something
 _COMPLETE = re.compile(r"\b(evlo|evalo|evvalavu|ethana|ethanai|enna|ena|ethu|edhu|endha|entha|yaaru|yaar|yaarellam|eppo|engey|enga|irukka|iruka|"
                        r"kaattu|kattu|kaatu|sollu|sollunga|kudu|kodu|list|how|what|which|who|when|where|show|tell|give|"
-                       r"pannu\w*|pannid\w*|pannanum|podu|podunga|podanum|poda|add|remove|delete|create|maathu|maattu|set|venum|"
+                       r"pannu\w*|pannid\w*|pannanum|podu|podunga|podanum|poda|pottu\w*|add|remove|delete|create|maathu|maattu|set|venum|"
                        r"vandhuchu|vandhaanga|vandhangala|varala)\b|எத்தனை|எவ்வளவு|என்ன|யார்|எது|காட்டு|சொல்லு", re.I)
 
 
@@ -505,7 +505,8 @@ def split_inline(text: str) -> list[str]:
             merged.append(carry)
     if len(merged) < 2:
         return [text.strip()]
-    return merged
+    return [re.sub(r"^(?:and|apram|appuram|aprom|apparam|aprm|also|then|matrum)\b[\s,]*", "", m, flags=re.I).strip()
+            for m in merged if m.strip()]
 
 
 QUESTION_RE = re.compile(r"\b(yaaru|yaara|yaarai|yaar|yaarellam|how many|how much|what|which|who|when|show|list|did|was|were|count|total)\b|\?",
@@ -1503,8 +1504,13 @@ class Secretary:
                     prof = dict(self._turn["profile"] or {})
                     prof["status"] = (H._rows(cur, "SELECT status FROM vendors LIMIT 1") or [[None]])[0][0]
                     return H.profile_status(lg, prof)
-                if name in ("daily_summary", "campaign_analytics", "bill_priority"):
+                if name in ("daily_summary", "campaign_analytics", "bill_priority", "risk_radar"):
                     return getattr(H, name)(cur, lg)
+                if name == "priority_plan":
+                    out, top_dish = H.priority_plan(cur, lg)
+                    cmd = f"{top_dish} ku 15% offer poster podu"
+                    self._turn["next"] = {"role": "secretary", "idea": True, "do": {L.EN: cmd, L.TA: cmd, L.TANGLISH: cmd}}
+                    return out
                 if name == "feedback_reply":
                     return H.feedback_reply(cur, lg, kw.get("cond"))
                 if name == "salary_breakdown":
@@ -2529,6 +2535,29 @@ class Secretary:
                 self._in_several = False
             self.switch_to = None
             if writes:                               # changes: the first one now, the rest one after another
+                if self.role == "secretary":
+                    hr_writes = [w for w in writes if self._is_hr_write(w)]
+                    other_writes = [w for w in writes if w not in hr_writes]
+                    for hw in hr_writes:
+                        n += 1
+                        if hr_editor.enabled():
+                            peer = self._peer("hr")
+                            h_ans = peer.ask(hw)
+                            out.append(f"{n}. [HR Manager] {hw}\n{h_ans}")
+                        else:
+                            out.append(f"{n}. [HR Manager] {hw}\n" + _t3(
+                                lang, "Queued for HR Manager: open the HR Manager tab to confirm this staff action.",
+                                "HR மேலாளருக்கு அனுப்பப்பட்டது: இதை உறுதி செய்ய HR Manager டேப்பைப் பாருங்கள்.",
+                                "HR Manager kitta assign pannitten: idha confirm panna HR Manager tab paarunga."))
+                    if other_writes:
+                        self._action_queue = list(other_writes[1:5])
+                        first = self.ask(other_writes[0])
+                        self.switch_to = None
+                        n += 1
+                        out.append(f"{n}. {other_writes[0]}\n{first}")
+                        if self._action_queue and self._busy():
+                            out.append(self._queue_note(lang))
+                    return "\n\n".join(out)
                 self._action_queue = list(writes[1:5])
                 first = self.ask(writes[0])
                 if self.switch_to:                   # a change for another tab: say so, never do it from here
@@ -2610,6 +2639,17 @@ class Secretary:
             except Exception:
                 pass
 
+    def _is_hr_write(self, part: str) -> bool:
+        try:
+            probe = hr_editor.HrEditor(self.vendor_id)
+            probe.start(part, L.EN)
+            if probe.pending is not None:
+                return True
+        except Exception:
+            pass
+        return bool(re.search(r"\b(leave|job\s*post|layoff|shortlist|interview|hire)\b", part, re.I)
+                    and re.search(r"\b(pottu\w*|podu\w*|pannu\w*|mark|add|set)\b", part, re.I))
+
     def _is_write(self, part: str) -> bool:
         """This piece asks me to change something (a menu dish, an offer, a poster / video, an HR change)."""
         try:
@@ -2617,10 +2657,8 @@ class Secretary:
                 return True
             if media_bridge.parse_media_command(part):
                 return True
-            if getattr(self, "hr", None):            # dry run on a spare editor: does it start a step-by-step change?
-                probe = hr_editor.HrEditor(self.vendor_id)
-                probe.start(part, L.EN)
-                return probe.pending is not None
+            if getattr(self, "hr", None) or self.role == "secretary":
+                return self._is_hr_write(part)
         except Exception:
             return False
         return False

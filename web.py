@@ -299,7 +299,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 vid = int(parse_qs(urlparse(self.path).query).get("id", [""])[0])
                 sec = get_secretary("dev", vid, C.DEFAULT_ROLE)["sec"]
-                return self._send(200, {"vendor_id": vid, "vendor_name": sec.vendor_name})
+                return self._send(200, {"vendor_id": vid, "vendor_name": sec.vendor_name,
+                                        "briefing": sec.briefing()})
             except (ValueError, TypeError):
                 return self._send(404, {"error": "No vendor found with that ID."})
         if self.path.startswith("/media/video/"):

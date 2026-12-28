@@ -274,7 +274,7 @@ class TestDemoSentences(unittest.TestCase):
         for q in ("inniku enna nadandhuchu?", "daily summary sollu"):
             ans = sec.ask(q)
             self.assertIsNone(sec.switch_to, q)
-            for k in ("Sales:", "Staff:", "Hiring:", "Pending bills:", "Campaigns:"):
+            for k in ("Sales & Marketing:", "HR & Trials:", "Accounts & Pending bills:", "Menu & Feedback:"):
                 self.assertIn(k, ans, q)
 
         # 2) HR Manager: job post with shift/time + out-of-domain poster handoff to Marketing Manager
@@ -307,6 +307,43 @@ class TestDemoSentences(unittest.TestCase):
         self.assertIsNone(acc.switch_to)
         acc.ask("ethana peru order pottirukkaanga?")
         self.assertIsNone(acc.switch_to)
+
+    def test_7b_chief_of_staff_and_capability_help(self):
+        from unittest import mock
+        import media_bridge as MB
+        # 1) Proactive live briefing on load + greeting
+        sec = self.S(2, "secretary")
+        br = sec.briefing()
+        self.assertIn("live briefing", br.lower())
+        self.assertIn("(Yes / No)", br)
+        self.assertIsNotNone(sec._next)
+        for greet in ("hi", "vanakkam", "inniku epdi irukku"):
+            g_ans = sec.ask(greet)
+            self.assertIn("briefing", g_ans.lower(), greet)
+
+        # 2) One-word execution of Secretary's own suggestion ("sari pannu" / "okey podu")
+        res = {"ok": True, "text": "poster ready", "media": {"type": "poster", "url": "http://127.0.0.1:5000/output/p.png"}}
+        with mock.patch.object(MB.MediaBridge, "create_offer_poster", return_value=res):
+            exec_ans = sec.ask("sari pannu")
+        self.assertIn("poster ready", exec_ans)
+
+        # 3) Cross-department reminder digest
+        for rq in ("reminders enna?", "pending enna irukku?", "inniku enna nadandhuchu?"):
+            r_ans = sec.ask(rq)
+            self.assertIn("Sales & Marketing:", r_ans, rq)
+            self.assertIn("HR & Trials:", r_ans, rq)
+            self.assertIn("Accounts & Pending bills:", r_ans, rq)
+
+        # 4) Capability help across all 5 agent roles
+        for role in ("secretary", "hr", "admin", "marketing", "accounting"):
+            for hq in ("naa unkitta ennalam kekalam", "unkitta ennalam kekka mudiyum",
+                       "unkitta enna enna kekalam", "nee enna pannuva", "unnala enna panna mudiyum",
+                       "உன்கிட்ட என்னெல்லாம் கேட்கலாம்", "உன்கிட்ட என்ன கேட்க முடியும்"):
+                s = self.S(2, role)
+                h_ans = s.ask(hq)
+                self.assertIsNone(s.switch_to, f"{role}: {hq}")
+                self.assertRegex(h_ans, r"Ivlo ellam kekkalam|You can ask|நீங்கள் இவற்றைக் கேட்கலாம்", f"{role}: {hq}")
+
 
 
 

@@ -570,11 +570,12 @@ def _wants_list(text: str) -> bool:
 
 # ======================================================================= extended vendor / HR questions
 HELP = _rx(r"\b(help|what can (i|you) ask|what (all )?can you (do|tell|answer)|what do you do|what all can i ask|"
-           r"enna ellam kek\w*|enna lam kek\w*|enna kekkalam|enna panna mudiyum|enna ellam panna mudiyum|"
+           r"enna ellam kek\w*|enna lam kek\w*|ennalam kek\w*|enna enna kek\w*|enna kekkalam|enna panna mudiyum|enna ellam panna mudiyum|"
+           r"nee enna pannuv\w*|unnala enna panna mudiyum|"
            r"enna help pannuva|enna (ellam |lam )?theriyum|enna therinjukkalam|options|features|"
            r"(enna|edhu|ethu|what|which)\s+(\w+\s+)?(q\w*st\w*n\w*|kelvi\w*)|kek\w*\s+mudiyum\w*|kekk?a\s+mudiyum|kekalam\w*|kekkalam\w*)\b|"
            r"என்ன\s*(?:வெல்லாம்|எல்லாம்|லாம்)?\s*கேட்க\S*|என்னெல்லாம்\s*கேட்க\S*|உதவி|"
-           r"நீ\s*என்ன\s*(?:வெல்லாம்|எல்லாம்)?\s*(?:பண்ணுவ|செய்வ|பண்ண\s*முடியும்)")
+           r"நீ\s*என்ன\s*(?:வெல்லாம்|எல்லாம்)?\s*(?:பண்ணுவ|செய்வ|பண்ண\s*முடியும்)|பண்ண\s*முடியும்")
 # clearly off-topic: refused at once, never sent to the model (the model is not consistent about these)
 OFF_TOPIC = _rx(r"\b(poem|poetry|kavithai|kavidhai|joke|jokes|story|kadhai|kathai|song|paattu|paatu|movie|movies|"
                 r"padam|cricket|ipl|match score|football|weather|mazhai|news|politics|election|horoscope|"
@@ -1067,8 +1068,10 @@ def special(original: str, english: str, skip=()):
 
     if HELP.search(t) and len(original.split()) <= 10:
         return None if "help" in skip else ("py", "help", {})
-    if re.search(r"\b(daily\s+summary|today'?s?\s+summary|inniku\s+enna\s+nadandh\w*|updates?\s+enna|inniku\s+update\w*|today\s+updates?)\b|"
-                 r"இன்று\s*என்ன\s*நடந்தது|தினசரி\s*சுருக்கம்", t, re.I) and "daily_summary" not in skip:
+    if re.search(r"\b(daily\s+summary|today'?s?\s+summary|inniku\s+enna\s+nadandh\w*|updates?\s+enna|inniku\s+update\w*|today\s+updates?|"
+                 r"reminders?\s+enna|pending\s+enna\s+irukku|reminders?|follow.?ups?)\b|"
+                 r"இன்று\s*என்ன\s*நடந்தது|தினசரி\s*சுருக்கம்", t, re.I) and "daily_summary" not in skip \
+            and not re.search(r"\bpending\s+bills?\b", t, re.I):
         return ("py", "daily_summary", {})
     if re.search(r"\b(campaign\s+analytics|campaign\s+performance|post\s+views|views?\s+and\s+likes?)\b", t, re.I) \
             and "campaign_analytics" not in skip:

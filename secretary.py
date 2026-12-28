@@ -2333,7 +2333,10 @@ class Secretary:
         # the last answer ended with a suggestion ("Pending bills list kaattava?"): a plain yes runs it, a no is fine
         suggested, self._next = getattr(self, "_next", None), None
         if suggested and not self._busy() and len(question.split()) <= 4:
-            yes, no = bool(L.YES_RE.match(question)), bool(L.NO_RE.match(question))
+            yes = bool(L.YES_RE.match(question)) or bool(re.fullmatch(
+                r"\W*(?:sari|seri|ok|okay|okey|aama)\s+(?:pannu\w*|podu\w*|pannidunga|pannidu|pannalam|pannalaam|seyyalam|do\s+it)\W*|"
+                r"\W*(?:pannidunga|pannidu|pannunga)\W*", question, re.I))
+            no = bool(L.NO_RE.match(question))
             if yes and _ASKS_BACK_RE.search(question):       # "sari enna offer podalam?" asks which one: not a yes
                 yes = False
                 self._next = suggested if not self._IDEA_ASK.search(question) else None
@@ -2792,16 +2795,65 @@ class Secretary:
             lang = self.last_lang
         return lang
 
+    def briefing(self, lang: str = L.TANGLISH) -> str:
+        """Proactive Chief-of-Staff live executive briefing + 1 concrete actionable suggestion."""
+        if self.vendor_id is None:
+            return L.msg(f"greeting_{self.role}", lang)
+        try:
+            self._ensure_conn()
+            self._apply_scope()
+            with self.conn.cursor() as cur:
+                b_cnt, b_tot = H._rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price),0) FROM bills WHERE DATE(created_at)=CURDATE() AND payment_status IN ('paid','success')")[0]
+                tot_cnt, tot_amt = H._rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price),0) FROM bills WHERE payment_status IN ('paid','success')")[0]
+                pend_cnt, pend_tot = H._rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price),0) FROM bills WHERE payment_status='pending'")[0]
+                staff_cnt = H._rows(cur, "SELECT COUNT(*) FROM staff")[0][0]
+                att_p, att_l = H._rows(cur, "SELECT COALESCE(SUM(is_leave=0),0), COALESCE(SUM(is_leave=1),0) FROM attendance WHERE attendance_date=CURDATE()")[0]
+                act_offers = H._rows(cur, "SELECT COUNT(*) FROM offers WHERE validity_to >= NOW()")[0][0]
+                rev_cnt, avg_rat = H._rows(cur, "SELECT COUNT(*), ROUND(COALESCE(AVG(rating),0),2) FROM vendor_reviews WHERE is_hidden=0")[0]
+                top_row = H._rows(cur, "SELECT product_name FROM menu_items WHERE is_available=1 ORDER BY is_bestseller DESC, id ASC LIMIT 1")
+                dish = top_row[0][0] if top_row else "Chicken biriyani"
+        except Exception:
+            return L.msg(f"greeting_{self.role}", lang)
+        cmd = f"{dish} ku 15% offer poster podu"
+        self._next = {"role": "secretary", "idea": True, "lang": lang,
+                      "do": {L.EN: cmd, L.TA: cmd, L.TANGLISH: cmd}}
+        self.last_lang = lang
+        sales_txt_en = f"{int(b_cnt)} bills today (Rs.{H._money(b_tot)})" if int(b_cnt) else f"{int(tot_cnt)} total bills (Rs.{H._money(tot_amt)}), 0 today"
+        sales_txt_ta = f"இன்று {int(b_cnt)} பில்கள் (ரூ.{H._money(b_tot)})" if int(b_cnt) else f"மொத்தம் {int(tot_cnt)} பில்கள் (ரூ.{H._money(tot_amt)}), இன்று 0"
+        sales_txt_tg = f"inniku {int(b_cnt)} bills (Rs.{H._money(b_tot)})" if int(b_cnt) else f"motham {int(tot_cnt)} bills (Rs.{H._money(tot_amt)}), inniku 0"
+        return _t3(lang,
+                   f"Welcome back! Live shop briefing for {self.vendor_name}:\n"
+                   f"- Sales: {sales_txt_en} | Active offers: {int(act_offers)}\n"
+                   f"- Staff: {int(staff_cnt)} total (today: {int(att_p)} present, {int(att_l)} leave)\n"
+                   f"- Pending bills: {int(pend_cnt)} (Rs.{H._money(pend_tot)}) | Reviews: {int(rev_cnt)} ({avg_rat}/5)\n"
+                   f"Suggestion: {dish} is a great pick — shall I create a 15% Off offer poster for {dish}? (Yes / No)",
+                   f"வணக்கம்! {self.vendor_name} இன்றைய சுருக்கம்:\n"
+                   f"- விற்பனை: {sales_txt_ta} | செயலில் உள்ள ஆஃபர்கள்: {int(act_offers)}\n"
+                   f"- ஊழியர்கள்: {int(staff_cnt)} (இன்று: {int(att_p)} வருகை, {int(att_l)} விடுப்பு)\n"
+                   f"- நிலுவை பில்கள்: {int(pend_cnt)} (ரூ.{H._money(pend_tot)}) | ரிவ்யூ: {int(rev_cnt)} ({avg_rat}/5)\n"
+                   f"பரிந்துரை: {dish}-க்கு 15% ஆஃபர் போஸ்டர் போடலாமா? (ஆம் / இல்லை)",
+                   f"Vanakkam boss! {self.vendor_name} live briefing:\n"
+                   f"- Sales: {sales_txt_tg} | Active offers: {int(act_offers)}\n"
+                   f"- Staff: {int(staff_cnt)} peru (inniku: {int(att_p)} present, {int(att_l)} leave)\n"
+                   f"- Pending bills: {int(pend_cnt)} (Rs.{H._money(pend_tot)}) | Reviews: {int(rev_cnt)} ({avg_rat}/5)\n"
+                   f"Suggestion: {dish} ku 15% Off offer poster podalama? (Yes / No)")
+
     def _smalltalk(self, question: str) -> str | None:
         """'how are you' / 'enna panra' / 'எப்படி இருக்க' -> a warm reply and this manager's help. Business advice
-        ('offer pottaa eppadi irukkum', 'sales kammiya enna pannalam') -> ideas from the real sales data (Sales tab;
-        the other tabs hand the question to Sales, whose tables hold the figures)."""
+        ('offer pottaa eppadi irukkum', 'sales kammiya enna pannalam') -> ideas from the real sales data (Marketing tab;
+        the other tabs hand the question to Marketing, whose tables hold the figures)."""
         if self._busy() or self.vendor_id is None:
             return None
+        if self.role == "secretary" and re.fullmatch(
+                r"\W*(?:hi+|hello+|hey+|vanakkam|வணக்கம்|inniku\s+ep+a?di\s+irukku\w*|epdi\s+irukku\w*)\W*", question or "", re.I):
+            lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
+            return self.briefing(lang)
         k = smalltalk.kind(question)
         if k:
             lang = self._talk_lang(question)
             self.last_lang = lang
+            if self.role == "secretary" and k == "hi":
+                return self.briefing(lang)
             return smalltalk.reply(k, self.role, lang, L.ROLE_NAMES[self.role][lang], nicknames.get(self.vendor_id, self.role))
         typed = tanglish_normalizer.from_tamil_script(question)
         forced = getattr(self, "_force_lang", None)    # Tamil script read as Latin: the answer stays Tamil
@@ -2811,15 +2863,15 @@ class Secretary:
         if not (smalltalk.is_advice(question) or smalltalk.is_advice(typed)):
             return None
         bare_idea = bool(smalltalk.BARE_IDEA.search(question) or smalltalk.BARE_IDEA.search(typed))
-        if self.role != "sales" and not bare_idea and not (smalltalk.is_dish_advice(question) or smalltalk.is_dish_advice(typed)):
+        if self.role not in ("marketing", "secretary") and not bare_idea and not (smalltalk.is_dish_advice(question) or smalltalk.is_dish_advice(typed)):
             return None        # "business improve panna idea": this manager's own insight (warmth) answers it
         lang = self._talk_lang(question)
         self.last_lang = lang
-        if self.role != "sales":
-            self.switch_to, self.switch_question, self.switch_lang = "sales", question, lang
-            return _t3(lang, "Good question! For that I need your sales figures - asking your Sales Manager now.",
-                       "நல்ல கேள்வி! இதற்கு உங்கள் விற்பனை விவரங்கள் வேண்டும் - விற்பனை மேலாளரிடம் கேட்கிறேன்.",
-                       "Nalla kelvi boss! Idhukku unga sales data paakanum - Sales Manager kitta kekkuren.")
+        if self.role not in ("marketing", "secretary"):
+            self.switch_to, self.switch_question, self.switch_lang = "marketing", question, lang
+            return _t3(lang, "Good question! For that I need your sales figures - asking your Marketing Manager now.",
+                       "நல்ல கேள்வி! இதற்கு உங்கள் விற்பனை விவரங்கள் வேண்டும் - மார்க்கெட்டிங் மேலாளரிடம் கேட்கிறேன்.",
+                       "Nalla kelvi boss! Idhukku unga sales data paakanum - Marketing Manager kitta kekkuren.")
         ctx_dish = (getattr(self, "ctx", None) or {}).get("dish")
 
         def advice(lg: str):

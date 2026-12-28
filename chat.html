@@ -687,7 +687,12 @@ async function open(id) {
   if (r.error) { $('loginErr').textContent = r.error; return; }
   vendorId = r.vendor_id;
   $('who').textContent = `${r.vendor_name} · Vendor ID ${r.vendor_id}`;
-  buildTabs(); show(ROLES[0].id);
+  buildTabs();
+  if (r.briefing) {
+    const firstBot = document.querySelector('#pane-secretary .msg.bot .txt');
+    if (firstBot) firstBot.textContent = r.briefing;
+  }
+  show(ROLES[0].id);
   $('login').style.display = 'none';
 }
 

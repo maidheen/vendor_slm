@@ -1335,34 +1335,40 @@ ROLE_HELP = {
 
 
 def daily_summary(cur, lang: str) -> str:
-    """Personal Secretary: crisp executive daily summary across sales, staff, hiring, pending bills, and campaigns."""
+    """Personal Secretary: crisp executive daily summary & reminder digest across all 4 departments."""
     b_cnt, b_tot = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE DATE(created_at) = CURDATE() AND payment_status IN ('paid','success')")[0]
     pend_cnt, pend_tot = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status = 'pending'")[0]
     staff_cnt = _rows(cur, "SELECT COUNT(*) FROM staff")[0][0]
     att_pres, att_leave = _rows(cur, "SELECT COALESCE(SUM(is_leave=0),0), COALESCE(SUM(is_leave=1),0) FROM attendance WHERE attendance_date = CURDATE()")[0]
+    open_jobs = _rows(cur, "SELECT COUNT(*) FROM hiring_posts WHERE is_jobavailable = 1")[0][0]
     app_today = _rows(cur, "SELECT COUNT(*) FROM applicants WHERE DATE(created_at) = CURDATE()")[0][0]
     iv_today = _rows(cur, "SELECT COUNT(*) FROM applicants WHERE selection_status='interview' AND DATE(interview_at) = CURDATE()")[0][0]
     act_offers = _rows(cur, "SELECT COUNT(*) FROM offers WHERE validity_to >= NOW()")[0][0]
     p_views, p_likes = _rows(cur, "SELECT COALESCE(SUM(views),0), COALESCE(SUM(likes),0) FROM feed_post_metrics")[0]
+    menu_cnt = _rows(cur, "SELECT COUNT(*) FROM menu_items")[0][0]
+    rev_cnt, avg_rat = _rows(cur, "SELECT COUNT(*), ROUND(COALESCE(AVG(rating), 0), 2) FROM vendor_reviews WHERE is_hidden = 0")[0]
+    tip_en = "Tip: Run an offer poster to boost today's orders." if int(b_cnt) == 0 or int(act_offers) == 0 else "Tip: Keep sharing your active offers!"
+    tip_ta = "பரிந்துரை: இன்றைய விற்பனையை அதிகரிக்க ஒரு ஆஃபர் போஸ்டர் போடலாம்." if int(b_cnt) == 0 or int(act_offers) == 0 else "பரிந்துரை: உங்கள் ஆஃபர்களைத் தொடர்ந்து பகிருங்கள்!"
+    tip_tg = "Suggestion: Inniku sales boost panna oru offer poster podalaam." if int(b_cnt) == 0 or int(act_offers) == 0 else "Suggestion: Active offers ah share pannite irunga!"
     return _t(lang,
-              f"Today's summary:\n"
-              f"- Sales: {int(b_cnt)} bills, Rs.{_money(b_tot)}\n"
-              f"- Staff: {int(staff_cnt)} total (today: {int(att_pres)} present, {int(att_leave)} on leave)\n"
-              f"- Hiring: {int(app_today)} new applicants today, {int(iv_today)} interviews scheduled today\n"
-              f"- Pending payments: {int(pend_cnt)} bills (Rs.{_money(pend_tot)})\n"
-              f"- Campaigns: {int(act_offers)} active offers, {int(p_views)} post views, {int(p_likes)} likes",
-              f"இன்றைய சுருக்கம்:\n"
-              f"- விற்பனை: {int(b_cnt)} பில்கள், ரூ.{_money(b_tot)}\n"
-              f"- ஊழியர்கள்: மொத்தம் {int(staff_cnt)} (இன்று: {int(att_pres)} வருகை, {int(att_leave)} விடுப்பு)\n"
-              f"- பணியமர்த்தல்: இன்று {int(app_today)} விண்ணப்பங்கள், {int(iv_today)} நேர்காணல்கள்\n"
-              f"- நிலுவை பில்கள்: {int(pend_cnt)} பில்கள் (ரூ.{_money(pend_tot)})\n"
-              f"- பிரச்சாரம்: {int(act_offers)} ஆஃபர்கள், {int(p_views)} பார்வைகள், {int(p_likes)} விருப்பங்கள்",
-              f"Inniku daily summary boss:\n"
-              f"- Sales: {int(b_cnt)} bills, Rs.{_money(b_tot)}\n"
-              f"- Staff: motham {int(staff_cnt)} peru (inniku: {int(att_pres)} present, {int(att_leave)} leave)\n"
-              f"- Hiring: inniku {int(app_today)} applicants, {int(iv_today)} interviews scheduled\n"
-              f"- Pending bills: {int(pend_cnt)} bills (Rs.{_money(pend_tot)})\n"
-              f"- Campaigns: {int(act_offers)} active offers, {int(p_views)} post views, {int(p_likes)} likes")
+              f"Today's summary & reminders:\n"
+              f"- Sales & Marketing: {int(b_cnt)} bills (Rs.{_money(b_tot)}), {int(act_offers)} active offers, {int(p_views)} post views, {int(p_likes)} likes\n"
+              f"- HR & Trials: {int(staff_cnt)} staff ({int(att_pres)} present, {int(att_leave)} leave), {int(open_jobs)} open jobs, {int(app_today)} applicants today, {int(iv_today)} interviews\n"
+              f"- Accounts & Pending bills: {int(pend_cnt)} pending bills (Rs.{_money(pend_tot)})\n"
+              f"- Menu & Feedback: {int(menu_cnt)} dishes, {int(rev_cnt)} reviews (avg {avg_rat}/5)\n"
+              f"{tip_en}",
+              f"இன்றைய சுருக்கம் & நினைவூட்டல்கள்:\n"
+              f"- விற்பனை & மார்க்கெட்டிங்: {int(b_cnt)} பில்கள் (ரூ.{_money(b_tot)}), {int(act_offers)} ஆஃபர்கள், {int(p_views)} பார்வைகள், {int(p_likes)} விருப்பங்கள்\n"
+              f"- HR & நேர்காணல்: {int(staff_cnt)} ஊழியர்கள் ({int(att_pres)} வருகை, {int(att_leave)} விடுப்பு), {int(open_jobs)} காலிப் பணியிடங்கள், இன்று {int(app_today)} விண்ணப்பங்கள், {int(iv_today)} நேர்காணல்கள்\n"
+              f"- கணக்கு & நிலுவை பில்கள்: {int(pend_cnt)} நிலுவை பில்கள் (ரூ.{_money(pend_tot)})\n"
+              f"- மெனு & கருத்துகள்: {int(menu_cnt)} உணவுகள், {int(rev_cnt)} ரிவ்யூக்கள் (சராசரி {avg_rat}/5)\n"
+              f"{tip_ta}",
+              f"Inniku daily summary & reminders boss:\n"
+              f"- Sales & Marketing: {int(b_cnt)} bills (Rs.{_money(b_tot)}), {int(act_offers)} active offers, {int(p_views)} post views, {int(p_likes)} likes\n"
+              f"- HR & Trials: {int(staff_cnt)} staff ({int(att_pres)} present, {int(att_leave)} leave), {int(open_jobs)} open jobs, {int(app_today)} applicants today, {int(iv_today)} interviews\n"
+              f"- Accounts & Pending bills: {int(pend_cnt)} pending bills (Rs.{_money(pend_tot)})\n"
+              f"- Menu & Feedback: {int(menu_cnt)} dishes, {int(rev_cnt)} reviews (avg {avg_rat}/5)\n"
+              f"{tip_tg}")
 
 
 def campaign_analytics(cur, lang: str) -> str:
@@ -1383,8 +1389,12 @@ def campaign_analytics(cur, lang: str) -> str:
 def help_text(lang: str, role: str | None = None) -> str:
     if role in ROLE_HELP:
         en, ta, tg = ROLE_HELP[role]
+        note = "" if role == "secretary" else _t(
+            lang, "\n(Out-of-domain questions are automatically routed to the right manager.)",
+            "\n(மற்ற பிரிவு கேள்விகள் தானாகவே சரியான மேலாளரிடம் அனுப்பப்படும்.)",
+            "\n(Maththa department questions automatic ah right manager kitta poyidum.)")
         return _t(lang, "You can ask me things like:\n" + en, "நீங்கள் இவற்றைக் கேட்கலாம்:\n" + ta,
-                  "Ivlo ellam kekkalam:\n" + tg)
+                  "Ivlo ellam kekkalam:\n" + tg) + note
     return _t(lang,
               "You can ask me things like:\n"
               "- Sales: today's sales, this month vs last month, average bill, cash vs UPI, top selling dishes\n"

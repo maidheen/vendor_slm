@@ -352,8 +352,9 @@ _NOT_NAME = re.compile(r"^(naa|naan|nee|avan|aval|avanga|unga|enga|inniku\w*|inn
 _SUFFIX = r"(?:kk?u+|ukk?u+|ah|aa|va|ai|oda|ta|kitta)"
 # "help", "what can i ask", "vera ennalam onkitta kekalam nee ennalam pannuvaa": what this tab can do
 HELP_Q = re.compile(r"\b(help|what can (i|you) (ask|do)|what all can i ask|what do you do|kek\w*lam\w*|kekk?a\s+mudiyum\w*|"
-                    r"enn?a\s*(ellam|lam|nalam|nnalam)\s+(kek\w*|pann\w*|theriyum)|ennalam\s+(kek\w*|pann\w*)|ennenna\s+pann\w*|"
-                    r"enna\s+(ellam\s+)?panna\s+mudiyum)\b|என்ன\s*(?:வெல்லாம்|எல்லாம்|லாம்)?\s*கேட்க\S*|என்னெல்லாம்\s*கேட்க\S*|உதவி", re.I)
+                    r"enn?a\s*(ellam|lam|nalam|nnalam)\s+(kek\w*|pann\w*|theriyum)|ennalam\s+(kek\w*|pann\w*)|"
+                    r"enna\s+enna\s+kek\w*|nee\s+enna\s+pannuv\w*|unnala\s+enna\s+panna\s+mudiyum|ennenna\s+pann\w*|"
+                    r"enna\s+(ellam\s+)?panna\s+mudiyum)\b|என்ன\s*(?:வெல்லாம்|எல்லாம்|லாம்)?\s*கேட்க\S*|என்னெல்லாம்\s*கேட்க\S*|உதவி|பண்ண\s*முடியும்", re.I)
 # "okey panniralam", "sari pannu": go on with the next step (after a candidate was added)
 LETS_DO = re.compile(r"(?:(?:okey|okay|ok|k|sari|seri|super)\s*,?\s*)?(?:panniralam|panniralaam|pannalam|pannalaam|pannlam|pannu|"
                      r"pannunga|seiyalam|go ahead|let'?s do it|do it)?\s*[.!]*", re.I)

@@ -25,6 +25,7 @@ import language as L
 import qa_handlers as H
 import nicknames
 import tanglish_normalizer
+import agent_brain
 import conversation
 import warmth as W
 import smalltalk
@@ -1834,6 +1835,7 @@ class Secretary:
 
     def _log_error(self, question: str, e: Exception) -> None:
         """Full details go to a local file for fixing - never to the vendor."""
+        self._had_error = True              # this turn hit an error: no agent-brain retry on top of it
         import traceback
         from pathlib import Path
         try:
@@ -1852,6 +1854,7 @@ class Secretary:
         self._depth = depth + 1
         if depth == 0:
             self._resolved_question = None
+            self._had_error = False
         try:
             answer = self._ask_turn(question, show_sql, lang)
             if depth == 0:
@@ -1860,6 +1863,7 @@ class Secretary:
                     answer = self._understand(question, answer)
                 else:
                     answer = retried
+                answer = self._brain_on_miss(question, answer)
                 answer = self._short_follow_up_miss(question, answer)
         finally:
             self._depth = depth
@@ -2027,6 +2031,52 @@ class Secretary:
         return _t3(lang, "I can't change the shop timing from here. Open the Ziddu app -> Profile -> Business hours to change it.",
                    "கடை டைமிங்கை இங்கிருந்து மாத்த முடியாது. Ziddu ஆப் -> Profile -> Business hours-ல மாத்துங்க.",
                    "Kadai timing-ai inga irundhu maaththa mudiyaadhu boss. Ziddu app -> Profile -> Business hours la maathunga.")
+
+    def _brain_wanted(self, question: str) -> bool:
+        if self.vendor_id is None or os.getenv("SLM_AGENT_BRAIN", "1") == "0":
+            return False
+        if self.role in C.MEDIA_ROLES and self._IDEA_ASK.search(question or ""):
+            return False                         # offer ideas come from offer_ideas, with a Yes / No
+        return bool(agent_brain.WHY_RE.search(question or "") or agent_brain.OPEN_RE.search(question or "")) \
+            and model_online()
+
+    def _brain(self, question: str, typed: str | None = None) -> str | None:
+        """agent_brain.answer on this tab's vendor-scoped tables; None = the usual answer."""
+        typed = typed or question
+        lang = L.TA if L.TAMIL_SCRIPT_RE.search(typed) else (
+            self._force_lang if getattr(self, "_force_lang", None) in (L.EN, L.TA, L.TANGLISH) else self._talk_lang(typed))
+        try:
+            self._ensure_conn()
+            self._apply_scope()
+            with self.conn.cursor() as cur:
+                dishes = []
+                if "menu_items" in self.columns:
+                    cur.execute("SELECT product_name FROM menu_items")
+                    dishes = [r[0] for r in cur.fetchall() if r[0]]
+                out = agent_brain.answer(typed if L.TAMIL_SCRIPT_RE.search(typed) else question, lang, self.role,
+                                         L.ROLE_NAMES[self.role][L.EN], self.vendor_name, cur, self.columns,
+                                         self.convo, chat, dishes)
+        except Exception as e:
+            self._log_error(question, e)
+            return None
+        if out:
+            self.last_lang = lang
+            self.last_sql = "(agent brain: read-only tools)"
+        return out
+
+    def _brain_on_miss(self, question: str, answer: str) -> str:
+        """The rules said "didn't get it" to a question with this tab's own words: one try with the agent brain."""
+        if self.__dict__.pop("_had_error", False):
+            return answer                        # a database / code error: the polite apology stands
+        if self._busy() or self.switch_to or not self._missed_text(answer) or self.vendor_id is None \
+                or os.getenv("SLM_AGENT_BRAIN", "1") == "0" or not model_online():
+            return answer
+        if any(L.msg(f"refusal_{self.role}", lg).split(".")[0][:40] in answer for lg in (L.EN, L.TA, L.TANGLISH)):
+            return answer                        # off-topic ("tell me a joke"): the polite refusal stays
+        typed = tanglish_normalizer.from_tamil_script(question)
+        if not understand.ROLE_CONCEPTS.get(self.role, set()) & understand.concepts(typed):
+            return answer                        # nothing of this tab in it: the clarification stays
+        return self._brain(question) or answer
 
     def _carry_topic(self, question: str):
         """conversation.carry with this tab's dish names; ("say", reply) or ("q", question) or None."""
@@ -2274,6 +2324,13 @@ class Secretary:
                     if started:
                         self.last_lang = L.TA
                         return started
+        # "yen arun leave?", "overall business eppadi poguthu?": the agent brain picks read-only tools, reads the
+        # rows (reasons / notes too) and answers from them only; a "why" with no recorded reason says so honestly
+        if not self._busy() and self._brain_wanted(question):
+            got = self._brain(question, typed_q0)
+            if got:
+                self.__dict__.pop("_force_lang", None)
+                return got
         if conversation.FOLLOW_UP.match(question) and not self._busy():
             talk = self._converse(question)
             if talk:
@@ -3263,6 +3320,7 @@ class Secretary:
                 if attempt == 0:
                     sql = self._make_sql(english, err, sql)
         else:
+            self._had_error = True                  # the database refused: no agent-brain answer on top of it
             return L.msg(f"clarify_{self.role}", lang) + (f"\n[debug: {err}]" if show_sql else "")
         # a model-written query with a filter that found nothing: maybe the wrong column (role vs staff_type).
         # Ask once more with that hint, and use the new query only if it really finds rows.

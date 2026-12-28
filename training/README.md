@@ -46,3 +46,14 @@ always rendered from the verified figures with fixed Tamil wording.
 Back to the 1.5B model: its .gguf was deleted to save disk space, so retrain it first
 (`ZIDDU_BASE=unsloth/Qwen2.5-1.5B-Instruct-bnb-4bit ZIDDU_OUT=ziddu-vendor`), then run steps 3-4 with its files.
 Back to the glossary model: move `Modelfile.gguf` out of this folder, then `ollama create ziddu-tanglish -f Modelfile`.
+
+## 7B upgrade (Qwen2.5-7B-Instruct) - prepared, not active
+
+| File | What it is |
+|---|---|
+| `build_dataset_7b.py` | `python training\build_dataset_7b.py` -> `ziddu_tanglish_7b_train.jsonl` (35,578 rows, not in git: 22 MB). Base rows + route_voice, followup, grounded why (real reason / "record aagala"), step JSON (the exact `step_interpreter.py` prompts), reply_lock (same language), handoff, voice_fix. Fails the build on a bad row, duplicate, conflicting answer, test-suite phrase, wrong script or made-up number. |
+| `train_qwen7b_colab.py` | Free Colab T4: Unsloth 4-bit LoRA r=16, batch 2 x 8, 1 epoch (~2-2.5 h), checkpoints + adapter on Google Drive (resumes after a disconnect) -> `ziddu-tanglish-7b-q4_k_m.gguf` (~4.7 GB) |
+| `Modelfile.7b.gguf` | `ollama create ziddu-tanglish-7b -f Modelfile.7b.gguf` (try it as `SLM_MODEL=ziddu-tanglish-7b` first; `ollama create ziddu-tanglish -f Modelfile.7b.gguf` replaces the live 3B) |
+
+On this PC (no NVIDIA GPU, 16 GB RAM) the 7B runs on the CPU: it needs ~5.5 GB free RAM and answers about 2-3x
+slower than the 3B. Measure it with the tests before replacing the 3B.

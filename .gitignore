@@ -15,9 +15,13 @@ logs/
 # model weights: too big for GitHub (100 MB limit) - rebuild with training/finetune_ziddu_tanglish.py
 *.gguf
 !training/Modelfile.gguf
+!training/Modelfile.7b.gguf
 # ^ the small text Modelfile that builds ziddu-tanglish from the .gguf is kept
 *.safetensors
 training/outputs/
 
 # learned speech fixes come from a shop's own voice transcripts: kept local
 data/learned_speech_fixes.json
+
+# the 7B training set is 22 MB: rebuild it with python training\build_dataset_7b.py
+training/ziddu_tanglish_7b_train.jsonl

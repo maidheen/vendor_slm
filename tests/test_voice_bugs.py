@@ -222,6 +222,23 @@ class TestDemoSentences(unittest.TestCase):
         self.assertIn("20%", a3)
         self.assertIn("Biryani", a3)
 
+    def test_7b_generic_offer_and_idea_requests(self):
+        # 1) Generic media/offer request without dish name -> asks which dish + lists menu options
+        s1 = self.S(2, "secretary")
+        a1 = s1.ask("sari offer video create panni thaa")
+        self.assertNotIn("menu la illa", a1.lower())
+        self.assertRegex(a1, r"Endha dish|Which dish")
+        self.assertIn("1. ", a1)
+
+        # 2) Offer / poster idea requests -> smart data-backed suggestion, never "menu la illa"
+        for q in ("offer poster enna podlamanu sollu", "enna offer podalam"):
+            s = self.S(2, "secretary")
+            ans = s.ask(q)
+            self.assertNotIn("menu la illa", ans.lower(), q)
+            self.assertRegex(ans, r"Pannalaam|podalaama|offer", q)
+            self.assertTrue(s.awaiting_confirm, q)
+
+
 
 
 

@@ -633,7 +633,8 @@ _FILLER = re.compile(
     r"pannalaam\w*|pannalam\w*|pannuvom\w*|pannava|pannanuma|seyyalaam\w*|seyyalam\w*|kodunga|kudukkalaam\w*|"
     r"start|again|innoru|another|vera|puthusa|puthu|pudhu|pudhusa|eppadi|irukkum|irukum|nalla|idea|"
     r"sari|seri|ok|okay|yes|aama|illa|ithai|idhai|ithu|idhu|let'?s|lets|shall|we|can|i|want|need|"
-    r"un|sonnen|solren|thara|nakkuval|vanthu|vandhu|"
+    r"un|sonnen|solren|thara|nakkuval|vanthu|vandhu|kurthu|kudutha|kuduthu|enna|ena|sollu|sollunga|sollura|solra|"
+    r"podlam\w*|podlamanu|podlama|"
     r"munnoorup\w*|iranoonrup\w*|iranoorup\w*|naanoorup\w*|ainoorup\w*|noorup\w*)\b|"
     r"9\s*:\s*16|"
     r"வீடியோ|போஸ்டர்|ஆஃபர்|தமிழ்|உருவாக்கு\S*|போடு\S*|க்கு|[?.!,:;]", re.I)
@@ -1074,7 +1075,7 @@ class OfferMediaFlow:
                 p.update(offer)
         if re.search(r"9\s*:\s*16|\b(vertical|reels?|story|stories|status)\b", text or "", re.I):
             p["format"] = "9:16"
-        if waiting == "dish" and OFFER_TYPE_ONLY.fullmatch(text or "") and not p.get("options"):
+        if waiting == "dish" and OFFER_TYPE_ONLY.fullmatch(text or ""):
             # "fixed" / "percentage" as the answer to "which dish?": an offer in the app, typed the old way
             self.pending = None
             return {"app_offer": None, "offer_type_reply": text.strip()}
@@ -1297,9 +1298,19 @@ class OfferMediaFlow:
         if need == "dish":
             what = {"poster": ("poster", "போஸ்டர்", "poster"), "video": ("offer video", "ஆஃபர் வீடியோ", "offer video")}.get(
                 p.get("kind") or "", ("offer", "ஆஃபர்", "offer"))
+            opts_text = ""
+            if not p.get("options") and self.vendor_id is not None:
+                try:
+                    rows = self.mb.menu_items(self.vendor_id) or []
+                    names = [r["product_name"] for r in rows if r.get("product_name")][:5]
+                    if names:
+                        p["options"] = names
+                        opts_text = "\n" + "\n".join(f"{i}. {n}" for i, n in enumerate(names, 1))
+                except Exception:
+                    pass
             return _t(lang, f"Sure! Which dish from your menu do you want the {what[0]} for? (Example: Chicken Biryani)",
                       f"சரி! எந்த உணவுக்கு {what[1]} வேண்டும்? (உதாரணம்: Chicken Biryani)",
-                      f"Sari! Endha dish ku {what[2]} podanum? (Example: Chicken Biryani)") + hint
+                      f"Sari! Endha dish ku {what[2]} podanum? (Example: Chicken Biryani)") + opts_text + hint
         if need == "kind":
             return _t(lang, f"Should I create a Poster or an Offer Video for {dish}?\n1. Poster\n2. Offer Video\n"
                             "(Both? Reply \"both\". Only an offer in the app, without poster / video? Reply 3.)",

@@ -2713,7 +2713,7 @@ class Secretary:
     # "offer create pannalaamaa?", "aidiyaa kudu", "enna offer podalaam", "vera idea": the Secretary suggests ONE offer
     # from its own data (menu + offers) and waits for Yes / No. Yes -> the offer poster flow for that dish.
     _IDEA_ASK = re.compile(
-        r"\b(?:offers?|promo\w*|posters?|videos?|discount)\b.*\b(?:pannalaam\w*|pannalam\w*|podalaam\w*|podalam\w*|"
+        r"\b(?:offers?|promo\w*|posters?|videos?|discount)\b.*\b(?:pannalaam\w*|pannalam\w*|podalaam\w*|podalam\w*|podlam\w*|podlamanu|podlama|"
         r"create\s+pannalaam\w*|seyyalaam\w*|idea\w*|aidiy\w*|suggest\w*|enna\s+pannalaam)|"
         r"\b(?:offer|promo|poster|video)\s+(?:idea|aidiy\w*|suggestion|yosanai)\w*\s*(?:kudu|kodu|sollu|tha|thaa|venum|kudunga|sollunga)?\b|"
         r"\b(?:shall|should|can)\s+(?:i|we)\s+(?:create|make|put|run|start)\s+(?:an?\s+|some\s+)?(?:new\s+)?(?:offer|promo|poster|video)|"

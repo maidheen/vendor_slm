@@ -588,6 +588,8 @@ MEDIA_WORD = re.compile(r"\b(?P<video>videos?|reels?|promo\s+video|ad\s+video|v[
                         r"(?P<ta_video>வீடியோ)|(?P<ta_poster>போஸ்டர்)", re.I)
 MAKE_WORD = re.compile(r"\b(create|make|generate|design|prepare|build|podu|podunga|pottu|pannu|pannunga|ready|"
                        r"podanum|podalam|podalaam|pannanum|podaanum|podunum|"
+                       r"panriyaa?|pannriyaa?|pannuraa?|panra|pannra|pannuvingala|podriyaa?|poduraa?|poduvingala|"
+                       r"thariyaa?|tharriyaa?|tharuvingala|kudriyaa?|"
                        r"venum|vendum|kudu|kudunga|kodu|kodunga|send)\b|உருவாக்கு|செய்|போடு|கொடு|வேண்டும்", re.I)
 # "percent" as the mic writes it: "pasttej", "parsandejnu", "persent", "பர்சென்ட்"
 PCT_WORD = (r"%|percent\w*|per\s*cent|p[aeiou]?r?s?[a-z]{0,3}?(?:cent|sent|sant|sand|tej|tage|tej)\w*|"
@@ -634,6 +636,8 @@ _FILLER = re.compile(
     r"start|again|innoru|another|vera|puthusa|puthu|pudhu|pudhusa|eppadi|irukkum|irukum|nalla|idea|"
     r"sari|seri|ok|okay|yes|aama|illa|ithai|idhai|ithu|idhu|let'?s|lets|shall|we|can|i|want|need|"
     r"un|sonnen|solren|thara|nakkuval|vanthu|vandhu|kurthu|kudutha|kuduthu|enna|ena|sollu|sollunga|sollura|solra|"
+    r"panriyaa?|pannriyaa?|pannuraa?|panra|pannra|pannuvingala|pannalama|podriyaa?|poduraa?|poduvingala|podalama|"
+    r"thariyaa?|tharriyaa?|tharuvingala|kudriyaa?|solriyaa?|machan|di|or|"
     r"podlam\w*|podlamanu|podlama|"
     r"munnoorup\w*|iranoonrup\w*|iranoorup\w*|naanoorup\w*|ainoorup\w*|noorup\w*)\b|"
     r"9\s*:\s*16|"
@@ -673,11 +677,15 @@ def offer_label(cmd: dict) -> str | None:
     return f"{_pct(cmd['discount'])} OFF" if cmd.get("discount") is not None else None
 
 
+_CASUAL_VERB_END = re.compile(r"(?:riyaa?|uraa?|uvingala|alama|udiyuma|thaa|podu|pannu)$", re.I)
+
+
 def _dish_from(text: str) -> str:
     """The dish name only: offer, price ("at 600", "for Rs.600", "₹600"), poster / video and filler words go."""
     t = PRICE_CLAUSE.sub(" ", text or "")
     dish = re.sub(r"\s+", " ", _FILLER.sub(" ", t))
     dish = re.sub(r"(?:\s+\d{3,6}(?:\.\d+)?)+$", "", dish).strip(" -")   # a stray price ("... 600"); "Chicken 65" stays
+    dish = " ".join(w for w in dish.split() if not _CASUAL_VERB_END.search(w))
     dish = tanglish_normalizer.clean_dish_name(dish)
     return dish.title() if dish.islower() else dish
 
@@ -1159,6 +1167,8 @@ class OfferMediaFlow:
         if len(names) > 1:
             p["options"], p["waiting"] = names[:8], "dish"
             return {"text": self._options_text(lang)}
+        if _CASUAL_VERB_END.search(name.strip()):
+            return {"text": self._ask("dish", lang)}
         return self._offer_add(name, lang)
 
     # -------------------------------------------------------- not on the menu: add it, then make the media
@@ -1305,7 +1315,8 @@ class OfferMediaFlow:
         hint = ("\n" + _t(lang, "(Type \"cancel\" any time to stop.)", "(நிறுத்த \"cancel\" என்று அனுப்பவும்.)",
                           "(Stop panna \"cancel\" nu type pannunga.)")) if p.get("first") else ""
         if need == "dish":
-            what = {"poster": ("poster", "போஸ்டர்", "poster"), "video": ("offer video", "ஆஃபர் வீடியோ", "offer video")}.get(
+            what = {"poster": ("poster", "போஸ்டர்", "poster"), "video": ("offer video", "ஆஃபர் வீடியோ", "offer video"),
+                    "both": ("poster & video", "போஸ்டர் & வீடியோ", "poster & video")}.get(
                 p.get("kind") or "", ("offer", "ஆஃபர்", "offer"))
             opts_text = ""
             if not p.get("options") and self.vendor_id is not None:

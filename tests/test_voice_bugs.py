@@ -258,6 +258,16 @@ class TestDemoSentences(unittest.TestCase):
         _, a_abs = self.ask("hr", "மிக யாரால")
         self.assertIn("வருகை", a_abs)
 
+    def test_7b_casual_tamil_verbs_never_dish(self):
+        for q in ("offer video poster create panriyaa?", "offer video and poster create pannuraa", "poster podriyaa da?"):
+            s = self.S(2, "secretary")
+            ans = s.ask(q)
+            self.assertNotIn("menu la illa", ans.lower(), q)
+            self.assertNotIn("menuvil illai", ans.lower(), q)
+            self.assertRegex(ans, r"Endha dish|Which dish", q)
+            self.assertIn("1. ", ans, q)
+
+
 
 
 

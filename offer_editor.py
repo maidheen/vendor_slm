@@ -46,7 +46,9 @@ MONTH_END = re.compile(r"\b(month\s+end|end\s+of\s+(the\s+)?month|maasa?\s+kadai
 STOP = {"oru", "a", "an", "the", "offer", "offers", "discount", "podu", "podanum", "create", "add", "new", "pudhu", "set",
         "ku", "kku", "ukku", "ah", "la", "kuu", "kkuu", "ukkuu", "uku", "oda", "odu", "le", "um", "aa", "for", "on", "to", "of", "venum", "pannu", "pannunga", "please", "pls", "item",
         "items", "dish", "dishes", "menu", "percent", "rs", "off", "kudu", "kudunga", "flat", "fixed", "today", "inniku",
-        "naalaiku", "tomorrow", "till", "until", "varai", "varaikkum", "valid", "days", "day", "naal", "week", "vaaram"}
+        "naalaiku", "tomorrow", "till", "until", "varai", "varaikkum", "valid", "days", "day", "naal", "week", "vaaram",
+        "panriya", "panriyaa", "pannriya", "pannriyaa", "pannuraa", "panra", "pannra", "podriya", "podriyaa", "poduraa",
+        "thariya", "thariyaa", "tharriya", "tharriyaa", "machan", "da", "bro", "boss", "sari", "seri"}
 
 
 @dataclass

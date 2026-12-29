@@ -26,6 +26,7 @@ import pymysql
 
 import config as C
 import step_interpreter
+import hr_jobpost
 import language as L
 
 EN, TA, TG = L.EN, L.TA, L.TANGLISH
@@ -60,7 +61,8 @@ HIRE = re.compile(r"\b(hire|hiring|select|eduk\w*|edu|appoint\w*)\b|வேலை
 ADD = re.compile(r"\b(add|seru|serungal?|serkk?\w*|serthu\w*|sethudu|sethunga|sethuvidu|sethuru|join\s+pann\w*)\b|சேர்", re.I)
 LAYOFF = re.compile(r"\b(lay\s*of+\w*|laof+\w*|leyoff\w*|fire|thookk?\w*|velaiya\s+vittu\w*|anupp\w*)\b|நீக்கு", re.I)
 JOB = re.compile(r"\b(job\w*|vacanc\w*|post\w*|velai)\b|வேலை", re.I)
-JOB_NEW = re.compile(r"\b(new|pudhu|puthu|puthiya|pudhiya|create\w*|podu|poda\w*|podu\w*|potu\w*|podunga|add|venum|vendum|ready)\b|புதிய", re.I)
+JOB_NEW = re.compile(r"\b(new|pudhu|puthu|puthiya|pudhiya|create\w*|podu|poda\w*|podu\w*|potu\w*|podunga|add|venum|vendum|ready)\b|"
+                     r"புதிய|வேணும்|வேண்டும்|போடு\S*|போஸ்ட்\s*பண்ணு", re.I)
 JOB_STOP = {"enakku", "enaku", "oru", "a", "an", "the", "new", "pudhu", "puthu", "puthiya", "pudhiya", "create", "podanum", "podu",
             "please", "pls", "job", "jobs", "post", "posts", "vacancy", "velai", "ku", "kku", "ah", "la", "add", "pannu", "pannanum",
             "venum", "vendum", "i", "want", "to", "need", "open", "for", "our", "my", "shop", "hotel", "naan", "nan", "namma", "oru",
@@ -412,6 +414,7 @@ class HrEditor:
     def __init__(self, vendor_id: int):
         self.vendor_id = int(vendor_id)
         self.pending: Pending | None = None
+        self.screen: str | None = None              # the app screen after a change ("job_post_list")
         self.last_messages: list[dict] = []         # ready WhatsApp messages to candidates, after a change
         self._nudged: set[int] = set()             # interviews already reminded about in this conversation
 
@@ -475,7 +478,9 @@ class HrEditor:
         a, j, st = d.get("app") or {}, d.get("job") or {}, d.get("staff") or {}
         if p.action == "job_create":
             f = {"job_role": d.get("jrole"), "salary": d.get("amount"), "salary_type": d.get("kind"), "vacancies": d.get("vacancies"),
-                 "job_type": d.get("jtype"), "job_city": d.get("city")}
+                 "shift": d.get("shift"), "start_time": d.get("start_time"), "end_time": d.get("end_time"),
+                 "experience": d.get("experience"), "gender": d.get("gender"), "age_range": d.get("age_range"),
+                 "benefits": d.get("benefits"), "job_city": d.get("city")}
         elif p.action == "leave":
             f = {"staff_id": st.get("id"), "staff_name": st.get("name"), "attendance_date": iso(d.get("date")),
                  "leave_reason": d.get("reason"), "is_leave": 1}
@@ -1368,53 +1373,99 @@ class HrEditor:
         vacancies = int(vac_m.group(1)) if vac_m else None
         jtype = ("part_time" if re.search(r"part|pagudhi|paguthi|பகுதி", text, re.I)
                  else "full_time" if re.search(r"full|muzhu|muzhu\s*neram|முழு", text, re.I) else None)
-        hours = self._parse_shift_hours(text)
-        city = self._city()
-        if role and amount and kind:
-            # one-shot complete command: default vacancies=1, full_time, 09:00-21:00, city if not explicitly spoken
-            vacancies = vacancies or 1
-            jtype = jtype or "full_time"
-            hours = hours or ("09:00:00", "21:00:00")
-            city = city or "Chennai"
-        elif jtype == "full_time" and not hours:
-            hours = ("09:00:00", "21:00:00")
-        self.pending = Pending(action="job_create", data={
-            "text": text, "jrole": role, "amount": amount,
-            "kind": kind if amount else None, "vacancies": vacancies, "jtype": jtype,
-            "start_time": hours[0] if hours else None, "end_time": hours[1] if hours else None,
-            "city": city,
-        })
+        hours = self._parse_shift_hours(text) if re.search(r"\d\s*(?:am|pm)\b|\d:\d\d|\bmani\b|மணி", text, re.I) else None   # "1 to 3 years" is no time
+        city = self._city() or "Chennai"
+        data = {"text": text, "jrole": role, "amount": amount, "kind": kind if amount else None, "vacancies": vacancies,
+                "jtype": jtype, "start_time": hours[0] if hours else None, "end_time": hours[1] if hours else None,
+                "city": city, "shift": None, "experience": None, "gender": None, "age_range": None, "benefits": None}
+        if not amount:
+            data["kind"] = hr_jobpost.salary_kind(text)            # "monthly salary ku cook venum": the kind only
+        hr_jobpost.from_one_shot(text, data)
+        if not data["shift"] and jtype:
+            data["shift"] = "Part time" if jtype == "part_time" else "Full day"
+        if role and amount and kind:                              # one-shot complete command: the rest are defaults
+            hr_jobpost.fill_defaults(data)
+        self.pending = Pending(action="job_create", data=data)
         return self._advance(lang)
 
     def _advance_job_create(self, lang: str) -> str | None:
+        """The 10 fields in order (hr_jobpost.STEPS); None when all are there."""
         p, d = self.pending, self.pending.data
-        if not d.get("jrole"):
-            p.waiting = "jrole"
-            return _t(lang, "Okay, a new job post. Which role is it for? (for example Cook, Waiter, Cashier)",
-                      "சரி, புதிய வேலைப் பதிவு. எந்த வேலைக்கு? (உதாரணம்: Cook, Waiter, Cashier)",
-                      "Sari, pudhu job post. Endha role ku? (udharanam: Cook, Waiter, Cashier)")
-        if not d.get("amount"):
-            p.waiting = "jsalary"
-            return _t(lang, f"What is the salary for {d['jrole']}? (for example \"15000 monthly\" or \"600 per day\")",
-                      f"{d['jrole']} சம்பளம் எவ்வளவு? (உதாரணம்: \"15000 மாதம்\" அல்லது \"600 நாளுக்கு\")",
-                      f"{d['jrole']} ku salary evlo? (udharanam: \"15000 maasam\" illa \"600 naal ku\")")
-        if not d.get("kind"):
-            p.waiting = "kind"
-            return _t(lang, "Is that monthly, weekly or daily?", "அது மாதம், வாரம், அல்லது நாள் சம்பளமா?",
-                      "Adhu maasam ah, vaaram ah, illa naal ku ah?")
-        if not d.get("vacancies"):
-            p.waiting = "vacancies"
-            return _t(lang, "How many people do you need?", "எத்தனை பேர் வேண்டும்?", "Evlo per venum?")
-        if not d.get("jtype"):
-            p.waiting = "jtype"
-            return _t(lang, "Full time or part time?", "முழு நேரமா, பகுதி நேரமா?", "Full time ah, part time ah?")
-        if not d.get("city"):
-            p.waiting = "jcity"
-            return _t(lang, "Which city is the job in?", "வேலை எந்த ஊரில்?", "Job endha ooru la?")
+        have = {"jrole": d.get("jrole"), "vacancies": d.get("vacancies"), "jkind": d.get("kind"), "jsalary": d.get("amount"),
+                "jshift": d.get("shift"), "jtiming": d.get("start_time"), "jexp": d.get("experience"),
+                "jgender": d.get("gender"), "jage": d.get("age_range"), "jbenefits": d.get("benefits") is not None or None}
+        ack, d["ack"] = d.pop("ack", ""), ""
+        for step in hr_jobpost.STEPS:
+            if not have[step]:
+                p.waiting = step
+                return ack + hr_jobpost.ask(step, d, lang)
         return None
 
     def _reply_job_create(self, text: str, lang: str) -> str:
         p, d = self.pending, self.pending.data
+        w = p.waiting
+        if w == "jkind":
+            k = hr_jobpost.salary_kind(text)
+            amount, _ = parse_salary(text)
+            if not k:
+                return hr_jobpost.again(w, lang)
+            d["kind"] = k
+            if amount:                                       # "15000 monthly" answers both
+                d["amount"] = amount
+                d["ack"] = hr_jobpost.salary_ack(d, lang)
+            return self._advance(lang)
+        if w == "jsalary":
+            amount, k = parse_salary(text)
+            if amount is None:
+                m = re.search(r"\b(\d{3,7})\b", (text or "").replace(",", ""))
+                amount = float(m.group(1)) if m else None
+            if not amount:
+                return hr_jobpost.again(w, lang)
+            d["amount"], d["kind"] = amount, k or d.get("kind") or "monthly"
+            d["ack"] = hr_jobpost.salary_ack(d, lang)
+            return self._advance(lang)
+        if w == "jshift":
+            sh = hr_jobpost.shift(text)
+            if not sh:
+                return hr_jobpost.again(w, lang)
+            d["shift"] = sh
+            hours = self._parse_shift_hours(text) if re.search(r"\d\s*(?:am|pm)\b|\d:\d\d|\bmani\b|மணி", text, re.I) else None
+            if hours:
+                d["start_time"], d["end_time"] = hours
+            return self._advance(lang)
+        if w == "jtiming":
+            hours = self._parse_shift_hours(text) if re.search(r"\d", text) else None
+            if hours:
+                d["start_time"], d["end_time"] = hours
+            elif hr_jobpost.same(text):
+                d["start_time"], d["end_time"] = hr_jobpost.SHIFT_HOURS[d.get("shift") or "Full day"]
+            else:
+                return hr_jobpost.again(w, lang)
+            return self._advance(lang)
+        if w == "jexp":
+            e = hr_jobpost.experience(text)
+            if not e:
+                return hr_jobpost.again(w, lang)
+            d["experience"] = e
+            return self._advance(lang)
+        if w == "jgender":
+            g = hr_jobpost.gender(text)
+            if not g:
+                return hr_jobpost.again(w, lang)
+            d["gender"] = g
+            return self._advance(lang)
+        if w == "jage":
+            a = hr_jobpost.age_range(text) or ("18-35" if hr_jobpost.same(text) else None)
+            if not a:
+                return hr_jobpost.again(w, lang)
+            d["age_range"] = a
+            return self._advance(lang)
+        if w == "jbenefits":
+            b = hr_jobpost.benefits(text)
+            if b is None:
+                return hr_jobpost.again(w, lang)
+            d["benefits"] = b
+            return self._advance(lang)
         if p.waiting == "jrole":
             r = _normalize_job_role(text) or " ".join(w.title() for w in re.findall(r"[^\W\d_]+", text) if w.lower() not in JOB_STOP)[:150]
             if not r:
@@ -1429,11 +1480,17 @@ class HrEditor:
                 return _t(lang, "Please give the salary as a number, for example 15000 monthly.", "சம்பளத்தை எண்ணாகச் சொல்லுங்கள், உதாரணம் 15000 மாதம்.",
                           "Salary ah number ah sollunga, udharanam 15000 maasam.")
             d["amount"], d["kind"] = amount, kind or d.get("kind")
+        elif p.waiting == "vacancies" and parse_salary(text)[1] and (parse_salary(text)[0] or 0) >= 100:
+            d["amount"], d["kind"] = parse_salary(text)           # "20000 maasam" at "how many": the salary, said early
+            d["ack"] = hr_jobpost.salary_ack(d, lang)
         elif p.waiting == "vacancies":
             words = {"one": 1, "onnu": 1, "oru": 1, "oruthar": 1, "two": 2, "rendu": 2, "renduper": 2, "three": 3, "moonu": 3, "four": 4,
                      "naalu": 4, "five": 5, "anju": 5, "six": 6, "aaru": 6, "ten": 10, "pathu": 10}
+            ta_words = {"ஒருத்தர்": 1, "ஒன்னு": 1, "ஒண்ணு": 1, "ஒரு": 1, "ரெண்டு": 2, "இரண்டு": 2, "மூணு": 3, "மூன்று": 3,
+                        "நாலு": 4, "நான்கு": 4, "அஞ்சு": 5, "ஐந்து": 5, "ஆறு": 6, "ஏழு": 7, "எட்டு": 8, "பத்து": 10}
             m = re.search(r"\b(\d{1,3})\b", text)
             n = int(m.group(1)) if m else next((v for w, v in words.items() if re.search(rf"\b{w}\b", text, re.I)), None)
+            n = n or next((v for w, v in ta_words.items() if w in text), None)
             if not n or not 1 <= n <= 500:
                 return _t(lang, "Please give the number of people, for example 2.", "எத்தனை பேர் என்று எண்ணாகச் சொல்லுங்கள்.",
                           "Evlo per nu number ah sollunga, udharanam 2.")
@@ -1511,7 +1568,7 @@ class HrEditor:
         if L.NO_RE.match(text) and p.waiting != "reason":
             self.pending = None
             return _t(lang, "Okay, nothing was changed.", "சரி, எதுவும் மாற்றப்படவில்லை.", "Sari, edhuvum maaththala.")
-        if p.waiting in ("jrole", "jsalary", "vacancies", "jtype", "jcity"):
+        if p.waiting in ("jrole", "jsalary", "vacancies", "jtype", "jcity") or p.waiting in hr_jobpost.STEPS:
             return self._reply_job_create(text, lang)
         if p.waiting in ("pick_many", "when_many"):
             return self._reply_many(text, lang)
@@ -1891,16 +1948,7 @@ class HrEditor:
                       f"உறுதி செய்யுங்கள்: {s['name']} ({s['role']}) - {d['date']:%d %b %Y} விடுப்பை ரத்து செய்யவா?",
                       f"Confirm pannunga: {s['name']} ({s['role']}) ku {d['date']:%d %b %Y} leave ah cancel pannava?")
         if p.action == "job_create":
-            pay = f"Rs.{_money(d['amount'])} {kinds[d['kind']][li]}"
-            jt = {"full_time": ("full time", "முழு நேரம்", "full time"), "part_time": ("part time", "பகுதி நேரம்", "part time")}[d["jtype"]][li]
-            hrs = ""
-            if d.get("start_time") and d.get("end_time"):
-                st = dt.datetime.strptime(d["start_time"], "%H:%M:%S").strftime("%I:%M %p")
-                et = dt.datetime.strptime(d["end_time"], "%H:%M:%S").strftime("%I:%M %p")
-                hrs = f" ({st} - {et})"
-            return _t(lang, f"Please confirm the new job post: {d['jrole']} - {pay} - {d['vacancies']} people - {jt}{hrs} - {d['city']}.",
-                      f"புதிய வேலைப் பதிவை உறுதி செய்யுங்கள்: {d['jrole']} - {pay} - {d['vacancies']} பேர் - {jt}{hrs} - {d['city']}.",
-                      f"Pudhu job post confirm pannunga: {d['jrole']} - {pay} - {d['vacancies']} per - {jt}{hrs} - {d['city']}.")
+            return hr_jobpost.summary(d, lang)
         j = d["job"]
         return _t(lang, f"Please confirm: {'close' if p.action == 'job_close' else 'open'} your {j['job_role']} job post.",
                   f"உறுதி செய்யுங்கள்: {j['job_role']} வேலைப் பதிவை {'மூடு' if p.action == 'job_close' else 'திற'}.",
@@ -1989,10 +2037,13 @@ class HrEditor:
                 elif p.action == "leave_cancel":
                     one("UPDATE attendance SET is_leave = 0, leave_reason = NULL WHERE id = %s AND vendor_id = %s", (d["att_id"], v))
                 elif p.action == "job_create":
-                    one("INSERT INTO hiring_posts (vendor_id, job_role, salary, salary_type, vacancies, job_type, job_city, start_time, end_time, is_jobavailable) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 1)",
-                        (v, d["jrole"], _money(d["amount"]).replace(",", ""), d["kind"], d["vacancies"], d["jtype"], d["city"],
-                         d.get("start_time") or "09:00:00", d.get("end_time") or "21:00:00"))
+                    x = hr_jobpost.row(d)
+                    one("INSERT INTO hiring_posts (vendor_id, job_role, salary, salary_type, vacancies, job_type, job_city, "
+                        "start_time, end_time, shift, shift_timing, experience, gender, age_range, benefits, accomodation, "
+                        "is_jobavailable) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1)",
+                        (v, d["jrole"], _money(d["amount"]).replace(",", ""), d["kind"], d["vacancies"], x["job_type"], d["city"],
+                         d.get("start_time") or "09:00:00", d.get("end_time") or "21:00:00", x["shift"], x["shift_timing"],
+                         x["experience"], x["gender"], x["age_range"], x["benefits"], x["accomodation"]))
                     d["new_id"] = cur.lastrowid
                 else:
                     one("UPDATE hiring_posts SET is_jobavailable = %s WHERE id = %s AND vendor_id = %s",
@@ -2016,9 +2067,8 @@ class HrEditor:
                       f"முடிந்தது. {d['staff']['name']} ({d['date']:%d %b %Y}) விடுப்பு ரத்து செய்யப்பட்டது.",
                       f"Mudinjuduchu. {d['staff']['name']} ku {d['date']:%d %b %Y} leave cancel panniyachu.")
         if p.action == "job_create":
-            return _t(lang, f"Done. Your {d['jrole']} job post is live ({d['vacancies']} people). Candidates can now apply.",
-                      f"முடிந்தது. உங்கள் {d['jrole']} வேலைப் பதிவு வெளியானது ({d['vacancies']} பேர்).",
-                      f"Mudinjuduchu. Unga {d['jrole']} job post live aagiduchu ({d['vacancies']} per). Ippo candidates apply pannalaam.")
+            self.screen = "job_post_list"                  # the app opens the Job Post List as proof
+            return hr_jobpost.posted(d, lang)
         try:
             if p.action == "interview_many":
                 for q in d["queue"]:

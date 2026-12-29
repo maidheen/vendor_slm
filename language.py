@@ -845,6 +845,13 @@ for _role in ROLE_NAMES:
         TA: f"வணக்கம்! நான் உங்கள் {ROLE_NAMES[_role][TA]}. என்ன உதவி வேண்டும் சொல்லுங்கள்?",
         TANGLISH: f"Vanakkam! Naan unga {ROLE_NAMES[_role][TANGLISH]}. Enna help venum sollunga?",
     }
+# the HR Manager talks like the app's warm spoken-Tamil voice assistant
+HR_GREETING = {
+    EN: "Hello sir! I'm your Ziddu HR Manager. Hiring and staff attendance are all with me. How is the team doing?",
+    TA: "வணக்கம் சார்! நான் உங்க ஜிட்டு HR மேனேஜர். ஆள் எடுக்குறது, ஸ்டாஃப் அட்டென்டன்ஸ் எல்லாம் என்கிட்ட. டீம் எப்படி இருக்கு?",
+    TANGLISH: "Vanakkam sir! Naan unga Ziddu HR Manager. Aal edukkuradhu, staff attendance ellaam en kitta. Team eppadi irukku?",
+}
+MSG["greeting_hr"] = dict(HR_GREETING)
 MSG["that_all"] = {
     EN: "Yes, that's everything I have on that. Anything else you'd like to know?",
     TA: "ஆமாங்க, அவ்வளவுதான். வேறு ஏதாவது வேண்டுமா?",

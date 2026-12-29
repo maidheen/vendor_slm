@@ -26,6 +26,8 @@ import qa_handlers as H
 import nicknames
 import tanglish_normalizer
 import agent_brain
+import hr_jobpost
+import hr_screens
 import step_interpreter
 import conversation
 import warmth as W
@@ -1887,9 +1889,13 @@ class Secretary:
             self._resolved_question = None
             self._had_error = False
             self._force_lang = None
+            self.ui = {}                         # the app's screen / action fields for this answer (web.answer)
+            if getattr(self, "hr", None):
+                self.hr.screen = None
         try:
-            answer = self._ask_turn(question, show_sql, lang)
-            if depth == 0:
+            hr_ui = self._hr_screen(question) if depth == 0 else None
+            answer = hr_ui if hr_ui is not None else self._ask_turn(question, show_sql, lang)
+            if depth == 0 and hr_ui is None:
                 retried = self._tamil_retry(question, answer, show_sql)
                 if retried == answer:            # the Latin re-read answered it: the first miss must not undo that
                     answer = self._understand(question, answer)
@@ -1901,11 +1907,48 @@ class Secretary:
         finally:
             self._depth = depth
         if depth == 0:
+            self._set_screen(question)
             resolved = self.__dict__.pop("_resolved_question", None)
             if resolved and self.switch_to and not self.switch_question:
                 self.switch_question = resolved      # the other tab gets "Chicken biriyani ku ...", not "athukku ..."
             conversation.remember(self.convo, question, answer)
         return answer
+
+    # ---------------------------------------------------------------- mobile app screens (hr_screens.py)
+    _PAY_SCREEN_RE = re.compile(r"attendance|atendans|present|absent|varala|salary|salari|selary|sambalam|"
+                                r"அட்டெண்டன்ஸ்|அட்டென்டன்ஸ்|வருகை|வரல|சேலரி|சம்பளம்", re.I)
+
+    def _hr_screen(self, question: str) -> str | None:
+        """HR: resume screening and trial calls (with screen / action fields for the app); None = not one of those."""
+        if self.role != "hr" or self.vendor_id is None or self._busy() or getattr(self, "_media_confirm", None):
+            return None
+        if not (hr_screens.CALL_RE.search(question or "") or hr_screens.SCREEN_RE.search(question or "")
+                or hr_screens.SHORT_RE.search(question or "")):
+            return None
+        lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
+        try:
+            with self.conn.cursor() as cur:
+                got = hr_screens.call(cur, self.vendor_id, question, lang) or \
+                    hr_screens.screening(cur, self.vendor_id, question, lang)
+        except Exception as e:
+            self._log_error(question, e)
+            return None
+        if not got:
+            return None
+        reply, self.ui = got
+        self.last_lang, self.last_sql, self.last_english = lang, "(hr: applicants / call)", None
+        return reply
+
+    def _set_screen(self, question: str) -> None:
+        """screen for the answer just given: the job post form, the Job Post List after posting, attendance / pay."""
+        hr = getattr(self, "hr", None)
+        if hr and getattr(hr, "screen", None):
+            self.ui["screen"] = hr.screen
+        elif hr and hr.pending and hr.pending.action == "job_create":
+            self.ui["screen"] = "job_post"
+        elif "screen" not in self.ui and self.role in ("hr", "accounting") and not self.switch_to \
+                and self._PAY_SCREEN_RE.search(question or "") and not self._busy():
+            self.ui["screen"] = "attendance_pay"
 
     _REPEAT_RE = re.compile(
         r"\W*(?:(?:please|konjam|bro|boss|sir|naan|naa|na|நான்)\s+)*"
@@ -2716,6 +2759,8 @@ class Secretary:
             return False                                    # "80", "Rs.50", "20%"
         if self._waiting_for() in FREE_TEXT_STEPS:
             return False                                    # a reason / what to change is free text, never a question
+        if self._waiting_for() in hr_jobpost.STEPS and hr_jobpost.accepts(self._waiting_for(), q):
+            return False                                    # "yaar venaalum" at the gender step: an answer
         mf = getattr(self, "media_flow", None)
         media_on = bool(mf and mf.active)
         if media_bridge.parse_offer(t) and media_on:
@@ -3306,6 +3351,8 @@ class Secretary:
                                           and not re.search(r"\d", question)))
             if moved_on and self.hr.is_correction(question):
                 moved_on = False                       # "sry maidheen is 2": a fix, not a new topic
+            if moved_on and waiting in hr_jobpost.STEPS and hr_jobpost.accepts(waiting, question):
+                moved_on = False                       # "yaar venaalum" ("who" + "ever") at the gender step
             if moved_on:
                 self.hr.cancel()
             else:
@@ -3361,6 +3408,11 @@ class Secretary:
                        "இருக்கேன்! சொல்லுங்கள், என்ன உதவி வேண்டும்?",
                        f"Irukken {called}! Sollunga, enna help venum?")
         if GREETING_RE.fullmatch(question) or WHO_RE.fullmatch(question):
+            if nick and self.role == "hr":           # the warm HR voice, with the vendor's name for it
+                lang = self._talk_lang(question) if lang == L.EN else lang
+                return _t3(lang, L.HR_GREETING[L.EN].replace("I'm your", f"I'm {nick}, your"),
+                           L.HR_GREETING[L.TA].replace("நான் உங்க", f"நான் {nick}, உங்க"),
+                           L.HR_GREETING[L.TANGLISH].replace("Naan unga", f"Naan {nick}, unga"))
             if nick:
                 lang = self._talk_lang(question) if lang == L.EN else lang
                 return _t3(lang, f"Hello! I'm {nick}, your {L.ROLE_NAMES[self.role][L.EN]}. How can I help you today?",

@@ -489,7 +489,7 @@ def main() -> None:
     chat(g, "yes")
     check(one("SELECT is_leave FROM attendance WHERE vendor_id=2 AND attendance_date=CURDATE() + INTERVAL 1 DAY AND leave_reason='function'"),
           "leave tomorrow saved")
-    a = chat(g, "job post podanum", "Cashier", "14000 maasam", "1", "full time")
+    a = chat(g, "job post podanum", "Cashier", "1", "14000 maasam", "full time", "sari", "fresher", "yaar venaalum", "sari", "edhuvum illa")   # the 10 fields in order
     check(g.awaiting_confirm and g.hr.form_data()["fields"]["job_role"] == "Cashier", "job post: Yes / No with the form", a)
     chat(g, "yes")
     check(one("SELECT COUNT(*) n FROM hiring_posts WHERE vendor_id=2 AND job_role='Cashier' AND salary='14000' AND job_type='full_time' "
@@ -564,8 +564,8 @@ def main() -> None:
 
     ch = Secretary(2, "hr")
     a = chat(ch, "job post podu and candidate add pannu")
-    check("role" in a.lower() and 'candidate add pannu' in a and ch.hr.pending, "chained: the job post starts, the candidate waits in the queue", a)
-    a = chat(ch, "Helper", "9000 maasam", "1", "full time")
+    check("velaikku aal venum" in a.lower() and 'candidate add pannu' in a and ch.hr.pending, "chained: the job post starts, the candidate waits in the queue", a)
+    a = chat(ch, "Helper", "1", "9000 maasam", "full time", "sari", "fresher", "yaar venaalum", "sari", "edhuvum illa")
     check(ch.awaiting_confirm and "Helper" in a, "chained: job post Yes / No", a)
     a = chat(ch, "yes")
     check(one("SELECT COUNT(*) n FROM hiring_posts WHERE vendor_id=2 AND job_role='Helper' AND is_jobavailable=1")["n"] >= 1
@@ -589,7 +589,7 @@ def main() -> None:
     check("Candidate-oda peyar enna?" in a, "choice 1 -> candidate name", a)
     ne.hr.cancel()
     a = chat(ne, "new employee add pannanum", "2")
-    check("role" in a.lower() and ne.hr.pending, "choice 2 -> job post role", a)
+    check("velaikku aal venum" in a.lower() and ne.hr.pending, "choice 2 -> job post role", a)
     ne.hr.cancel()
 
     # every applicant at once, never "endha job ku?"

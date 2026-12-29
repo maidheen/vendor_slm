@@ -207,13 +207,18 @@ class TestDemoSentences(unittest.TestCase):
         s1 = self.S(2, "hr")
         a1 = s1.ask("ennukuu job post cookuu 20000 salarey masam pottu job poster create panni live pannu")
         self.assertTrue(s1.awaiting_confirm)
-        self.assertIn("Cook - Rs.20,000 maasam ku - 1 per - full time", a1)
+        for part in ("Cook - 1 per", "₹20,000 monthly", "Full day (9 AM - 9 PM)"):    # the 10-field summary
+            self.assertIn(part, a1)
 
         # 2) Step-by-step guided HR job post asks missing fields one at a time
         s2 = self.S(2, "hr")
-        self.assertIn("role", s2.ask("job post podu").lower())
-        self.assertIn("salary", s2.ask("Cook").lower())
-        self.assertIn("evlo per", s2.ask("20000 maasam").lower())
+        self.assertIn("endha velaikku aal venum", s2.ask("job post podu").lower())    # the 10-field order:
+        self.assertIn("ethana per venum", s2.ask("Cook").lower())                      # role -> vacancies ->
+        a = s2.ask("20000 maasam").lower()                                             # the salary, said early:
+        self.assertIn("nalla salary", a)                                                # kept and praised,
+        self.assertIn("ethana per venum", a)                                            # the count asked again
+        self.assertIn("shift", s2.ask("1").lower())                                     # -> shift
+        s2.hr.cancel()
 
         # 3) One-shot Offer Create jumps straight to confirmation
         s3 = self.S(2, "secretary")
@@ -281,7 +286,7 @@ class TestDemoSentences(unittest.TestCase):
         hr = self.S(2, "hr")
         jp = hr.ask("ennukuu job post cookuu 20000 salarey masam full day 9 to 9 pottu job poster create panni live pannu")
         self.assertTrue(hr.awaiting_confirm)
-        self.assertIn("09:00 AM - 09:00 PM", jp)
+        self.assertIn("Full day (9 AM - 9 PM)", jp)
         hr.ask("cancel")
         hr_out = hr.ask("poster ready panni poduvoma?")
         self.assertEqual(hr.switch_to, "marketing")
@@ -901,6 +906,222 @@ class TestDemoSentences(unittest.TestCase):
         self.assertIn("15% Off", ans_drop)
         self.assertIn("(Yes / No)", ans_drop)
         self.assertIsNotNone(sec_s._next)
+
+
+# ---------------------------------------------------------------- HR Manager: warm persona, 10-field job post, app screens
+import datetime as _dt                 # noqa: E402
+from unittest import mock              # noqa: E402
+
+import hr_jobpost as J                 # noqa: E402
+import hr_screens as HS                # noqa: E402
+import language as L                   # noqa: E402
+
+
+class _FakeCur:
+    """hr_screens queries: fixed applicant rows (made up), nothing from ziddu_db."""
+    ROWS = [(31, "Ramesh", "Cook", "shortlisted", _dt.datetime(2026, 12, 20, 10, 0), None, "1-3 years", "20-40", "any"),
+            (32, "Kala", "Waiter", "applied", _dt.datetime(2026, 12, 21, 11, 0), None, "Fresher", "18-35", "female")]
+    description = [(c,) for c in ("id", "name", "role", "status", "created_at", "interview_at", "experience", "age_range", "gender")]
+
+    def __init__(self):
+        self.sql = []
+
+    def execute(self, sql, args=()):
+        self.sql.append((sql, args))
+        self._rows = [r for r in self.ROWS if len(args) < 2 or r[3] == args[1]]
+
+    def fetchall(self):
+        return self._rows
+
+
+class TestJobPostFields(unittest.TestCase):
+    def test_parsers(self):
+        self.assertEqual(J.salary_kind("மன்த்லி"), "monthly")
+        self.assertEqual(J.salary_kind("daily"), "daily")
+        self.assertIsNone(J.salary_kind("full day"))                       # a shift, not a salary kind
+        self.assertEqual(J.shift("ஃபுல் டே"), "Full day")
+        self.assertEqual(J.shift("morning shift"), "Morning")
+        self.assertEqual(J.shift("பார்ட் டைம்"), "Part time")
+        self.assertEqual(J.experience("ஃப்ரெஷர்"), "Fresher")
+        self.assertEqual(J.experience("1 to 3 years"), "1-3 years")
+        self.assertEqual(J.gender("yaar venaalum"), "any")
+        self.assertEqual(J.gender("யார் வேணாலும்"), "any")
+        self.assertEqual(J.gender("ladies"), "female")
+        self.assertEqual(J.age_range("20 to 40"), "20-40")
+        self.assertEqual(J.benefits("ஃபுட் ஸ்டே"), ["Food", "Stay"])
+        self.assertEqual(J.benefits("esi pf bonus"), ["Bonus", "ESI", "PF"])
+        self.assertEqual(J.benefits("எதுவும் இல்ல"), [])
+        self.assertIsNone(J.benefits("theriyala"))
+
+    def test_warm_tamil_questions(self):
+        d = {"jrole": "Cook", "shift": "Full day", "amount": 25000, "kind": "monthly"}
+        self.assertEqual(J.ask("jkind", d, L.TA), "சேலரி மன்த்லியா, டெய்லியா, வீக்லியா சார்?")
+        self.assertEqual(J.ask("jtiming", d, L.TA), "வழக்கமா 9 AM to 9 PM வைக்கலாம், இதே டைமா?")
+        self.assertEqual(J.ask("jtiming", dict(d, shift="Morning"), L.TA), "வழக்கமா 7 AM to 3 PM வைக்கலாம், இதே டைமா?")
+        self.assertEqual(J.salary_ack(d, L.TA), "₹25,000 மன்த்லி — நல்ல சேலரி சார்! ")
+        self.assertIn("கண்டிப்பா சார், சேர்ந்து பண்ணலாம்!", J.ask("jrole", d, L.TA))
+        self.assertTrue(J.posted(dict(d, vacancies=2), L.TA).startswith("வேலை அறிவிப்பு போட்டாச்சு!"))
+        self.assertEqual(L.MSG["greeting_hr"][L.TA], "வணக்கம் சார்! நான் உங்க ஜிட்டு HR மேனேஜர். ஆள் எடுக்குறது, "
+                         "ஸ்டாஃப் அட்டென்டன்ஸ் எல்லாம் என்கிட்ட. டீம் எப்படி இருக்கு?")
+
+    def test_row_values(self):
+        d = {"shift": "Evening", "experience": "Fresher", "gender": "any", "age_range": "18-35", "benefits": ["Food", "Stay"]}
+        self.assertEqual(J.row(d), {"job_type": "full_time", "shift": "Evening", "shift_timing": "night",
+                                    "experience": "Fresher", "gender": "any", "age_range": "18-35",
+                                    "benefits": '["Food", "Stay"]', "accomodation": 1})
+        self.assertEqual(J.row(dict(d, shift="Part time", benefits=[]))["job_type"], "part_time")
+
+
+class TestScreensFake(unittest.TestCase):
+    def test_screening_is_honest_and_opens_the_resume(self):
+        cur = _FakeCur()
+        reply, ui = HS.screening(cur, 2, "யாரெல்லாம் அப்ளை பண்ணிருக்கா?", L.TA)
+        self.assertIn("Ramesh - Cook", reply)
+        self.assertIn("பதிவு ஆகல", reply)                                # age / experience / phone: not invented
+        self.assertEqual(ui["screen"], "applicants")
+        self.assertEqual(ui["applicant_id"], 31)
+        self.assertEqual(ui["applicants"][0]["requirement"]["experience"], "1-3 years")
+        self.assertIsNone(ui["applicants"][0]["phone"])
+        self.assertTrue(all("vendor_id = %s" in q for q, _ in cur.sql))     # one vendor only
+        self.assertEqual(cur.sql[0][1][0], 2)
+
+    def test_shortlist_suggests_a_trial_call(self):
+        reply, ui = HS.screening(_FakeCur(), 2, "shortlist aanavanga yaaru", L.TANGLISH)
+        self.assertEqual(ui["screen"], "shortlist")
+        self.assertIn('"Ramesh ku call pannu"', reply)
+
+    def test_call(self):
+        reply, ui = HS.call(_FakeCur(), 2, "Kala ku call pannu", L.TANGLISH)
+        self.assertEqual(ui, {"action": "call_candidate", "candidate_name": "Kala", "applicant_id": 32, "phone": None,
+                              "screen": "call_dialer"})
+        self.assertIn("Phone number Ziddu data la illa", reply)
+        _, ui = HS.call(_FakeCur(), 2, "ஷார்ட்லிஸ்ட் ஆனவருக்கு கால் பண்ணு", L.TA)
+        self.assertEqual(ui["candidate_name"], "Ramesh")
+        _, ui = HS.call(_FakeCur(), 2, "ரமேஷ்-க்கு கால் பண்ணு", L.TA)          # a Tamil-script name
+        self.assertEqual(ui["candidate_name"], "Ramesh")
+        self.assertIsNone(HS.call(_FakeCur(), 2, "staff ethana peru", L.TANGLISH))
+        self.assertIsNone(HS.call(_FakeCur(), 2, "Nobody ku call pannu", L.TANGLISH))
+
+
+class _RecConn:
+    """HrEditor._conn for the Yes: records the INSERT, never touches ziddu_db."""
+    def __init__(self, log):
+        self.log = log
+
+    def cursor(self, *a, **k):
+        log = self.log
+
+        class Cur:
+            lastrowid, rowcount = 999, 1
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *e):
+                return False
+
+            def execute(self, sql, args=()):
+                log.append((sql, args))
+                return 1
+
+            def fetchone(self):
+                return None
+
+            def fetchall(self):
+                return []
+        return Cur()
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class TestJobPostFlowLive(unittest.TestCase):
+    """The real HR tab (reads ziddu_db); the Yes goes to a recording connection, so nothing is written."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from secretary import Secretary
+            cls.S = Secretary
+            Secretary(2, "hr")
+        except Exception as e:                    # pragma: no cover
+            raise unittest.SkipTest(f"database not reachable: {e}")
+
+    def flow(self, turns):
+        s = self.S(2, "hr")
+        out = [(s.ask(q), dict(s.ui)) for q in turns]
+        return s, out
+
+    def post(self, s, yes):
+        log = []
+        with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)):
+            a = s.ask(yes)
+        return a, dict(s.ui), [x for x in log if "INSERT INTO hiring_posts" in x[0]]
+
+    def test_tamil_step_by_step(self):
+        s, out = self.flow(["குக் வேலைக்கு ஆள் வேணும்", "ரெண்டு பேர்", "மன்த்லி", "25000", "ஃபுல் டே", "சரி", "ஃப்ரெஷர்",
+                            "யார் வேணாலும்", "சரி", "ஃபுட் ஸ்டே"])
+        asks = [a for a, _ in out]
+        self.assertEqual(asks[0], "Cook - எத்தனை பேர் வேணும்?")
+        self.assertEqual(asks[1], "சேலரி மன்த்லியா, டெய்லியா, வீக்லியா சார்?")
+        self.assertTrue(asks[3].startswith("₹25,000 மன்த்லி — நல்ல சேலரி சார்!"))
+        self.assertEqual(asks[4], "வழக்கமா 9 AM to 9 PM வைக்கலாம், இதே டைமா?")
+        self.assertIn("இதை அப்படியே போஸ்ட் பண்ணிடலாமா சார்?", asks[-1])
+        self.assertTrue(all(ui.get("screen") == "job_post" for _, ui in out))   # the mic stays on the job post
+        a, ui, ins = self.post(s, "ஆமா")
+        self.assertTrue(a.startswith("வேலை அறிவிப்பு போட்டாச்சு!"))
+        self.assertEqual(ui["screen"], "job_post_list")
+        self.assertEqual(len(ins), 1)
+        args = ins[0][1]
+        self.assertEqual(args[:5], (2, "Cook", "25000", "monthly", 2))
+        self.assertEqual(args[7:], ("09:00:00", "21:00:00", "Full day", "day", "Fresher", "any", "18-35", '["Food", "Stay"]', 1))
+
+    def test_tanglish_answer_words_stay_in_the_flow(self):
+        s, out = self.flow(["cook ku job post podu", "2", "monthly", "25000", "full day", "sari", "fresher", "yaar venaalum"])
+        self.assertIn("Age range 18 to 35", out[-1][0])                     # "yaar venaalum" answered the gender step
+        self.assertEqual(s.hr.pending.data["gender"], "any")
+
+    def test_one_shot(self):
+        s, out = self.flow(["waiter ku 2 per 12000 monthly morning shift 1 to 3 years male 20 to 40 food bonus job post podu"])
+        a = out[0][0]
+        self.assertIn("Morning (7 AM - 3 PM)", a)                            # "1 to 3 years" is no time
+        self.assertIn("Experience: 1-3 years", a)
+        self.assertIn("Benefits: Food, Bonus", a)
+        _, ui, ins = self.post(s, "yes")
+        self.assertEqual(ui["screen"], "job_post_list")
+        self.assertEqual(ins[0][1][9:13], ("Morning", "day", "1-3 years", "male"))
+
+    def test_greeting_and_screens(self):
+        s, out = self.flow(["vanakkam"])
+        self.assertIn("Ziddu HR Manager", out[0][0])
+        s, out = self.flow(["யாரெல்லாம் அப்ளை பண்ணிருக்கா?", "ரெஸ்யூம் சொல்லு"])
+        for a, ui in out:
+            self.assertEqual(ui["screen"], "applicants")
+            self.assertIn("பதிவு ஆகல", a)
+        s, out = self.flow(["ஷார்ட்லிஸ்ட் ஆனவருக்கு கால் பண்ணு"])
+        self.assertEqual((out[0][1]["action"], out[0][1]["screen"]), ("call_candidate", "call_dialer"))
+        s, out = self.flow(["பிரியாணி மாஸ்டர் எத்தனை பேர்?", "குக் எத்தனை பேர்?"])
+        self.assertIn("Biryani Master (", out[0][0])
+        self.assertIn("Cook (", out[1][0])
+        s, out = self.flow(["யாருக்கு சேலரி இன்னும் போடல?"])
+        self.assertEqual(s.switch_to, "accounting")                         # salary stays the Accounting Manager's
+
+    def test_web_answer_carries_the_fields(self):
+        import web
+        s = self.S(2, "hr")
+        with mock.patch.object(web, "get_secretary", return_value={"sec": s, "lock": __import__("threading").Lock()}), \
+                mock.patch.object(web, "log_chat"):
+            out = web.answer("dev", 2, "hr", "ரெஸ்யூம் சொல்லு")
+            job = web.answer("dev", 2, "hr", "cook ku job post podu")
+        self.assertEqual(out["screen"], "applicants")
+        self.assertIsInstance(out["applicants"], list)
+        self.assertEqual(job["screen"], "job_post")
+        s.hr.cancel()
 
 
 if __name__ == "__main__":

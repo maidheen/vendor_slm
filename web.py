@@ -187,8 +187,10 @@ def answer(source: str, vendor_id: int, role: str, question: str) -> dict:
         media = s["sec"].take_media()
         media_items = s["sec"].take_media_items() if hasattr(s["sec"], "take_media_items") else []
         lang = getattr(s["sec"], "last_lang", L.EN)
+        ui = dict(getattr(s["sec"], "ui", None) or {})
     log_chat(source, vendor_id, role, question, s["sec"], reply)
     out = {"answer": reply, "role": role, "confirm": confirm}
+    out.update(ui)                               # screen / action / applicants ... for the mobile app
     if media:                                    # an offer poster / video made by the Personal Secretary
         out["media"] = media
     if len(media_items) > 1:                     # "poster and video": every item (out["media"] stays the first)
@@ -215,6 +217,7 @@ def answer(source: str, vendor_id: int, role: str, question: str) -> dict:
                 next_target = getattr(t["sec"], "switch_to", None)
                 next_asked = getattr(t["sec"], "switch_question", None)
                 next_lang = getattr(t["sec"], "switch_lang", None)
+                b_ui = dict(getattr(t["sec"], "ui", None) or {})
             log_chat(source, vendor_id, target, ask_q, t["sec"], b_reply)
             if next_target and next_target in C.ROLES and next_target not in visited:
                 target = next_target
@@ -232,6 +235,7 @@ def answer(source: str, vendor_id: int, role: str, question: str) -> dict:
             out["form_data"] = b_form
         if b_media:
             out["media"] = b_media
+        out.update(b_ui)                         # the other tab's screen / action
         if len(b_items) > 1:
             out["media_items"] = b_items
     return out

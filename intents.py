@@ -1342,7 +1342,7 @@ def special(original: str, english: str, skip=()):
     if OFFERS.search(t):
         active = bool(re.search(r"\b(active|current|running|ippo|now|valid|live|expire\w*|mudiy\w*|ending)\b|தற்போதைய|நடப்பு", t, re.I))
         ended = bool(re.search(r"\b(ended|expired|over|old|past|previous|finished|mudinj\w*|mudinch\w*|pazhaya|palaya)\b|முடிந்த|பழைய", t, re.I))
-        return None if "offers" in skip else ("py", "offers", {"which": "ended" if ended else "active" if active else "all", "count": count_q})
+        return None if "offers" in skip else ("py", "offers", {"which": "ended" if ended else "all" if count_q and not active else "active", "count": count_q})
     if POSTS.search(t) and not re.search(r"\bjob", t, re.I):
         if RECENT.search(t) and not count_q and not tf and not POST_TOP.search(t):
             n = _limit(t, 5 if re.search(r"\b(posts|reels|videos|posters)\b", original, re.I) else 1, True)

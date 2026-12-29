@@ -176,11 +176,21 @@ class OfferEditor:
         d = parse_date(text)
         return d if d and d >= today else None
 
+    _DROP_RE = re.compile(
+        r"(?:rs\.?|rupees?|₹)?\s*(\d{2,5})\s*(?:rs\.?|rupees?|₹)?\s*(?:irukku|iruku|ah|a)?\s*,?\s*"
+        r"(?:adhu|athu|to|->|from|la\s*irundhu|irundhu|was)?\s*(?:rs\.?|rupees?|₹)?\s*(\d{2,5})\s*(?:rs\.?|rupees?|₹|ku|kku)\b",
+        re.I)
+
     def _value(self, text: str) -> tuple[str | None, float | None]:
         text = tanglish_normalizer.spoken_offer(text)       # "duventti parsand" -> "20 percent"
         m = PERCENT.search(text)
         if m and m.group(1):
             return "percentage", float(m.group(1))
+        drop = self._DROP_RE.search(text)
+        if drop:
+            old_p, new_p = int(drop.group(1)), int(drop.group(2))
+            if old_p > new_p > 0:
+                return "fixed", float(old_p - new_p)
         m = FIXED.search(text)
         if m:
             return "fixed", float(m.group(1) or m.group(2))
@@ -193,7 +203,7 @@ class OfferEditor:
         import tanglish_normalizer
         text = tanglish_normalizer.spoken_offer(tanglish_normalizer.fix_voice_words(text))
         otype, value = self._value(text)
-        rest = PERCENT.sub(" ", FIXED.sub(" ", text))
+        rest = PERCENT.sub(" ", self._DROP_RE.sub(" ", FIXED.sub(" ", text)))
         target, options = self._find_target(rest)
         self.pending = Pending(action="offer_create", data={"otype": otype, "value": value, "target": target,
                                                             "until": self._until(text), "lang": lang})

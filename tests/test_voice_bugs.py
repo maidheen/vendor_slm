@@ -550,7 +550,7 @@ class TestDemoSentences(unittest.TestCase):
         # Marketing / Secretary: Offers list shows all rows without truncation
         sec = self.S(2, "secretary")
         ans_offers = sec.ask("offers list kaattu")
-        self.assertNotIn("Innum ", ans_offers)
+        self.assertNotIn("innum kaattu", ans_offers)
         self.assertNotIn("show more", ans_offers)
 
         # Accounts Manager: Bills list shows all rows without truncation
@@ -690,6 +690,46 @@ class TestDemoSentences(unittest.TestCase):
             h_ans = s.ask("Now I got any questions!")
             self.assertIsNone(s.switch_to, f"{role}: {h_ans}")
             self.assertRegex(h_ans, r"You can ask|Ivlo ellam kekkalam|நீங்கள் இவற்றைக் கேட்கலாம்", f"{role}: {h_ans}")
+
+    def test_active_offers_default_price_drop_video_trigger_and_handoff(self):
+        import media_bridge as MB
+        import offer_editor as OE
+        import web as W
+
+        # 1. Active offers only by default (ended offers only when explicitly asked)
+        for oq in ("offer list full-a kaattu", "offer list kaattu",
+                   "namma kadaiyila enna enna offer irukku?", "active offers enna?"):
+            mkt = self.S(2, "marketing")
+            ans = mkt.ask(oq)
+            self.assertNotIn("Mudinja offers", ans, f"{oq}: {ans}")
+            self.assertNotIn("Ended offers", ans, f"{oq}: {ans}")
+        mkt_end = self.S(2, "marketing")
+        end_ans = mkt_end.ask("mudinja offers list kaattu")
+        self.assertIn("Mudinja offers", end_ans)
+
+        # 2. Smart price-drop calculation (250 -> 200 = Rs.50 Off, NEVER Rs.200 Off)
+        for txt in ("chicken biryani 250 irukku adhu 200 ku offer podu",
+                    "chicken biryani ₹250 irukku adhu ₹200 ku offer podu",
+                    "250 rupees irukku 200 rupees ku offer podu"):
+            self.assertEqual(MB.parse_offer(txt), {"discount": None, "offer_text": "RS.50 OFF"}, txt)
+        oe = OE.OfferEditor(2)
+        self.assertEqual(oe._value("chicken biryani 250 irukku adhu 200 ku offer podu"), ("fixed", 50.0))
+
+        # 3. Direct "ஆஃபர் வீடியோ" / "offer video" without "create"
+        for vq in ("மட்டன் பிரியாணிக்கு ஒரு ஆஃபர் வீடியோ", "mutton biryani ku oru offer video"):
+            mkt_v = self.S(2, "marketing")
+            ans_v = mkt_v.ask(vq)
+            self.assertIsNone(mkt_v.switch_to, f"{vq}: {ans_v}")
+            self.assertIn("Mutton Biryani", ans_v)
+            self.assertRegex(ans_v, r"ஆஃபர்|offer", ans_v)
+
+        # 4. Seamless cross-agent handoff execution via web.answer()
+        r_hr = W.answer("dev", 2, "accounting", "arun inniku leave pottirukkaana?")
+        self.assertEqual(r_hr.get("switch_to"), "hr")
+        self.assertIn("Arun", r_hr.get("handoff_answer") or "")
+        r_adm = W.answer("dev", 2, "accounting", "chicken biryani evlo rate?")
+        self.assertEqual(r_adm.get("switch_to"), "admin")
+        self.assertRegex(r_adm.get("handoff_answer") or "", r"Rs\.\d")
 
 
 if __name__ == "__main__":

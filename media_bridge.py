@@ -656,8 +656,8 @@ def parse_offer(text: str) -> dict | None:
     m = PERCENT.search(t)
     if m and 0 < float(m.group(1)) <= 70:
         return {"discount": float(m.group(1)), "offer_text": None}
-    # price-drop offer: "300 rupees adhu 200 rupees" / "300 to 200" -> RS.100 OFF
-    drop = re.search(r"\b(\d{2,5})\s*(?:rs\.?|rupees?|₹)?\s*(?:adhu|athu|to|->|from|la\s*irundhu|irundhu|was)\s*(?:rs\.?|rupees?|₹)?\s*(\d{2,5})\s*(?:rs\.?|rupees?|₹)\b", t, re.I)
+    # price-drop offer: "250 irukku adhu 200 ku offer" / "300 rupees adhu 200 rupees" / "300 to 200" -> RS.50 / RS.100 OFF
+    drop = re.search(r"(?:rs\.?|rupees?|₹)?\s*(\d{2,5})\s*(?:rs\.?|rupees?|₹)?\s*(?:irukku|iruku|ah|a)?\s*,?\s*(?:adhu|athu|to|->|from|la\s*irundhu|irundhu|was)?\s*(?:rs\.?|rupees?|₹)?\s*(\d{2,5})\s*(?:rs\.?|rupees?|₹|ku|kku)\b", t, re.I)
     if drop:
         old_p, new_p = int(drop.group(1)), int(drop.group(2))
         if old_p > new_p > 0:

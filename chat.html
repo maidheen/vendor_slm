@@ -593,16 +593,24 @@ function setupMic() {
   $('mic').onclick = () => { if (sr) sr.r.stop(); else if (rec) stopRec(true); else startVoice(); };
 }
 
-// plain text with every http(s) URL as a link that opens in a new tab (never innerHTML from the reply)
+// plain text with every http(s) URL as a link and ~~strike~~ as <del> (never innerHTML from the reply)
 function linkify(el, text) {
   el.textContent = '';
-  const rx = /https?:\/\/[^\s<>"']+/g; let last = 0, m;
+  const rx = /(https?:\/\/[^\s<>"']+|~~[^~]+~~)/g; let last = 0, m;
   while ((m = rx.exec(text))) {
-    let url = m[0].replace(/[).,;!?]+$/, '');
     el.appendChild(document.createTextNode(text.slice(last, m.index)));
-    const a = document.createElement('a'); a.href = url; a.textContent = url;
-    a.target = '_blank'; a.rel = 'noopener'; a.className = 'link';
-    el.appendChild(a); last = m.index + url.length; rx.lastIndex = last;
+    if (m[0].startsWith('~~')) {
+      const del = document.createElement('del');
+      del.textContent = m[0].slice(2, -2);
+      el.appendChild(del);
+      last = m.index + m[0].length;
+    } else {
+      let url = m[0].replace(/[).,;!?]+$/, '');
+      const a = document.createElement('a'); a.href = url; a.textContent = url;
+      a.target = '_blank'; a.rel = 'noopener'; a.className = 'link';
+      el.appendChild(a); last = m.index + url.length;
+    }
+    rx.lastIndex = last;
   }
   el.appendChild(document.createTextNode(text.slice(last)));
 }

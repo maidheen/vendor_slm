@@ -766,6 +766,79 @@ class TestDemoSentences(unittest.TestCase):
         self.assertEqual(mkt.switch_to, "admin")
         self.assertIn("Admin Manager", ans_ood)
 
+    def test_offer_to_menu_price_sync_poster_video_and_strikethrough(self):
+        import json
+        import media_bridge as MB
+        import offer_editor as OE
+        import qa_handlers as H
+        from unittest.mock import patch
+
+        # 1. resolve_price_offer: 250 -> 200 = RS.50 OFF (both poster & video)
+        disc, txt, op = MB.resolve_price_offer(250.0, None, "RS.200 OFF", "veg biryani ku 200 offer poster podu")
+        self.assertIsNone(disc)
+        self.assertEqual(txt, "RS.50 OFF")
+        self.assertEqual(op, 200.0)
+
+        # Explicit "50 off" stays RS.50 OFF
+        disc2, txt2, op2 = MB.resolve_price_offer(250.0, None, "RS.50 OFF", "veg biryani ku 50 off poster podu")
+        self.assertEqual(txt2, "RS.50 OFF")
+        self.assertIsNone(op2)
+
+        # 2. Poster & Video flows on Secretary both resolve Rs.50 Off for "veg biryani ku 200 offer poster/video podu"
+        for cmd_str, kind in (("veg biryani ku 200 offer poster podu", "poster"),
+                              ("veg biryani ku 200 offer video podu", "video")):
+            sec = self.S(2, "secretary")
+            calls = []
+            def fake_media(*a, **kw):
+                calls.append(kw.get("offer_text"))
+                return {"ok": True, "text": f"Ready {kw.get('offer_text')}", "media": {"type": kind, "url": "http://127.0.0.1/x"}}
+            with patch.object(MB.MediaBridge, "find_dish", return_value={"id": 10, "product_name": "Veg Biryani", "price": 250.0}), \
+                 patch.object(MB.MediaBridge, "menu_matches", return_value=[{"id": 10, "product_name": "Veg Biryani", "price": 250.0}]), \
+                 patch.object(MB.MediaBridge, "create_offer_poster", side_effect=fake_media), \
+                 patch.object(MB.MediaBridge, "create_offer_video", side_effect=fake_media), \
+                 patch("offer_editor.sync_offer_to_menu", return_value=True):
+                ans = sec.ask(cmd_str)
+                self.assertIn("RS.50 OFF", ans, f"{cmd_str}: {ans}")
+                ans2 = sec.ask("yes")
+            self.assertEqual(calls, ["RS.50 OFF"], f"{cmd_str}: {ans2}")
+
+        # 3. OfferEditor also converts "veg biryani 200 ku offer podu" -> fixed 50.0
+        oe = OE.OfferEditor(2)
+        with patch.object(oe, "_find_target", return_value=({"type": "item", "id": 10, "name": "Veg Biryani", "price": 250.0}, [])):
+            oe.start("veg biryani 200 ku offer podu", "tanglish")
+        self.assertEqual(oe.pending.data["otype"], "fixed")
+        self.assertEqual(oe.pending.data["value"], 50.0)
+
+        # 4. Strikethrough old price in dish_price and menu_list rows
+        class FakeCur:
+            def __init__(self, responses):
+                self.idx = 0
+                self.responses = responses
+            def execute(self, sql, params=None):
+                self._res = self.responses[self.idx]
+                self.idx += 1
+            def fetchall(self):
+                return self._res
+
+        cur1 = FakeCur([
+            [("Veg Biryani", 250.0, 1, 10, 1)],
+            [("fixed", json.dumps({"amount": 50}), "item", 10)],
+        ])
+        dp_out = H.dish_price(cur1, "veg biryani price enna?", "tanglish")
+        self.assertIn("~~Rs.250~~ -> Rs.200 (Offer Active)", dp_out)
+
+        cur2 = FakeCur([
+            [("fixed", json.dumps({"amount": 50}), "item", 10)],
+            [(10, "Veg Biryani", 1)],
+        ])
+        rows = H.apply_active_offers_to_rows(cur2, ["product_name", "price", "category_name"], [("Veg Biryani", "250", "Biryani")])
+        self.assertEqual(rows[0][1], "~~Rs.250~~ -> Rs.200 (Offer Active)")
+
+        # 5. chat.html renders ~~...~~ into <del>
+        with open("chat.html", encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn("document.createElement('del')", html)
+
 
 if __name__ == "__main__":
     unittest.main()

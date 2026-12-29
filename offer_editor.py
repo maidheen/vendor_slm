@@ -194,6 +194,9 @@ class OfferEditor:
         m = FIXED.search(text)
         if m:
             return "fixed", float(m.group(1) or m.group(2))
+        m_op = re.search(r"(?<!%)\b(\d{2,5})\s*(?:ku|kku)?\s*offer\b", text, re.I)
+        if m_op:
+            return "fixed", float(m_op.group(1))
         return None, None
 
     # ------------------------------------------------------------ flow
@@ -205,6 +208,14 @@ class OfferEditor:
         otype, value = self._value(text)
         rest = PERCENT.sub(" ", self._DROP_RE.sub(" ", FIXED.sub(" ", text)))
         target, options = self._find_target(rest)
+        if otype == "fixed" and value and isinstance(target, dict) and target.get("type") == "item" and target.get("price"):
+            import media_bridge
+            _, resolved_txt, _ = media_bridge.resolve_price_offer(
+                target["price"], None, f"RS.{int(value) if value == int(value) else value} OFF", text)
+            if resolved_txt:
+                m_res = re.fullmatch(r"RS\.(\d+(?:\.\d+)?)\s+OFF", resolved_txt, re.I)
+                if m_res:
+                    value = float(m_res.group(1))
         self.pending = Pending(action="offer_create", data={"otype": otype, "value": value, "target": target,
                                                             "until": self._until(text), "lang": lang})
         if options:

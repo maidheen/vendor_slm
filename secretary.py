@@ -848,6 +848,10 @@ class Secretary:
                 return self._media_flow_result(mf.start_add(cmd, lang), lang)
             if isinstance(on_menu, dict):
                 menu_name = on_menu.get("product_name")
+                disc_r, txt_r, _ = media_bridge.resolve_price_offer(
+                    on_menu.get("price"), cmd.get("discount"), cmd.get("offer_text"),
+                    getattr(self, "_raw_media_text", "") or "")
+                cmd["discount"], cmd["offer_text"] = disc_r, txt_r
         if ask_first:
             dish = menu_name or cmd["dish"]
             what = {"poster": "poster", "video": "video", "both": "poster + video"}[cmd["kind"]]
@@ -1270,6 +1274,9 @@ class Secretary:
         elif len(rows) > 1 or getattr(self, "_from_rules", False):   # lists (even of 1) come straight from data
             rules = getattr(self, "_from_rules", False)
             best = self._best_label(sql, cols, rows, original) if rules else None
+            if not best and "menu_items" in sql.lower() and "product_name" in cols and "price" in cols:
+                with self.conn.cursor() as cur:
+                    rows = H.apply_active_offers_to_rows(cur, cols, rows)
             limit = None
             render = lambda lg: self._render_rows(cols, rows, lg, 0, limit, best)
             where = re.search(r"\bWHERE (.*?) (?:GROUP|ORDER) BY", sql) if {"present_days", "unpaid_days", "check_in"} & set(cols) else None
@@ -3401,6 +3408,7 @@ class Secretary:
             m_lang = L.TANGLISH if polite == L.EN and re.search(r"\b(podu|podunga|pannu|pannunga|ku|kku|venum|oru)\b",
                                                                 question, re.I) else polite
             self.last_lang = m_lang
+            self._raw_media_text = question
             return self._media(media_cmd, m_lang, ask_first=not self.__dict__.pop("_said_yes", False))
         # "oru offer podu", "offer create pannanum": no offer value yet -> dish, poster or video, offer, step by step
         # (with a value and no poster / video word, e.g. "biryani ku 10% discount podu", it stays an app offer below)

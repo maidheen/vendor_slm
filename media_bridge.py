@@ -339,6 +339,13 @@ class MediaBridge:
                 "poster_layout": "auto" if vertical else "studio_500"}
         if offer_text:
             body["offer_text"] = offer_text            # no percentage: the poster shows this text in the badge
+        if dish and dish.get("price") is not None and offer_text:
+            m_rs = re.fullmatch(r"RS\.(\d+(?:\.\d+)?)\s+OFF", str(offer_text).strip(), re.I)
+            if m_rs:
+                orig_p = float(dish["price"])
+                off_p = round(max(1.0, orig_p - float(m_rs.group(1))), 2)
+                body["original_price"] = orig_p
+                body["offer_price"] = off_p
         headers = {"X-API-Key": C.POSTER_SERVICE_API_KEY} if C.POSTER_SERVICE_API_KEY else {}
         url_api = f"{C.POSTER_SERVICE_URL.rstrip('/')}/api/v1/poster"
         try:
@@ -495,7 +502,11 @@ class MediaBridge:
             return _result(False, self._missing_text(missing, lang), reason="missing_details:" + ",".join(missing))
         offer_text = offer_text or f"{_pct(discount)} OFF"
         base = C.VIDEO_SERVICE_URL.rstrip("/")
-        body = {"food_name": dish["product_name"], "offer_text": offer_text, "original_price": float(dish["price"])}
+        orig_p = float(dish["price"])
+        body = {"food_name": dish["product_name"], "offer_text": offer_text, "original_price": orig_p}
+        m_rs = re.fullmatch(r"RS\.(\d+(?:\.\d+)?)\s+OFF", str(offer_text).strip(), re.I)
+        if m_rs:
+            body["offer_price"] = round(max(1.0, orig_p - float(m_rs.group(1))), 2)
         try:
             for attempt in range(2):
                 s = self._session(vendor_id, profile)
@@ -665,9 +676,41 @@ def parse_offer(text: str) -> dict | None:
     m = FLAT.search(t)
     if m:
         return {"discount": None, "offer_text": f"RS.{m.group(1) or m.group(2)} OFF"}
+    m_op = re.search(r"(?<!%)\b(\d{2,5})\s*(?:ku|kku)?\s*offer\b", t, re.I)
+    if m_op:
+        return {"discount": None, "offer_text": f"RS.{m_op.group(1)} OFF"}
     if COMBO.search(t):
         return {"discount": None, "offer_text": "COMBO OFFER"}
     return None
+
+
+def resolve_price_offer(dish_price: float | None, discount: float | None,
+                        offer_text: str | None, raw_text: str = "") -> tuple[float | None, str | None, float | None]:
+    """When the vendor gives an offer price ('veg biryani ku 200 offer poster podu') rather than a discount amount
+    ('200 off'), convert it using the menu price (250 - 200 = RS.50 OFF, offer_price=200)."""
+    if discount is not None or not offer_text or dish_price is None:
+        return discount, offer_text, None
+    m = re.fullmatch(r"RS\.(\d+(?:\.\d+)?)\s+OFF", str(offer_text).strip(), re.I)
+    if not m:
+        return discount, offer_text, None
+    val = float(m.group(1))
+    cur_p = float(dish_price)
+    if val <= 0 or val >= cur_p:
+        return discount, offer_text, None
+    raw = tanglish_normalizer.spoken_offer(raw_text or "")
+    # Only treat N as an offer price when phrased as a price ("<N> ku offer", "<N> offer", "offer price <N>"),
+    # never when answering "50" to "What offer?"
+    n_pat = str(int(val) if val == int(val) else val)
+    if not re.search(rf"\b(?:{n_pat}\s*(?:rs\.?|rupees?|₹)?\s*(?:ku|kku)?\s*offer|offer\s+price\s*{n_pat})\b", raw, re.I):
+        return discount, offer_text, None
+    if re.search(rf"\b{n_pat}\s*(?:rs\.?|rupees?|₹)?\s*(?:off|discount|thallupadi|kurai\w*|kammi|minus)\b", raw, re.I):
+        return discount, offer_text, None
+    if re.search(r"(?:rs\.?|rupees?|₹)?\s*(\d{2,5})\s*(?:rs\.?|rupees?|₹)?\s*(?:irukku|iruku|ah|a)?\s*,?\s*"
+                 r"(?:adhu|athu|to|->|from|la\s*irundhu|irundhu|was)?\s*(?:rs\.?|rupees?|₹)?\s*(\d{2,5})\s*(?:rs\.?|rupees?|₹|ku|kku)\b", raw, re.I):
+        return discount, offer_text, None
+    disc = round(cur_p - val, 2)
+    disc_s = str(int(disc)) if disc == int(disc) else str(disc)
+    return None, f"RS.{disc_s} OFF", val
 
 
 def offer_label(cmd: dict) -> str | None:

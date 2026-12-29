@@ -323,11 +323,85 @@ _NOT_DISH_WORDS = {"price", "prices", "vilai", "rate", "cost", "evlo", "evalo", 
                    "tha", "panni", "list", "all", "ella", "ellam", "eppo", "yaaru", "who", "irukkanga", "irukanga", "are", "there"}
 
 
+def _active_offer_map(cur) -> tuple[dict[int, tuple[str, dict]], dict[int, tuple[str, dict]]]:
+    """-> ({item_id: (offer_type, parsed_val)}, {cat_id: (offer_type, parsed_val)}) for currently live offers."""
+    item_offers, cat_offers = {}, {}
+    try:
+        rows = _rows(cur, f"SELECT offer_type, offer_value, offer_target_type, offer_target_id FROM offers "
+                          f"WHERE {OFFER_LIVE} ORDER BY id DESC")
+    except Exception:
+        return item_offers, cat_offers
+    for otype, val, tt, tid in rows:
+        if not tid or otype not in ("percentage", "fixed"):
+            continue
+        try:
+            v = json.loads(val or "{}")
+        except ValueError:
+            v = {}
+        if tt == "item" and int(tid) not in item_offers:
+            item_offers[int(tid)] = (otype, v)
+        elif tt == "category" and int(tid) not in cat_offers:
+            cat_offers[int(tid)] = (otype, v)
+    return item_offers, cat_offers
+
+
+def _discounted_price(price: float, offer: tuple[str, dict] | None) -> float | None:
+    if not offer or price is None:
+        return None
+    otype, v = offer
+    p = float(price)
+    if otype == "percentage":
+        pct = float(v.get("percentage") or 0)
+        new_p = round(p * (1.0 - pct / 100.0), 2)
+    elif otype == "fixed":
+        amt = float(v.get("amount") or 0)
+        new_p = round(max(0.0, p - amt), 2)
+    else:
+        return None
+    return new_p if 0 < new_p < p else None
+
+
+def _fmt_menu_price(price: float, item_id: int | None, cat_id: int | None,
+                    item_offers: dict, cat_offers: dict) -> str:
+    off = item_offers.get(int(item_id or 0)) or cat_offers.get(int(cat_id or 0))
+    new_p = _discounted_price(price, off)
+    if new_p is not None:
+        return f"~~Rs.{_money(price)}~~ -> Rs.{_money(new_p)} (Offer Active)"
+    return f"Rs.{_money(price)}"
+
+
+def apply_active_offers_to_rows(cur, cols: list[str], rows: list[tuple]) -> list[tuple]:
+    """Enrich menu_items SQL result rows with strikethrough original + active offer price."""
+    if "product_name" not in cols or "price" not in cols or not rows:
+        return rows
+    item_offers, cat_offers = _active_offer_map(cur)
+    if not item_offers and not cat_offers:
+        return rows
+    meta = {str(n).strip().lower(): (int(i), int(c or 0))
+            for i, n, c in _rows(cur, "SELECT id, product_name, menu_category_id FROM menu_items")}
+    ni, pi = cols.index("product_name"), cols.index("price")
+    out = []
+    for r in rows:
+        r_list = list(r)
+        key = str(r_list[ni] or "").strip().lower()
+        did, cid = meta.get(key, (0, 0))
+        off = item_offers.get(did) or cat_offers.get(cid)
+        try:
+            p_val = float(str(r_list[pi]).replace(",", ""))
+        except (ValueError, TypeError):
+            p_val = None
+        new_p = _discounted_price(p_val, off) if p_val is not None else None
+        if new_p is not None:
+            r_list[pi] = f"~~Rs.{_money(p_val)}~~ -> Rs.{_money(new_p)} (Offer Active)"
+        out.append(tuple(r_list))
+    return out
+
+
 def dish_price(cur, text: str, lang: str, strict: bool = False, ctx: dict | None = None) -> str | None:
     """'biryani price enna' -> every dish whose name has 'biryani' (spelling-tolerant), with prices.
     strict: the question is clearly about a price (price / vilai word, no other topic), so an unknown dish
     gets a clear 'not found' instead of letting other rules guess."""
-    items = _rows(cur, "SELECT product_name, price, is_available FROM menu_items ORDER BY id")
+    items = _rows(cur, "SELECT product_name, price, is_available, id, menu_category_id FROM menu_items ORDER BY id")
     original = text.split("||")[0]
     import language as L
     if L.TAMIL_SCRIPT_RE.search(original):   # "மட்டன் பிரியாணி விலை" -> also "mutton biryani price"
@@ -358,12 +432,13 @@ def dish_price(cur, text: str, lang: str, strict: bool = False, ctx: dict | None
         rows = [it for h, it in scored if h == best]
     if ctx is not None:   # for follow-ups ("athula costliest edhu?", "athu stock la irukka?")
         ctx["cols"], ctx["rows"] = ["product_name", "price", "is_available"], [
-            (n, f"{float(p):g}", "1" if a else "0") for n, p, a in rows]
+            (n, f"{float(p):g}", "1" if a else "0") for n, p, a, *_ in rows]
         ctx["dish"] = rows[0][0] if len(rows) == 1 else None
+    item_offers, cat_offers = _active_offer_map(cur)
     lines = []
-    for n, p, avail in rows:
+    for n, p, avail, did, cid in rows:
         stock = "" if avail else _t(lang, " (out of stock)", " (ஸ்டாக் இல்லை)", " (stock illa)")
-        lines.append(f"{n}: Rs.{_money(p)}{stock}")
+        lines.append(f"{n}: {_fmt_menu_price(p, did, cid, item_offers, cat_offers)}{stock}")
     head = _t(lang, "Price:", "விலை:", "Vilai:") if len(lines) == 1 else \
         _t(lang, f"Prices ({len(lines)} dishes):", f"விலைகள் ({len(lines)} உணவுகள்):", f"Vilai ({len(lines)} dishes):")
     return head + "\n" + ("\n".join(lines) if len(lines) == 1 else _numbered(lines[:30]))
@@ -418,7 +493,7 @@ def dish_exists(cur, text: str, lang: str, strict: bool, ctx: dict | None = None
         words = [w for w in words if not w.isdigit() and w not in _PRICE_NOISE]
     if not words:
         return None
-    items = _rows(cur, "SELECT product_name, price, is_available FROM menu_items ORDER BY id")
+    items = _rows(cur, "SELECT product_name, price, is_available, id, menu_category_id FROM menu_items ORDER BY id")
 
     def fits(name):
         parts = re.findall(r"[a-z0-9]+", (name or "").lower())
@@ -431,7 +506,7 @@ def dish_exists(cur, text: str, lang: str, strict: bool, ctx: dict | None = None
         cat = _best_name(original, [c[1] for c in cats])
         if cat:
             asked, ids = cat, ",".join(str(int(c[0])) for c in cats if c[1] == cat)
-            rows = _rows(cur, f"SELECT product_name, price, is_available FROM menu_items WHERE menu_category_id IN ({ids}) ORDER BY id")
+            rows = _rows(cur, f"SELECT product_name, price, is_available, id, menu_category_id FROM menu_items WHERE menu_category_id IN ({ids}) ORDER BY id")
             if not rows:
                 return _t(lang, f"There are no dishes in the {cat} category.", f"{cat} வகையில் உணவுகள் இல்லை.",
                           f"{cat} category la dishes edhuvum illa.")
@@ -446,12 +521,13 @@ def dish_exists(cur, text: str, lang: str, strict: bool, ctx: dict | None = None
                   f"Illa, unga menu la '{asked}' nu oru dish illa.") if strict else None
     if ctx is not None:
         ctx["cols"], ctx["rows"] = ["product_name", "price", "is_available"], [
-            (n, f"{float(p):g}", "1" if a else "0") for n, p, a in rows]
+            (n, f"{float(p):g}", "1" if a else "0") for n, p, a, *_ in rows]
         ctx["dish"] = rows[0][0] if len(rows) == 1 else None
+    item_offers, cat_offers = _active_offer_map(cur)
     out = _t(lang, " (out of stock)", " (ஸ்டாக்கில் இல்லை)", " (stock la illa)")
     inn = _t(lang, " (in stock)", " (ஸ்டாக்கில் உள்ளது)", " (stock la irukku)") \
         if re.search(r"stock|available", original, re.I) else ""
-    lines = [f"{n}: Rs.{_money(p)}" + (inn if a else out) for n, p, a in rows]
+    lines = [f"{n}: {_fmt_menu_price(p, did, cid, item_offers, cat_offers)}" + (inn if a else out) for n, p, a, did, cid in rows]
     yes = _t(lang, "Yes, it is in your menu", "ஆம், மெனுவில் உள்ளது", "Aama, menu la irukku")
     return f"{yes}: {lines[0]}" if len(rows) == 1 else f"{yes} ({len(rows)}):\n" + _numbered(lines)
 
@@ -463,16 +539,17 @@ def category_dishes(cur, text: str, lang: str, ctx: dict | None = None) -> str |
     if not name:
         return None
     ids = [c[0] for c in cats if c[1] == name]
-    rows = _rows(cur, "SELECT product_name, price FROM menu_items WHERE menu_category_id IN (" +
+    rows = _rows(cur, "SELECT product_name, price, id, menu_category_id FROM menu_items WHERE menu_category_id IN (" +
                  ",".join(str(int(i)) for i in ids) + ") ORDER BY sort_order, id")
     if not rows:
         return _t(lang, f"There are no dishes in the {name} category.", f"{name} வகையில் உணவுகள் இல்லை.",
                   f"{name} category la dishes edhuvum illa.")
     if ctx is not None:
-        ctx["cols"], ctx["rows"] = ["product_name", "price"], [(n, f"{float(p):g}") for n, p in rows]
+        ctx["cols"], ctx["rows"] = ["product_name", "price"], [(n, f"{float(p):g}") for n, p, *_ in rows]
+    item_offers, cat_offers = _active_offer_map(cur)
     head = _t(lang, f"Dishes in {name} ({len(rows)}):", f"{name} வகை உணவுகள் ({len(rows)}):",
               f"{name} category dishes ({len(rows)}):")
-    return head + "\n" + _numbered([f"{n} - Rs.{_money(p)}" for n, p in rows])
+    return head + "\n" + _numbered([f"{n} - {_fmt_menu_price(p, did, cid, item_offers, cat_offers)}" for n, p, did, cid in rows])
 
 
 # ---------------------------------------------------------------- staff / HR

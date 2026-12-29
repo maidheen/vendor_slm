@@ -16,7 +16,7 @@ import language as L
 
 STEPS = ["jrole", "vacancies", "jkind", "jsalary", "jshift", "jtiming", "jexp", "jgender", "jage", "jbenefits"]
 SHIFT_HOURS = {"Morning": ("07:00:00", "15:00:00"), "Evening": ("15:00:00", "23:00:00"),
-               "Full day": ("09:00:00", "21:00:00"), "Part time": ("10:00:00", "14:00:00")}
+               "Full day": ("09:00:00", "21:00:00"), "Part time": ("18:00:00", "22:00:00")}
 DEFAULTS = {"shift": "Full day", "experience": "Any", "gender": "any", "age_range": "18-35", "benefits": []}
 BENEFITS = [("Food", r"food|saapadu|saappadu|meals?|ஃபுட்|சாப்பாடு|உணவு"),
             ("Stay", r"stay|room|thangum|thanga|accomm?odation|ஸ்டே|தங்கும்|ரூம்"),
@@ -103,6 +103,8 @@ def accepts(step: str, text: str) -> bool:
           "jbenefits": benefits}.get(step)
     if fn and fn(text) is not None:
         return True
+    if step == "jtiming" and re.search(r"\d{1,2}(?::\d\d)?\s*(?:am|pm)?\s*(?:to|-|–|முதல்|la\s*irundhu)\s*\d", text or "", re.I):
+        return True                              # "இல்ல 10 to 8 வை": a custom time, not a "no"
     return step in ("jtiming", "jage") and same(text)
 
 
@@ -168,10 +170,19 @@ def ask(step: str, d: dict, lang: str) -> str:
                   "எந்த ஷிஃப்ட்—மார்னிங், ஈவினிங், ஃபுல் டே, இல்ல பார்ட் டைமா?",
                   "Endha shift - morning, evening, full day, illa part time ah?")
     if step == "jtiming":
-        st, et = SHIFT_HOURS[d.get("shift") or "Full day"]
-        return _t(lang, f"Usually it's {_hm(st)} to {_hm(et)} - keep the same timing?",
-                  f"வழக்கமா {_hm(st)} to {_hm(et)} வைக்கலாம், இதே டைமா?",
-                  f"Vazhakkama {_hm(st)} to {_hm(et)} vaikkalaam, idhe time ah?")
+        sh = d.get("shift") or "Full day"
+        st, et = SHIFT_HOURS[sh]
+        when = f"{_hm(st)} to {_hm(et)}"
+        if sh == "Full day":                     # "வழக்கமா" (usually) only for the full day
+            return _t(lang, f"Usually a full day is morning {when} - keep the same timing?",
+                      f"வழக்கமா மார்னிங் {when} வைக்கலாம், இதே டைமா?",
+                      f"Vazhakkama morning {when} vaikkalaam, idhe time ah?")
+        ta = {"Morning": f"மார்னிங் {when}", "Evening": f"ஈவினிங் {when}", "Part time": f"பார்ட் டைம்க்கு ஈவினிங் {when}"}[sh]
+        tg = {"Morning": f"Morning {when}", "Evening": f"Evening {when}", "Part time": f"Part time ku evening {when}"}[sh]
+        en = {"Morning": f"morning {when}", "Evening": f"evening {when}", "Part time": f"evening {when} for part time"}[sh]
+        return _t(lang, f"Shall we keep {en}, or will you tell me another time?",
+                  f"{ta} வைக்கலாமா, இல்ல வேற டைம் சொல்லட்டுமா?",
+                  f"{tg} vaikkalaamaa, illa vera time sollattumaa?")
     if step == "jexp":
         return _t(lang, "How much experience - fresher, 1 to 3 years, or 3 to 5 years?",
                   "எக்ஸ்பீரியன்ஸ் எவ்வளவு இருக்கணும்—ஃப்ரெஷரா, 1 to 3 இயர்ஸா, 3 to 5 இயர்ஸா?",

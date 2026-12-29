@@ -1335,12 +1335,14 @@ class HrEditor:
                   f"\"job post podanum\" nu sollunga, role, salary, evlo per nu kettu post pannuven.")
 
     @staticmethod
-    def _parse_shift_hours(text: str) -> tuple[str, str] | None:
+    def _parse_shift_hours(text: str, shift: str | None = None) -> tuple[str, str] | None:
         m = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:to|-|–|la\s*irundhu)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b",
                       text or "", re.I)
         if m:
             h1, m1, ap1 = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
             h2, m2, ap2 = int(m.group(4)), int(m.group(5) or 0), (m.group(6) or "").lower()
+            if not ap1 and not ap2 and shift in ("Evening", "Part time") and 1 <= h1 < h2 <= 11:
+                ap1 = ap2 = "pm"                         # "5 to 9" for an evening / part-time shift = 5 PM to 9 PM
             if ap1 == "pm" and h1 < 12:
                 h1 += 12
             elif ap1 == "am" and h1 == 12:
@@ -1435,7 +1437,7 @@ class HrEditor:
                 d["start_time"], d["end_time"] = hours
             return self._advance(lang)
         if w == "jtiming":
-            hours = self._parse_shift_hours(text) if re.search(r"\d", text) else None
+            hours = self._parse_shift_hours(text, d.get("shift")) if re.search(r"\d", text) else None
             if hours:
                 d["start_time"], d["end_time"] = hours
             elif hr_jobpost.same(text):
@@ -1567,7 +1569,7 @@ class HrEditor:
             nxt = self._advance_many(lang) if p.action == "interview_many" else self._advance_cmany(lang)
             return _t(lang, f"Okay, leaving out {gone}.", f"சரி, {gone} தவிர்க்கப்பட்டார்.", f"Sari, {gone} ah vittudren.") + "\n" + nxt
         if L.NO_RE.match(text) and p.waiting != "reason" \
-                and not (p.waiting in ("jbenefits", "jexp") and hr_jobpost.accepts(p.waiting, text)):   # "illa" = no benefits
+                and not (p.waiting in ("jbenefits", "jexp", "jtiming") and hr_jobpost.accepts(p.waiting, text)):   # "illa" = no benefits
             self.pending = None
             return _t(lang, "Okay, nothing was changed.", "சரி பாஸ், எதுவும் மாத்தல.", "Sari, edhuvum maaththala.")
         if p.waiting in ("jrole", "jsalary", "vacancies", "jtype", "jcity") or p.waiting in hr_jobpost.STEPS:

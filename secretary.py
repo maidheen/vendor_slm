@@ -2007,7 +2007,7 @@ class Secretary:
         if hr and getattr(hr, "screen", None):
             self.ui["screen"] = hr.screen
         elif hr and hr.pending and hr.pending.action == "job_create":
-            self.ui["screen"] = "job_post"
+            self.ui["screen"] = None             # the 10 questions: the app stays on the mic screen (no page jump)
         elif "screen" not in self.ui and self.role in ("hr", "accounting") and not getattr(self, "switch_to", None) \
                 and self._PAY_SCREEN_RE.search(question or "") and not self._busy():
             self.ui["screen"] = "attendance_pay"

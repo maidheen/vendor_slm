@@ -956,8 +956,8 @@ class TestJobPostFields(unittest.TestCase):
     def test_warm_tamil_questions(self):
         d = {"jrole": "Cook", "shift": "Full day", "amount": 25000, "kind": "monthly"}
         self.assertEqual(J.ask("jkind", d, L.TA), "சேலரி மன்த்லியா, டெய்லியா, வீக்லியா சார்?")
-        self.assertEqual(J.ask("jtiming", d, L.TA), "வழக்கமா 9 AM to 9 PM வைக்கலாம், இதே டைமா?")
-        self.assertEqual(J.ask("jtiming", dict(d, shift="Morning"), L.TA), "வழக்கமா 7 AM to 3 PM வைக்கலாம், இதே டைமா?")
+        self.assertEqual(J.ask("jtiming", d, L.TA), "வழக்கமா மார்னிங் 9 AM to 9 PM வைக்கலாம், இதே டைமா?")
+        self.assertEqual(J.ask("jtiming", dict(d, shift="Morning"), L.TA), "மார்னிங் 7 AM to 3 PM வைக்கலாமா, இல்ல வேற டைம் சொல்லட்டுமா?")
         self.assertEqual(J.salary_ack(d, L.TA), "₹25,000 மன்த்லி — நல்ல சேலரி சார்! ")
         self.assertIn("கண்டிப்பா சார், சேர்ந்து பண்ணலாம்!", J.ask("jrole", d, L.TA))
         self.assertTrue(J.posted(dict(d, vacancies=2), L.TA).startswith("வேலை அறிவிப்பு போட்டாச்சு!"))
@@ -1070,9 +1070,9 @@ class TestJobPostFlowLive(unittest.TestCase):
         self.assertEqual(asks[0], "Cook - எத்தனை பேர் வேணும்?")
         self.assertEqual(asks[1], "சேலரி மன்த்லியா, டெய்லியா, வீக்லியா சார்?")
         self.assertTrue(asks[3].startswith("₹25,000 மன்த்லி — நல்ல சேலரி சார்!"))
-        self.assertEqual(asks[4], "வழக்கமா 9 AM to 9 PM வைக்கலாம், இதே டைமா?")
+        self.assertEqual(asks[4], "வழக்கமா மார்னிங் 9 AM to 9 PM வைக்கலாம், இதே டைமா?")
         self.assertIn("இதை அப்படியே போஸ்ட் பண்ணிடலாமா சார்?", asks[-1])
-        self.assertTrue(all(ui.get("screen") == "job_post" for _, ui in out))   # the mic stays on the job post
+        self.assertTrue(all(ui.get("screen") is None for _, ui in out))       # the mic screen stays: no page jump
         a, ui, ins = self.post(s, "ஆமா")
         self.assertTrue(a.startswith("வேலை அறிவிப்பு போட்டாச்சு!"))
         self.assertEqual(ui["screen"], "job_post_list")
@@ -1120,7 +1120,8 @@ class TestJobPostFlowLive(unittest.TestCase):
             job = web.answer("dev", 2, "hr", "cook ku job post podu")
         self.assertEqual(out["screen"], "applicants")
         self.assertIsInstance(out["applicants"], list)
-        self.assertEqual(job["screen"], "job_post")
+        self.assertIn("screen", job)
+        self.assertIsNone(job["screen"])                                    # mid-flow: stay on the mic screen
         s.hr.cancel()
 
 
@@ -1286,6 +1287,77 @@ class TestCleanTTS(unittest.TestCase):
         self.assertNotIn("~~", out["answer"])
         self.assertNotIn("**", out["answer"])
         self.assertIn("~~Rs.250~~", out["display_answer"])                  # the chat page still shows the strike
+
+
+class TestShiftTiming(unittest.TestCase):
+    """The timing question follows the shift picked; "வழக்கமா" only for a full day; any spoken time is taken."""
+    def test_prompts(self):
+        import hr_jobpost as J
+        import language as L
+        ask = lambda sh: J.ask("jtiming", {"shift": sh}, L.TA)
+        self.assertEqual(ask("Full day"), "வழக்கமா மார்னிங் 9 AM to 9 PM வைக்கலாம், இதே டைமா?")
+        self.assertEqual(ask("Morning"), "மார்னிங் 7 AM to 3 PM வைக்கலாமா, இல்ல வேற டைம் சொல்லட்டுமா?")
+        self.assertEqual(ask("Evening"), "ஈவினிங் 3 PM to 11 PM வைக்கலாமா, இல்ல வேற டைம் சொல்லட்டுமா?")
+        self.assertEqual(ask("Part time"), "பார்ட் டைம்க்கு ஈவினிங் 6 PM to 10 PM வைக்கலாமா, இல்ல வேற டைம் சொல்லட்டுமா?")
+        for sh in ("Morning", "Evening", "Part time"):
+            self.assertNotIn("வழக்கமா", ask(sh))
+        self.assertEqual(J.SHIFT_HOURS["Part time"], ("18:00:00", "22:00:00"))
+
+    def test_custom_times(self):
+        from hr_editor import HrEditor as H
+        self.assertEqual(H._parse_shift_hours("இல்ல 10 to 8 வை", "Part time"), ("10:00:00", "20:00:00"))
+        self.assertEqual(H._parse_shift_hours("5 to 9", "Part time"), ("17:00:00", "21:00:00"))
+        self.assertEqual(H._parse_shift_hours("6 to 10", "Evening"), ("18:00:00", "22:00:00"))
+        self.assertEqual(H._parse_shift_hours("8 AM to 4 PM", "Morning"), ("08:00:00", "16:00:00"))
+
+
+class TestShiftTimingLive(unittest.TestCase):
+    """The real HR tab: part time asks 6 PM to 10 PM, a custom time moves straight to experience, the screen stays
+    None for the whole talk and is job_post_list only after the post is saved (recording connection: no write)."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from secretary import Secretary
+            cls.S = Secretary
+            Secretary(2, "hr")
+        except Exception as e:                    # pragma: no cover
+            raise unittest.SkipTest(f"database not reachable: {e}")
+
+    def start(self, shift):
+        s = self.S(2, "hr")
+        for q in ["வேலைக்கு ஆள் வேணும்", "குக்", "ஒருத்தர்", "மன்த்லி", "15000"]:
+            s.ask(q)
+            self.assertIsNone(s.ui.get("screen"), q)
+        return s, s.ask(shift)
+
+    def test_part_time_and_custom(self):
+        for said, want in [("இல்ல 10 to 8 வை", ("10:00:00", "20:00:00")), ("5 to 9", ("17:00:00", "21:00:00"))]:
+            s, a = self.start("பார்ட் டைம்")
+            self.assertEqual(a, "பார்ட் டைம்க்கு ஈவினிங் 6 PM to 10 PM வைக்கலாமா, இல்ல வேற டைம் சொல்லட்டுமா?")
+            nxt = s.ask(said)
+            self.assertIn("எக்ஸ்பீரியன்ஸ்", nxt, said)                   # straight to the experience step
+            d = s.hr.pending.data
+            self.assertEqual((d["start_time"], d["end_time"]), want, said)
+            self.assertEqual(s.hr.pending.waiting, "jexp")
+            s.hr.cancel()
+        s, a = self.start("மார்னிங்")
+        self.assertEqual(s.ask("8 AM to 4 PM")[:12], "எக்ஸ்பீரியன்ஸ்"[:12])
+        s.hr.cancel()
+
+    def test_list_screen_only_after_post(self):
+        s, _ = self.start("ஈவினிங்")
+        for q in ["சரி", "ஃப்ரெஷர்", "யார் வேணாலும்", "சரி", "இல்ல"]:
+            s.ask(q)
+            self.assertIsNone(s.ui.get("screen"), q)
+        self.assertTrue(s.awaiting_confirm)
+        log = []
+        with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)):
+            a = s.ask("ஆம் பண்ணிடு")
+        self.assertTrue(a.startswith("வேலை அறிவிப்பு போட்டாச்சு!"), a)
+        self.assertEqual(s.ui.get("screen"), "job_post_list")
+        ins = [x for x in log if "INSERT INTO hiring_posts" in x[0]]
+        self.assertEqual(len(ins), 1)
+        self.assertIn("15:00:00", ins[0][1])
 
 
 if __name__ == "__main__":

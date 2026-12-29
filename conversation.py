@@ -120,7 +120,7 @@ def facts(cur, role: str) -> list[str]:
             pass
 
     paid = "payment_status IN ('paid', 'success')"
-    if role in ("sales", "secretary", "accounting"):
+    if role in ("sales", "marketing", "secretary", "accounting"):
         add(lambda: f"Sales today: Rs.{_money(_one(cur, f'SELECT COALESCE(SUM(total_price),0) FROM bills WHERE {paid} AND DATE(created_at)=CURDATE()'))}")
         add(lambda: "Sales this month so far: Rs.{} from {} bills".format(
             _money(_one(cur, f"SELECT COALESCE(SUM(total_price),0) FROM bills WHERE {paid} AND created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')")),
@@ -142,7 +142,7 @@ def facts(cur, role: str) -> list[str]:
                          + (f" (e.g. {', '.join(unsold[:2])})" if unsold else ""))
             return ". ".join(parts)
         add(dishes)
-    if role in ("sales", "secretary", "accounting"):
+    if role in ("sales", "marketing", "secretary", "accounting"):
         def trend():                               # the insight, worked out here (not left to the model's maths)
             tm = float(_one(cur, f"SELECT COALESCE(SUM(total_price),0) FROM bills WHERE {paid} AND created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01')") or 0)
             lm = float(_one(cur, f"SELECT COALESCE(SUM(total_price),0) FROM bills WHERE {paid} AND created_at >= DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m-01') AND created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01')") or 0)

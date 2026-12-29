@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import math
 import re
+
+import config as C
 from collections import Counter
 from dataclasses import dataclass
 
@@ -77,6 +79,7 @@ CONCEPTS: list[tuple[str, str]] = [
     ("plan", r"\bplan\b|\blimits?\b|\bquota\b|\bsubscription\b|\bpackage\b|\bexpir\w*|\brenew\w*|சந்தா\S*|திட்ட\S*"),
     ("walkin", r"\bwalk\s*-?\s*ins?\b|\bwalkins?\b|\bin\s+person\b|\bnera\s+(?:kadai|vandh)\w*|\bnerla\b|\bnerila\b|"
                r"\bvisited\s+the\s+shop\b|வாக்கினி|வாக்-?இன்\S*|நேரில்\S*"),
+    ("order", r"\borders?\b|\bcounter\b|ஆர்டர்\S*"),
     ("follow", r"\bfollow\w*|பின்தொடர்\S*|ஃபாலோ\S*"),
     ("share", r"\bshar\w*|ஷேர்\S*|பகிர்\S*"),
     ("visit", r"\bprofile\s+(?:visit|view)\w*|\bvisits?\b|\bviews?\b|\bpaathaanga\b|\bpaarthaanga\b|பார்வை\S*"),
@@ -191,7 +194,7 @@ BANK: list[tuple[str, str, str, list[str]]] = [
         "my plan", "which subscription plan", "en plan enna", "என் சந்தா திட்டம்"]),
     ("admin", "when does my plan expire", "plan eppo expire aagum", [
         "plan expiry", "plan eppo mudiyum", "when does my subscription end", "renew eppo pannanum"]),
-    ("admin", "how many walk-ins", "evlo walk-ins", [
+    ("accounting", "how many walk-ins", "evlo walk-ins", [   # walk-ins are Accounts' since c5e4970
         "how many walk-ins", "walkin count", "nerla vandha customers", "how many people came to the shop in person",
         "நேரில் வந்தவர்கள் எத்தனை", "வாக்கினி எத்தனை"]),
     ("admin", "how many followers", "evlo followers", [
@@ -341,7 +344,7 @@ def match(text: str) -> Match | None:
     groups = need if isinstance(need, tuple) else (need,)
     if any(g and not (g & have) for g in groups):
         return None                                      # a meaning word that question needs is missing: not it
-    return Match(role, q, tg, round(score, 3))
+    return Match(C.ROLE_ALIASES.get(role, role), q, tg, round(score, 3))     # "sales" is the Marketing Manager now
 
 
 # meaning words that belong to one agent only: a hand-over to that agent is never overridden when one is present
@@ -352,6 +355,9 @@ ROLE_CONCEPTS = {
     "admin": {"verified", "plan", "walkin", "follow", "share", "visit", "direction"},
     "secretary": {"menu", "offer", "timing", "address", "price", "category", "post"},
 }
+ROLE_CONCEPTS["marketing"] = ROLE_CONCEPTS["sales"] | {"post", "offer"}
+ROLE_CONCEPTS["accounting"] = ROLE_CONCEPTS["accounting"] | {"order", "walkin"}   # bills / orders / walk-ins: Accounts
+ROLE_CONCEPTS["admin"] = ROLE_CONCEPTS["admin"] - {"walkin"}          # c5e4970: the Sales Manager became the Marketing Manager
 
 
 # --- the model as a CHOOSER (rules and the matcher both missed) --------------------------------------------------
@@ -407,7 +413,7 @@ def extract(text: str, menu: list[str], chat_fn, model: str | None = None) -> di
     if cid in ACTIONS:
         if not dish:
             return None                                   # an action needs a real dish from the menu
-        return {"role": role, "action": cid, "dish": dish, "percent": pct}
+        return {"role": C.ROLE_ALIASES.get(role, role), "action": cid, "dish": dish, "percent": pct}
     q = t
     # the model's pick must still share a meaning word with the message (no free guesses)
     need = _NEEDS.get(q, set())
@@ -415,4 +421,4 @@ def extract(text: str, menu: list[str], chat_fn, model: str | None = None) -> di
     have = concepts(text)
     if not have or (groups and not any(g & have for g in groups if g)):
         return None
-    return {"role": role, "question": q, "dish": None, "percent": None}
+    return {"role": C.ROLE_ALIASES.get(role, role), "question": q, "dish": None, "percent": None}

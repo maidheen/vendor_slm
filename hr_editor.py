@@ -1323,8 +1323,9 @@ class HrEditor:
             elif before and not _CMD_WORD.match(before) and before.lower() not in JOB_STOP and not re.match(r"(lov|puth\w*|pudh\w*|sari|ok\w*)$", before, re.I):
                 role = before.title()
             self.pending = Pending(action="job_create", data={"text": text, "jrole": role, "vacancies": n, "city": self._city()})
-            intro = _t(lang, f"To find {n} new people, let's post a job.", f"{n} புதிய ஆட்களுக்கு ஒரு வேலைப் பதிவு போடலாம்.",
-                       f"{n} per pudhusaa venumna oru job post podalaam.")
+            who = f" {role}" if role else ""
+            intro = _t(lang, f"To find {n} new{who or ' people'}, let's post a job.", f"{n}{who} புதிய ஆட்களுக்கு ஒரு வேலைப் பதிவு போடலாம்.",
+                       f"{n} per{who} pudhusaa venumna oru job post podalaam.")
             return intro + "\n" + self._advance(lang)
         roles = ", ".join(f"{(a if not GENERIC_PEOPLE.match(a) else b or '?').title()} {n}" for b, n, a in pairs)
         return _t(lang, f"You need {total} people ({roles}). New people come through a job post - one post per role. "
@@ -1565,7 +1566,8 @@ class HrEditor:
                 return _t(lang, "Okay, nothing was changed.", "சரி, எதுவும் மாற்றப்படவில்லை.", "Sari, edhuvum maaththala.")
             nxt = self._advance_many(lang) if p.action == "interview_many" else self._advance_cmany(lang)
             return _t(lang, f"Okay, leaving out {gone}.", f"சரி, {gone} தவிர்க்கப்பட்டார்.", f"Sari, {gone} ah vittudren.") + "\n" + nxt
-        if L.NO_RE.match(text) and p.waiting != "reason":
+        if L.NO_RE.match(text) and p.waiting != "reason" \
+                and not (p.waiting in ("jbenefits", "jexp") and hr_jobpost.accepts(p.waiting, text)):   # "illa" = no benefits
             self.pending = None
             return _t(lang, "Okay, nothing was changed.", "சரி, எதுவும் மாற்றப்படவில்லை.", "Sari, edhuvum maaththala.")
         if p.waiting in ("jrole", "jsalary", "vacancies", "jtype", "jcity") or p.waiting in hr_jobpost.STEPS:

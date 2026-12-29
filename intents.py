@@ -649,6 +649,8 @@ STAFF_UNPAID = _rx(r"\b(unpaid|not paid|pending|kudukkala|kudukkadha|kudukkatha|
 SALARYISH = _rx(r"\b(salary|salaries|sambalam|pay|wages?|attendance|days)\b|சம்பள|வருகை")
 PERSONISH = _rx(r"\b(salary|sambalam|attendance|details?|role|days|naal|leave|vandh\w*|vanth\w*|came|present|"
                 r"absent|work\w*|velai|about|pathi)\b|சம்பள|வருகை|விவர|விடுப்பு|நாள்|டீடெயில்ஸ்|டீடைல்ஸ்|அட்டென்டன்ஸ்|பற்றி|பத்தி")
+# "cash vs upi evlo vandhuchu", "adhigam sales aana naal": money in / sales days, not one staff member's details
+NOT_STAFF_MONEY = _rx(r"\b(cash|upi|gpay|phonepe|card|online|sales?|bills?|revenue|vyabaram|orders?)\b|விற்பனை|பில்")
 TOTAL_SALARY = _rx(r"\b(total|motham|selavu|expense|cost|overall|ellarukum)\b.*\b(salary|salaries|sambalam)\b|"
                    r"\b(salary|salaries|sambalam)\b.*\b(total|motham|selavu|expense|cost|overall)\b|மொத்த சம்பள")
 STAFF_TYPE = _rx(r"\b(own staff|ziddu staff|staff type|own vs ziddu|ziddu vs own|types? of staff)\b")
@@ -1094,8 +1096,8 @@ def special(original: str, english: str, skip=()):
         return ("py", "risk_radar", {})
     if (re.search(r"\b(campaign\s+analytics|campaign\s+performance|post\s+views|views?\s+and\s+likes?)\b", t, re.I)
             or (POSTS.search(t) and re.search(r"\b(views?|likes?|impressions?|performance|analytics|evlo|ethana|how\s+many|count)\b|வியூஸ்|பார்வை|எவ்வளவு|எத்தனை", t, re.I)
-                and not SHARES.search(t) and not RECENT.search(t) and not POST_TOP.search(t)
-                and not re.search(r"\b(job|velai|vela|hiring|vacanc\w*)\b", t, re.I))) \
+                and not SHARES.search(t) and not RECENT.search(t) and not POST_TOP.search(t) and not SAVES.search(t)
+                and not re.search(r"\b(job|velai|vela|hiring|vacanc\w*|limits?)\b", t, re.I))) \
             and "campaign_analytics" not in skip:
         return ("py", "campaign_analytics", {})
     if re.search(r"\b(expenses?|selavu|selavugal)\b|எக்ஸ்பென்ஸ்|செலவு", t, re.I) \
@@ -1176,7 +1178,8 @@ def special(original: str, english: str, skip=()):
                 "FROM employee_layoff l LEFT JOIN employees e ON e.id = l.employee_id ORDER BY date DESC LIMIT 50")
     if STAFF_TYPE.search(t):
         return ("SELECT staff_type, COUNT(*) AS staff FROM staff GROUP BY staff_type ORDER BY staff_type")
-    if PERSONISH.search(t) and not REVIEWS.search(t) and "staff_person" not in skip:
+    if PERSONISH.search(t) and not REVIEWS.search(t) and "staff_person" not in skip \
+            and not (NOT_STAFF_MONEY.search(t) and not re.search(r"\b(salary|salaries|sambalam|wages?|attendance)\b|சம்பள|வருகை", t, re.I)):
         return ("py", "staff_person", {})          # handler returns None if no staff name -> asked again with skip
     # "salaryy evlo tharom" (no staff name, no 'staff' word): everyone's salary
     if re.search(r"\b(salary|salaries|sambalam|wages?)\b|சம்பள", t, re.I) and "staff_salaries" not in skip \

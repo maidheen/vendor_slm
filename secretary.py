@@ -1376,7 +1376,7 @@ class Secretary:
 
     def _warm_rule(self, sql: str, cols: list[str], row: tuple, render):
         """Fixed-query answers: sales totals (Sales), staff count (HR), pending money (Accounting)."""
-        if self.role == "sales" and cols == ["bills", "total_sales"]:
+        if self.role in ("sales", "marketing") and cols == ["bills", "total_sales"]:
             return self._warmed(render, lambda cur: W.sales_total(cur, sql, *row))
         if self.role == "hr" and cols == ["staff"]:
             return self._warmed(render, lambda cur: W.staff_overview(cur, int(float(row[0] or 0))))
@@ -1982,6 +1982,8 @@ class Secretary:
             return None
         if self.hr and self.hr.pending and (self.hr.pending.data or {}).get("queue"):
             return None                      # multi-person HR queue: "venam" drops only the current person
+        if self._waiting_for() in hr_jobpost.STEPS and hr_jobpost.accepts(self._waiting_for(), q):
+            return None                      # "illa" at "food, stay, bonus tharuveengalaa?" = no benefits, not cancel
         at_own_no = has_confirm or bool(mf and (mf.awaiting_yes_no or (mf.pending and mf.pending.get("waiting", "").startswith("add_"))))
         if at_own_no and L.NO_RE.match(q):
             return None

@@ -703,6 +703,8 @@ def resolve_price_offer(dish_price: float | None, discount: float | None,
     n_pat = str(int(val) if val == int(val) else val)
     if not re.search(rf"\b(?:{n_pat}\s*(?:rs\.?|rupees?|₹)?\s*(?:ku|kku)?\s*offer|offer\s+price\s*{n_pat})\b", raw, re.I):
         return discount, offer_text, None
+    if re.search(rf"(?:\brs\.?|₹)\s*{n_pat}\s*(?:offer|off)\b", raw, re.I):
+        return discount, offer_text, None        # "Rs.20 offer": Rs before the number = Rs.20 off, not a new price
     if re.search(rf"\b{n_pat}\s*(?:rs\.?|rupees?|₹)?\s*(?:off|discount|thallupadi|kurai\w*|kammi|minus)\b", raw, re.I):
         return discount, offer_text, None
     if re.search(r"(?:rs\.?|rupees?|₹)?\s*(\d{2,5})\s*(?:rs\.?|rupees?|₹)?\s*(?:irukku|iruku|ah|a)?\s*,?\s*"
@@ -893,6 +895,8 @@ def pick_option(text: str, count: int) -> int | None:
         return None
     if words == ["one"]:                         # "one" alone = 1; "that one" names no position
         return 0
+    if words[-1] == "one" and len(words) == 2 and words[0] in ("that", "this", "adhu", "idhu", "antha", "intha", "andha"):
+        return None                              # "that one": points at something, but names no position
     pos, hits = None, 0
     for w in words:
         m = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th|vathu|vadhu|aavathu|வது)?", w)

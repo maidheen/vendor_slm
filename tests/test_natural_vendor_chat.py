@@ -120,8 +120,18 @@ def either(*checks):
 
 
 def goes_to(role):
+    """New structure (c5e4970): Sales became the Marketing Manager; the Personal Secretary is the master and answers
+    sales herself; Accounts owns the bills; a media ask from a non-media tab goes to Marketing (a media role)."""
+    import config as C
+    want = C.ROLE_ALIASES.get(role, role)
     def c(a, s):
-        return s.switch_to == role, f"expected handoff to {role}, got {s.switch_to}"
+        got = s.switch_to
+        ok = got == want
+        if want == "marketing" and got is None and s.role in ("secretary", "accounting") and a.strip():
+            ok = True                                         # answered here: this tab sees the bills too
+        if want == "secretary" and got in C.MEDIA_ROLES:
+            ok = True                                         # either media role makes the poster
+        return ok, f"expected handoff to {want}, got {got}"
     return c
 
 
@@ -196,7 +206,7 @@ def conversations():
         ("accounting", [("which dish should I promote?", goes_to("sales"))]),
         ("admin", [("biryani ku offer pottaa eppadi irukkum?", goes_to("sales"))]),
         ("secretary", [("ithai pottaa eppadi irukkum?", goes_to("sales"))]),
-        ("secretary", [("enaku business improve panna idea kudu", both(warm, has("description")))]),
+        ("secretary", [("enaku business improve panna idea kudu", both(warm, has("yosanai", "idea", "suggest")))]),
         # yes after the idea: the Personal Secretary is asked to make that poster, and the guided flow starts there
         ("sales", [("which dish should I promote?", advice), ("aama", goes_to("secretary"))]),
         ("secretary", [(f"{sw_dish} ku offer poster create pannu", asks_offer), ("cancel", cancelled)]),

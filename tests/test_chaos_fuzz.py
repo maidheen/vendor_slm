@@ -258,7 +258,7 @@ MEDIA = [  # (messy, clean): a media word with an offer / dish ALWAYS goes to th
     ("briyani ku offer vidoe kudu", "biryani ku offer video kudu"),
     ("parotta ku 10% offer vidoes podu", "parotta ku 10% offer videos podu"),
 ]
-APP_OFFER = [  # (messy, clean): an offer with NO media word stays the in-app offer
+APP_OFFER = [  # (messy, clean): an offer with NO media word asks "1. Poster / 2. Video / 3. App Offer" (7a4a7ff) like the clean one
     ("briyanikuu 10% offer podu", "biryani ku 10% offer podu"),
     ("briyani ku 10% offr podu", "biryani ku 10% offer podu"),
     ("chiken briyani ku 15% offer podu", "chicken biryani ku 15% offer podu"),
@@ -301,7 +301,9 @@ def media_tests():
         a, _, s = run("secretary", messy)
         st = state(s)
         close(s)
-        ok = st[5] and not st[0] and st == st0
+        # a typo must land exactly where the clean wording lands; Rs.N stays the amount said (not menu price - N)
+        rs = re.search(r"Rs\.(\d+)", clean)
+        ok = st == st0 and (st[0] or st[5]) and (not rs or f"RS.{rs.group(1)} OFF" in a)
         record("app offer", f"{messy!r} -> app offer like {clean!r}", ok, "" if ok else f"got {a[:120]!r} {st} | clean {st0}")
     # a media word mid app-offer flow moves to the poster / video flow
     for start, jump in [("biryani ku 10% offer podu", "illa offer vidoe venum"), ("10% offer podu", "postar podu"),

@@ -628,6 +628,7 @@ _VOICE_WORDS = [
     (r"\b(?:sels|sells|seles|saels|salse)\b", "sales"),                  # Chrome ta-IN: "sels evalo inniki"
     (r"\bsal[ae]r[ey]+\b|\bsalari\b", "salary"),
     (r"\bcook+u+\b", "cook"),
+    (r"\b(?:aathigama|aadhigama|athigama|aathigam|aadhigam)\b", "adhigama"),       # "yaarlam aathigama leave"
     (r"\b(?:revanyoo|revenyu|revanyu|revenyoo|revanue|revenu|revnew)\b", "revenue"),
     (r"\bsek\s+(panna|pannu|pannunga|pannalam|pannanum)\b", r"check \1"),
     (r"(\b(?:shop|kadai|store|business|hotel|restaurant)(?:\s+oda|\s+yoda)?\s+)nem\b", r"\1name"),

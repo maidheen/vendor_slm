@@ -80,22 +80,22 @@ def screening(cur, vendor_id: int, text: str, lang: str) -> tuple[str, dict] | N
     if not short:
         rows = [r for r in rows if r["status"] in ("applied", "shortlisted")] or rows
     if not rows:
-        return _t(lang, "No one has applied yet, sir. A job post brings applicants in.",
-                  "இன்னும் யாரும் அப்ளை பண்ணல சார். ஒரு வேலை அறிவிப்பு போட்டா அப்ளிகேஷன் வரும்.",
-                  "Innum yaarum apply pannala sir. Oru job post pottaa applications varum."), {"screen": "applicants", "applicants": []}
+        return _t(lang, "No one has applied yet, boss. A job post brings applicants in.",
+                  "இன்னும் யாரும் அப்ளை பண்ணல பாஸ். ஒரு வேலை அறிவிப்பு போட்டா அப்ளிகேஷன் வரும்.",
+                  "Innum yaarum apply pannala boss. Oru job post pottaa applications varum."), {"screen": "applicants", "applicants": []}
     i = _i(lang)
     lines = []
     for n, r in enumerate(rows[:8], 1):
         need = _need(r, lang)
         line = f"{n}. {r['name'] or '-'} - {r['role'] or '-'} - {STATUS.get(r['status'], (r['status'],) * 3)[i]}"
         lines.append(line + (f" ({_t(lang, 'needs', 'தேவை', 'thevai')}: {need})" if need else ""))
-    head = _t(lang, f"{len(rows)} applicants, sir:", f"{len(rows)} பேர் அப்ளை பண்ணிருக்காங்க சார்:",
-              f"{len(rows)} per apply pannirukkaanga sir:") if not short else \
-        _t(lang, f"{len(rows)} shortlisted, sir:", f"{len(rows)} பேர் ஷார்ட்லிஸ்ட் ஆயிருக்காங்க சார்:",
-           f"{len(rows)} per shortlist aayirukkaanga sir:")
+    head = _t(lang, f"{len(rows)} applicants, boss:", f"{len(rows)} பேர் அப்ளை பண்ணிருக்காங்க பாஸ்:",
+              f"{len(rows)} per apply pannirukkaanga boss:") if not short else \
+        _t(lang, f"{len(rows)} shortlisted, boss:", f"{len(rows)} பேர் ஷார்ட்லிஸ்ட் ஆயிருக்காங்க பாஸ்:",
+           f"{len(rows)} per shortlist aayirukkaanga boss:")
     note = _t(lang, "Age, years of experience and phone are not recorded in Ziddu data - I'm opening each resume so you can check.",
-              "வயசு, எக்ஸ்பீரியன்ஸ் வருஷம், போன் நம்பர் Ziddu data-ல பதிவு ஆகல - ரெஸ்யூம் ஸ்கிரீன் திறக்கிறேன், அங்க பாருங்க சார்.",
-              "Age, experience years, phone Ziddu data la record aagala - resume screen open panren, anga paarunga sir.")
+              "வயசு, எக்ஸ்பீரியன்ஸ் வருஷம், போன் நம்பர் Ziddu data-ல பதிவு ஆகல - ரெஸ்யூம் ஸ்கிரீன் திறக்கிறேன், அங்க பாருங்க பாஸ்.",
+              "Age, experience years, phone Ziddu data la record aagala - resume screen open panren, anga paarunga boss.")
     first = rows[0]["name"] or ""
     tip = _t(lang, f"Shall we do a trial call? Say \"call {first}\".", f"ட்ரையல் கால் பண்ணலாமா? \"{first}-க்கு கால் பண்ணு\" னு சொல்லுங்க.",
              f"Trial call pannalaamaa? \"{first} ku call pannu\" nu sollunga.") if short and first else ""
@@ -135,9 +135,9 @@ def call(cur, vendor_id: int, text: str, lang: str) -> tuple[str, dict] | None:
     name = r["name"]
     reply = _t(lang, f"Opening the dialer for a trial call with {name} ({r['role']}). Their phone number is not in Ziddu data - "
                      f"pick it from the resume screen.",
-               f"{name} ({r['role']})-க்கு ட்ரையல் கால் பண்ண டயலர் திறக்கிறேன் சார். போன் நம்பர் Ziddu data-ல இல்ல - "
+               f"{name} ({r['role']})-க்கு ட்ரையல் கால் பண்ண டயலர் திறக்கிறேன் பாஸ். போன் நம்பர் Ziddu data-ல இல்ல - "
                f"ரெஸ்யூம் ஸ்கிரீன்ல இருந்து எடுத்துக்கோங்க.",
-               f"{name} ({r['role']}) ku trial call panna dialer open panren sir. Phone number Ziddu data la illa - "
+               f"{name} ({r['role']}) ku trial call panna dialer open panren boss. Phone number Ziddu data la illa - "
                f"resume screen la irundhu edunga.")
     return reply, {"action": "call_candidate", "candidate_name": name, "applicant_id": r["id"], "phone": None,
                    "screen": "call_dialer"}

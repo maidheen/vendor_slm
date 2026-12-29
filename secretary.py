@@ -28,6 +28,7 @@ import tanglish_normalizer
 import agent_brain
 import hr_jobpost
 import hr_screens
+import hr_quick
 import page_reader
 import step_interpreter
 import conversation
@@ -300,6 +301,18 @@ RELEVANCE_PROMPT = (
     "followers, reviews, ratings, hiring, job posts, applicants, calls, staff, employees, salary, attendance, "
     "or a follow-up about such data.\n"
     "NO for anything else: general knowledge, poems, jokes, coding, news, sports, personal advice, chit-chat.")
+
+def _greet_lang(question: str) -> str | None:
+    """The language a greeting is said in, from the greeting word itself."""
+    q = (question or "").strip().lower()
+    if re.search(r"[\u0B80-\u0BFF]", q):
+        return L.TA
+    if re.match(r"(?:vanakk?am|vannakam|vanakam|hey+|vaanga|vanga|vaango)\b", q):
+        return L.TANGLISH
+    if re.match(r"(?:hi+|hello+|helo|hlo|hai|hy|good (?:morning|afternoon|evening)|gm)\b", q):
+        return L.EN
+    return None
+
 
 GREETING_RE = re.compile(r"^\s*(?:(?:hi+|hello+|helo|hlo|hey+|hai|hy|vanakkam|vanakam|vannakam|vaanga|vanga|vaango|good (morning|afternoon|evening)|"
                          r"gm|who are you)\b|காலை வணக்கம்|மாலை வணக்கம்|வணக்கம்|நீங்கள் யார்|ஹலோ|ஹல்லோ|ஹாய்|ஹாய|ஹை|ஹேய்)"
@@ -1926,7 +1939,8 @@ class Secretary:
             if getattr(self, "hr", None):
                 self.hr.screen = None
         try:
-            hr_ui = (self._can_do(question) or self._read_page(question) or self._hr_screen(question)) if depth == 0 else None
+            hr_ui = (self._can_do(question) or self._read_page(question) or self._hr_quick(question)
+                     or self._hr_screen(question)) if depth == 0 else None
             if hr_ui is not None:                # answered here at once: no hand-over left from an earlier turn
                 self.switch_to = self.switch_question = None
             answer = hr_ui if hr_ui is not None else self._ask_turn(question, show_sql, lang)
@@ -1962,6 +1976,22 @@ class Secretary:
         lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
         self.last_lang, self.last_sql, self.last_english = lang, "(help: what I do)", None
         return L.CAN_DO.get(self.role, L.CAN_DO["secretary"]).get(lang) or L.CAN_DO["secretary"][L.TANGLISH]
+
+    def _hr_quick(self, question: str) -> str | None:
+        """HR: "ippo enna panna sollu", who took most leave, the owner's own leave, interview status, "en ... kamikara"."""
+        if self.role != "hr" or self.vendor_id is None or self._busy() or getattr(self, "_media_confirm", None):
+            return None
+        text = tanglish_normalizer.fix_voice_words(question or "")
+        lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
+        try:
+            with self.conn.cursor() as cur:
+                reply = hr_quick.reply(cur, self.vendor_id, text, lang)
+        except Exception as e:
+            self._log_error(question, e)
+            return None
+        if reply:
+            self.last_lang, self.last_sql, self.last_english = lang, "(hr: quick)", None
+        return reply
 
     def _read_page(self, question: str) -> str | None:
         """"idhu enna page?" / "idha read pannu" / "இதை வாசி": the open screen's live data (page_context)."""
@@ -3472,8 +3502,14 @@ class Secretary:
                        "இருக்கேன்! சொல்லுங்கள், என்ன உதவி வேண்டும்?",
                        f"Irukken {called}! Sollunga, enna help venum?")
         if GREETING_RE.fullmatch(question) or WHO_RE.fullmatch(question):
+            # the greeting word decides the language, even mid-talk: hello / hi -> English, vanakkam / hey -> Tanglish,
+            # வணக்கம் -> Tamil (an earlier Tanglish turn does not turn "hello" into Tanglish)
+            g = _greet_lang(question)
+            if g:
+                lang = g
+                self.last_lang = g
             if self.role == "hr" and GREETING_RE.fullmatch(question):   # "hello" / "hi": the exact warm HR greeting
-                lang = self._talk_lang(question) if lang == L.EN else lang
+                lang = lang if g else (self._talk_lang(question) if lang == L.EN else lang)
                 return _t3(lang, L.HR_GREETING[L.EN], L.HR_GREETING[L.TA], L.HR_GREETING[L.TANGLISH])
             if nick and self.role == "hr":           # "unga peru enna": the warm HR voice, with the vendor's name for it
                 lang = self._talk_lang(question) if lang == L.EN else lang
@@ -3481,11 +3517,11 @@ class Secretary:
                            L.HR_GREETING[L.TA].replace("நான் உங்க", f"நான் {nick}, உங்க"),
                            L.HR_GREETING[L.TANGLISH].replace("Naan unga", f"Naan {nick}, unga"))
             if nick:
-                lang = self._talk_lang(question) if lang == L.EN else lang
+                lang = lang if g else (self._talk_lang(question) if lang == L.EN else lang)
                 return _t3(lang, f"Hello! I'm {nick}, your {L.ROLE_NAMES[self.role][L.EN]}. How can I help you today?",
                            f"வணக்கம்! நான் {nick}, உங்கள் {L.ROLE_NAMES[self.role][L.TA]}. என்ன உதவி வேண்டும் சொல்லுங்கள்?",
                            f"Vanakkam! Naan {nick}, unga {L.ROLE_NAMES[self.role][L.TANGLISH]}. Enna help venum sollunga?")
-            return L.msg(f"greeting_{self.role}", self._talk_lang(question) if lang == L.EN else lang)
+            return L.msg(f"greeting_{self.role}", lang if g else (self._talk_lang(question) if lang == L.EN else lang))
         polite = L.TANGLISH if lang == L.EN and getattr(self, "prev_lang", L.EN) == L.TANGLISH else (
             L.TA if lang == L.EN and getattr(self, "prev_lang", L.EN) == L.TA else lang)   # keep the conversation's language
         if THANKS_RE.search(question) and len(question.split()) <= 5:

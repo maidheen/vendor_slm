@@ -6,6 +6,7 @@ production DB state permanently.
 """
 import os
 import sys
+import re
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -198,7 +199,7 @@ class TestUnseenVoice100Q(unittest.TestCase):
         def c8():
             _, a = self.ask("hr", "cook-ku 18000 masam full time 9 to 9 job post ready pannu")
             self.assert_grounded(a, "hr oneshot job post")
-            self.assertTrue("cook" in a.lower() and ("yes" in a.lower() or "confirm" in a.lower()), a)
+            self.assertTrue("cook" in a.lower() and re.search(r"(?i)yes|confirm|post pannidavaa|போஸ்ட் பண்ணிடவா", a), a)
 
         def c9():
             s = self.S(2, "hr")

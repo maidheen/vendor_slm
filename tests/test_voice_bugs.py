@@ -207,7 +207,7 @@ class TestDemoSentences(unittest.TestCase):
         s1 = self.S(2, "hr")
         a1 = s1.ask("ennukuu job post cookuu 20000 salarey masam pottu job poster create panni live pannu")
         self.assertTrue(s1.awaiting_confirm)
-        for part in ("Cook - 1 per", "₹20,000 monthly", "Full day (9 AM - 9 PM)"):    # the 10-field summary
+        for part in ("Cook role ku oruthar", "Rs.20,000 salary", "full day 9 AM to 9 PM"):    # the 10-field summary
             self.assertIn(part, a1)
 
         # 2) Step-by-step guided HR job post asks missing fields one at a time
@@ -286,7 +286,7 @@ class TestDemoSentences(unittest.TestCase):
         hr = self.S(2, "hr")
         jp = hr.ask("ennukuu job post cookuu 20000 salarey masam full day 9 to 9 pottu job poster create panni live pannu")
         self.assertTrue(hr.awaiting_confirm)
-        self.assertIn("Full day (9 AM - 9 PM)", jp)
+        self.assertIn("full day 9 AM to 9 PM", jp)
         hr.ask("cancel")
         hr_out = hr.ask("poster ready panni poduvoma?")
         self.assertEqual(hr.switch_to, "marketing")
@@ -949,24 +949,24 @@ class TestJobPostFields(unittest.TestCase):
         self.assertEqual(J.gender("ladies"), "female")
         self.assertEqual(J.age_range("20 to 40"), "20-40")
         self.assertEqual(J.benefits("ஃபுட் ஸ்டே"), ["Food", "Stay"])
-        self.assertEqual(J.benefits("esi pf bonus"), ["Bonus", "ESI", "PF"])
+        self.assertEqual(J.benefits("esi pf bonus"), ["Festival Bonus", "ESI", "PF"])
         self.assertEqual(J.benefits("எதுவும் இல்ல"), [])
         self.assertIsNone(J.benefits("theriyala"))
 
     def test_warm_tamil_questions(self):
         d = {"jrole": "Cook", "shift": "Full day", "amount": 25000, "kind": "monthly"}
-        self.assertEqual(J.ask("jkind", d, L.TA), "சேலரி மன்த்லியா, டெய்லியா, வீக்லியா சார்?")
+        self.assertEqual(J.ask("jkind", d, L.TA), "சேலரி மன்த்லியா, டெய்லியா, வீக்லியா பாஸ்?")
         self.assertEqual(J.ask("jtiming", d, L.TA), "வழக்கமா மார்னிங் 9 AM to 9 PM வைக்கலாம், இதே டைமா?")
         self.assertEqual(J.ask("jtiming", dict(d, shift="Morning"), L.TA), "மார்னிங் 7 AM to 3 PM வைக்கலாமா, இல்ல வேற டைம் சொல்லட்டுமா?")
-        self.assertEqual(J.salary_ack(d, L.TA), "₹25,000 மன்த்லி — நல்ல சேலரி சார்! ")
-        self.assertIn("கண்டிப்பா சார், சேர்ந்து பண்ணலாம்!", J.ask("jrole", d, L.TA))
+        self.assertEqual(J.salary_ack(d, L.TA), "₹25,000 மன்த்லி — நல்ல சேலரி பாஸ்! ")
+        self.assertIn("கண்டிப்பா பாஸ், சேர்ந்து பண்ணலாம்!", J.ask("jrole", d, L.TA))
         self.assertTrue(J.posted(dict(d, vacancies=2), L.TA).startswith("வேலை அறிவிப்பு போட்டாச்சு!"))
-        self.assertEqual(L.MSG["greeting_hr"][L.TA], "வணக்கம் சார்! நான் உங்க ஜிட்டு HR மேனேஜர். ஆள் எடுக்குறது, "
+        self.assertEqual(L.MSG["greeting_hr"][L.TA], "வணக்கம் பாஸ்! நான் உங்க ஜிட்டு HR மேனேஜர். ஆள் எடுக்குறது, "
                          "ஸ்டாஃப் அட்டென்டன்ஸ் எல்லாம் என்கிட்ட. டீம் எப்படி இருக்கு?")
 
     def test_row_values(self):
         d = {"shift": "Evening", "experience": "Fresher", "gender": "any", "age_range": "18-35", "benefits": ["Food", "Stay"]}
-        self.assertEqual(J.row(d), {"job_type": "full_time", "shift": "Evening", "shift_timing": "night",
+        self.assertEqual({k: v for k, v in J.row(d).items() if k != "job_description"}, {"job_type": "full_time", "shift": "Evening", "shift_timing": "night",
                                     "experience": "Fresher", "gender": "any", "age_range": "18-35",
                                     "benefits": '["Food", "Stay"]', "accomodation": 1})
         self.assertEqual(J.row(dict(d, shift="Part time", benefits=[]))["job_type"], "part_time")
@@ -1068,10 +1068,10 @@ class TestJobPostFlowLive(unittest.TestCase):
                             "யார் வேணாலும்", "சரி", "ஃபுட் ஸ்டே"])
         asks = [a for a, _ in out]
         self.assertEqual(asks[0], "Cook - எத்தனை பேர் வேணும்?")
-        self.assertEqual(asks[1], "சேலரி மன்த்லியா, டெய்லியா, வீக்லியா சார்?")
-        self.assertTrue(asks[3].startswith("₹25,000 மன்த்லி — நல்ல சேலரி சார்!"))
+        self.assertEqual(asks[1], "சேலரி மன்த்லியா, டெய்லியா, வீக்லியா பாஸ்?")
+        self.assertTrue(asks[3].startswith("₹25,000 மன்த்லி — நல்ல சேலரி பாஸ்!"))
         self.assertEqual(asks[4], "வழக்கமா மார்னிங் 9 AM to 9 PM வைக்கலாம், இதே டைமா?")
-        self.assertIn("இதை அப்படியே போஸ்ட் பண்ணிடலாமா சார்?", asks[-1])
+        self.assertIn("இதை அப்படியே போஸ்ட் பண்ணிடவா?", asks[-1])
         self.assertTrue(all(ui.get("screen") is None for _, ui in out))       # the mic screen stays: no page jump
         a, ui, ins = self.post(s, "ஆமா")
         self.assertTrue(a.startswith("வேலை அறிவிப்பு போட்டாச்சு!"))
@@ -1079,7 +1079,9 @@ class TestJobPostFlowLive(unittest.TestCase):
         self.assertEqual(len(ins), 1)
         args = ins[0][1]
         self.assertEqual(args[:5], (2, "Cook", "25000", "monthly", 2))
-        self.assertEqual(args[7:], ("09:00:00", "21:00:00", "Full day", "day", "Fresher", "any", "18-35", '["Food", "Stay"]', 1))
+        self.assertEqual(args[7:16], ("09:00:00", "21:00:00", "Full day", "day", "Fresher", "any", "18-35", '["Food", "Stay"]', 1))
+        self.assertEqual(args[16].count("• "), 3)                          # the 3-point job_description
+        self.assertTrue(args[16].startswith("• Work as Cook"))
 
     def test_tanglish_answer_words_stay_in_the_flow(self):
         s, out = self.flow(["cook ku job post podu", "2", "monthly", "25000", "full day", "sari", "fresher", "yaar venaalum"])
@@ -1089,9 +1091,9 @@ class TestJobPostFlowLive(unittest.TestCase):
     def test_one_shot(self):
         s, out = self.flow(["waiter ku 2 per 12000 monthly morning shift 1 to 3 years male 20 to 40 food bonus job post podu"])
         a = out[0][0]
-        self.assertIn("Morning (7 AM - 3 PM)", a)                            # "1 to 3 years" is no time
-        self.assertIn("Experience: 1-3 years", a)
-        self.assertIn("Benefits: Food, Bonus", a)
+        self.assertIn("morning 7 AM to 3 PM", a)                              # "1 to 3 years" is no time
+        self.assertIn("1 to 3 years experience", a)
+        self.assertIn("benefits: Food, Festival Bonus", a)
         _, ui, ins = self.post(s, "yes")
         self.assertEqual(ui["screen"], "job_post_list")
         self.assertEqual(ins[0][1][9:13], ("Morning", "day", "1-3 years", "male"))
@@ -1223,7 +1225,7 @@ class TestSpokenTamilJobPost(unittest.TestCase):
         self.assertEqual((d["jrole"], d["vacancies"], d["kind"], d["amount"]), ("Cook", 1, "monthly", 15000))
         self.assertEqual((d["shift"], d["experience"], d["gender"], d["age_range"], d["benefits"]),
                          ("Full day", "1-3 years", "any", "18-35", []))
-        self.assertIn("இதை அப்படியே போஸ்ட் பண்ணிடலாமா சார்?", out[-1])
+        self.assertIn("இதை அப்படியே போஸ்ட் பண்ணிடவா?", out[-1])
         self.assertTrue(s.awaiting_confirm)
         log = []
         with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)):
@@ -1391,6 +1393,139 @@ class TestScreenshotHelpAndGreeting(unittest.TestCase):
                              "Hello sir! I'm your Ziddu HR Manager. Hiring and staff attendance are all with me. How is the team doing?")
         self.assertEqual(self.S(2, "hr").ask("vanakkam"), L.HR_GREETING[L.TANGLISH])
         self.assertEqual(self.S(2, "hr").ask("வணக்கம்"), L.HR_GREETING[L.TA])
+
+
+class TestThirteenHrFixes(unittest.TestCase):
+    """The 13 HR fixes: gender + benefits steps, job_description, flowing summary, help, greeting language,
+    "athay set pannu", "athalm venam", "enna panna sollu", leave ranking, owner leave, interview status, sorry, பாஸ்.
+    Live ziddu_db is only read: every job post ends with "no"."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from secretary import Secretary
+            cls.S = Secretary
+            Secretary(2, "hr")
+        except Exception as e:                    # pragma: no cover
+            raise unittest.SkipTest(f"database not reachable: {e}")
+
+    def to_exp(self, s):
+        for q in ["manager ku job post podu", "1", "monthly", "25000", "full day"]:
+            s.ask(q)
+        self.assertEqual(s._waiting_for(), "jtiming")
+
+    def end(self, s):
+        if s.hr.pending:
+            s.ask("no")
+        self.assertIsNone(s.hr.pending)
+
+    # 1-4  job post
+    def test_01_gender_question_and_answers(self):
+        self.assertEqual(J.ask("jgender", {"jrole": "Cook"}, L.TA), "மேல், ஃபீமேல், இல்ல யார் வேணாலும் அப்ளை பண்ணலாமா பாஸ்?")
+        for said, want in [("Male", "male"), ("ஆம்பளை", "male"), ("Female", "female"), ("பொம்பளை", "female"),
+                           ("Anyone", "any"), ("யாரா இருந்தாலும் பரவால்ல", "any")]:
+            self.assertEqual(J.gender(said), want, said)
+        self.assertEqual(J.STEPS[J.STEPS.index("jexp") + 1], "jgender")
+
+    def test_02_benefits_prompt_and_answers(self):
+        ask = J.ask("jbenefits", {"jrole": "Cook"}, L.TA)
+        self.assertIn("ஃபுட், ஸ்டே, ஃபெஸ்டிவல் போனஸ் ஏதாவது தர்றீங்களா பாஸ்? (இல்ல வேற ஏதாவது பெனிஃபிட்ஸ் இருந்தா சொல்லுங்க)", ask)
+        self.assertNotIn("ESI", ask)
+        self.assertEqual(J.benefits("food stay festival bonus"), ["Food", "Stay", "Festival Bonus"])
+        self.assertEqual(J.benefits("இல்ல"), [])
+        self.assertEqual(J.benefits("எதுவுமே தர மாட்டாங்க"), [])
+
+    def test_03_job_description_three_points(self):
+        d = {"jrole": "Manager", "vacancies": 1, "shift": "Full day", "start_time": "09:00:00", "end_time": "21:00:00",
+             "experience": "Fresher", "gender": "any", "age_range": "18-35", "benefits": []}
+        desc = J.row(d)["job_description"]
+        self.assertEqual(desc.count("• "), 3)
+        self.assertIn("Manager", desc)
+
+    def test_04_flowing_summary(self):
+        d = {"jrole": "Manager", "vacancies": 1, "kind": "monthly", "amount": 25000, "shift": "Full day",
+             "start_time": "09:00:00", "end_time": "21:00:00", "experience": "Fresher", "gender": "any",
+             "age_range": "18-35", "benefits": []}
+        ta = J.summary(d, L.TA)
+        self.assertTrue(ta.startswith("சூப்பர் பாஸ்! மேனேஜர் ரோலுக்கு ஒருத்தர், மாசம் 25,000 ரூபாய் சம்பளம், ஃபுல் டே"))
+        self.assertTrue(ta.endswith("இதை அப்படியே போஸ்ட் பண்ணிடவா?"))
+        self.assertNotIn("\n", ta)
+
+    # 5-6  help + greeting
+    def test_05_help_in_all_tabs(self):
+        for role in ("hr", "secretary", "admin", "accounting", "marketing"):
+            for q in ("enakkaga ennalam pannuva", "nee enkagaa enna pannuva", "நீ என்னவெல்லாம் பண்ணுவ"):
+                a = self.S(2, role).ask(q)
+                self.assertRegex(a, r"(?i)idhellaam pannuven boss|இதெல்லாம் பண்ணுவேன் பாஸ்|I can do all this", f"{role}: {q}")
+        self.assertNotIn("ethanai", T.fix_voice_words("nee enkagaa enna pannuva"))
+
+    def test_06_greeting_language_from_the_word(self):
+        s = self.S(2, "hr")
+        s.ask("staff evlo peru")                                   # a Tanglish turn first
+        self.assertEqual(s.ask("hello"), "Hello sir! I'm your Ziddu HR Manager. Hiring and staff attendance are all with me. "
+                                         "How is the team doing?")
+        self.assertNotRegex(s.ask("vanakkam"), r"[\u0B80-\u0BFF]")
+        self.assertRegex(s.ask("வணக்கம்"), r"^வணக்கம் பாஸ்!")
+        self.assertNotIn("Lov", s.ask("hi"))
+
+    # 7-8  timing + experience inside the job post
+    def test_07_athay_set_pannu_keeps_the_time(self):
+        for said in ("okey athay set pannu", "athaye set pannu", "adhe set pannu"):
+            s = self.S(2, "hr")
+            self.to_exp(s)
+            s.ask(said)
+            self.assertEqual(s._waiting_for(), "jexp", said)
+            self.assertEqual(s.hr.pending.data["start_time"], "09:00:00")
+            self.end(s)
+
+    def test_08_no_experience_means_fresher(self):
+        for said in ("athalm venam da", "adhellam venam", "experience venam", "fresher podhum"):
+            s = self.S(2, "hr")
+            self.to_exp(s)
+            s.ask("sari")
+            s.ask(said)
+            self.assertIsNotNone(s.hr.pending, said)                # never cancels
+            self.assertEqual(s.hr.pending.data["experience"], "Fresher", said)
+            self.assertEqual(s._waiting_for(), "jgender", said)
+            self.end(s)
+
+    # 9-12  quick HR replies (read only)
+    def test_09_enna_panna_sollu(self):
+        for q in ("ippo enna panna sollu", "enna panna sollu"):
+            a = self.S(2, "hr").ask(q)
+            self.assertIn("job post", a.lower(), q)
+            self.assertNotIn("Unga staff", a)
+        self.assertEqual(self.S(2, "hr").ask("இப்போ என்ன பண்ண சொல்லு"),
+                         "புது வேலைக்கு ஜாப் போஸ்ட் போடலாமா பாஸ், இல்ல அப்ளை பண்ணவங்க ரெஸ்யூம் பாக்கலாமா?")
+
+    def test_10_most_leave(self):
+        self.assertEqual(T.fix_voice_words("yaarlam aathigama leave pottrukanga"),
+                         "yaarlam adhigama leave pottrukanga")
+        a = self.S(2, "hr").ask("yaarlam aathigama leave pottrukanga")
+        self.assertRegex(a, r"Adhigama leave pottavanga boss:\n1\. |yaarum leave podala boss")
+
+    def test_11_owner_has_no_leave(self):
+        for q in ("naa leave pottrukanaa sollunga", "naan leave-ah"):
+            s = self.S(2, "hr")
+            a = s.ask(q)
+            self.assertTrue(a.startswith("Neenga kadai owner boss — ungalukku leave kanakku illa!"), a)
+            self.assertIsNone(s._waiting_for())
+        self.assertTrue(self.S(2, "hr").ask("நான் லீவ் போட்டிருக்கேனா").startswith(
+            "நீங்க கடை ஓனர் பாஸ் — உங்களுக்கு லீவ் கணக்கு இல்ல!"))
+
+    def test_12_interview_status_and_sorry(self):
+        a = self.S(2, "hr").ask("interview eppo irukku sollunga")
+        self.assertRegex(a, r"Varra interviews boss|shortlist|schedule aagala boss")
+        self.assertEqual(self.S(2, "hr").ask("en staff listya kamikara"),
+                         "Sorry boss, konjam kuzhambiduchu — ippo enna paakkanum nu sollunga, udane pannidren!")
+        self.assertIn("Unga staff", self.S(2, "hr").ask("staff list kaattu"))      # a plain ask still lists
+
+    # 13  பாஸ், not சார்
+    def test_13_boss_tone(self):
+        import hr_screens
+        for mod in (J, hr_screens):
+            src = open(mod.__file__, encoding="utf-8").read()
+            self.assertNotIn("சார்", src, mod.__name__)
+        self.assertIn("பாஸ்", L.MSG["greeting_hr"][L.TA])
 
 
 if __name__ == "__main__":

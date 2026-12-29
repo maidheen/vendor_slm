@@ -1653,7 +1653,7 @@ def handoff_job_tests():
     steps = [("job post podanum", r"velaikku aal"), ("Cook", r"ethana per"), ("2", r"monthly.*daily.*weekly"),
              ("monthly", r"amount"), ("15000", r"15,000.*shift"), ("full day", r"9 AM to 9 PM"), ("same", r"Experience"),
              ("any", r"Male.*female"), ("any", r"Age range"), ("18-35", r"Food.*stay"),
-             ("illa", r"(?s)Cook - 2 per.*15,000 monthly.*Full day.*Benefits: illa.*post pannidalaamaa")]
+             ("illa", r"(?s)Cook role ku rendu per.*Rs.15,000 salary.*full day.*benefits edhuvum illa.*post pannidavaa")]
     for q, rx in steps:
         a = s.ask(q)
         out.append((f"[hr job post] {q}", a, lambda a, rx=rx: (bool(re.search(rx, a, re.I)), f"expected /{rx}/")))

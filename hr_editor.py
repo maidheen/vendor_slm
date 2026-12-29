@@ -1465,6 +1465,8 @@ class HrEditor:
             return self._advance(lang)
         if w == "jbenefits":
             b = hr_jobpost.benefits(text)
+            if b is None and 0 < len(re.findall(r"[\w\u0B80-\u0BFF]+", text)) <= 6 and not ASKING.search(text):
+                b = [re.sub(r"\s+", " ", text).strip(" .?!")[:60]]         # "Other": the vendor's own benefit, as said
             if b is None:
                 return hr_jobpost.again(w, lang)
             d["benefits"] = b
@@ -2044,10 +2046,10 @@ class HrEditor:
                     x = hr_jobpost.row(d)
                     one("INSERT INTO hiring_posts (vendor_id, job_role, salary, salary_type, vacancies, job_type, job_city, "
                         "start_time, end_time, shift, shift_timing, experience, gender, age_range, benefits, accomodation, "
-                        "is_jobavailable) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1)",
+                        "is_jobavailable, job_description) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s)",
                         (v, d["jrole"], _money(d["amount"]).replace(",", ""), d["kind"], d["vacancies"], x["job_type"], d["city"],
                          d.get("start_time") or "09:00:00", d.get("end_time") or "21:00:00", x["shift"], x["shift_timing"],
-                         x["experience"], x["gender"], x["age_range"], x["benefits"], x["accomodation"]))
+                         x["experience"], x["gender"], x["age_range"], x["benefits"], x["accomodation"], x["job_description"]))
                     d["new_id"] = cur.lastrowid
                 else:
                     one("UPDATE hiring_posts SET is_jobavailable = %s WHERE id = %s AND vendor_id = %s",

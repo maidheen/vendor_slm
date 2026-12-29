@@ -323,7 +323,7 @@ def scenarios():
         ("staff count sollu", num(staff)),
         ("yar ellam", listed(staff, "Arun")),
         ("inikuu yaru leavu", lang_is(T, has("leave"))),                        # bug 2: the LEAVE query
-        ("naa enna lam onkitta kekaa mudiyum sollu", lang_is(T, has("kekkalam", "Attendance"))),   # bug 5
+        ("naa enna lam onkitta kekaa mudiyum sollu", has("kekkalam", "Attendance", "இதெல்லாம் பண்ணுவேன் பாஸ்", "idhellaam pannuven boss")),   # bug 5
         ("vera enna?", has("Innum neraya")),
     ]
     yield 2, "accounting", [
@@ -337,7 +337,7 @@ def scenarios():
         ("pending bills evlo", num(pb)),
         ("athu enna bills", listed(pb)),
         ("athu mattum thana?", lang_is(T, num(pb))),                            # bug 6
-        ("naa enna lam onkitta kekaa mudiyum sollu", has("kekkalam", "Salary")),
+        ("naa enna lam onkitta kekaa mudiyum sollu", has("kekkalam", "Salary", "இதெல்லாம் பண்ணுவேன் பாஸ்", "idhellaam pannuven boss")),
     ]
     yield 2, "admin", [
         ("kadai ok aagiducha?", lang_is(T, has("verified"))),
@@ -355,7 +355,7 @@ def scenarios():
         ("evlo dishes irukku", num(dishes)),
         ("list kaattu", listed(dishes)),
         ("athu mattum thana?", lang_is(T, num(dishes))),                        # bug 6
-        ("naa enna lam onkitta kekaa mudiyum sollu", has("kekkalam", "Menu")),
+        ("naa enna lam onkitta kekaa mudiyum sollu", has("kekkalam", "Menu", "இதெல்லாம் பண்ணுவேன் பாஸ்", "idhellaam pannuven boss")),
     ]
     # ---- short greeting, polite redirects, typos, list triggers, filters, model fallback ----
     under200 = one("SELECT COUNT(*) FROM menu_items WHERE vendor_id=2 AND price < 200")
@@ -657,8 +657,8 @@ def scenarios():
                            ("show drinks", listed(drinks, "")), ("list biryani", listed(biryanis, "")), ("list mutton biryani", has("Mutton Biryani")),
                            ("list cars", has("'cars' nu", "named 'cars'")), ("list all categories", has("categories")), ("list menu items", has("dishes")),
                            ("list followers", goes_to("admin")), ("list offers", lacks("offers", "Drinks")), ("list staff", goes_to("hr")),
-                           ("who are you", every("Personal Secretary", "Tawfeeq", "Menu")), ("what is your name", has("Personal Secretary")),
-                           ("can i fix you a name", has("What name")), ("unakku peru vekkalaama", has("Enna peru vekkalaam")), ("nee yaaru", has("Naan unga Personal Secretary")),
+                           ("who are you", has("I'm your Ziddu Personal Secretary")), ("what is your name", has("Personal Secretary")),
+                           ("can i fix you a name", has("What name")), ("unakku peru vekkalaama", has("Enna peru vekkalaam")), ("nee yaaru", has("Naan unga Personal Secretary", "நான் உங்க ஜிட்டு Personal Secretary")),
                            ("hi", greets("secretary"))]
     yield 2, "secretary", [("i give you a name lov if any one ask what is your name means you say my name is love", has("my name is Love")),
                            ("what is your name", has("My name is Love")),
@@ -680,7 +680,7 @@ def scenarios():
     # ---- HR, typed the way the vendor types (screenshot): vendor 1 has no staff, vendor 2 has 7 ----
     yield 1, "hr", [("innikuu ethunai peru vanthurakangaa", has("staff yaarum illa", "no staff")), ("how many staff today present", has("no staff")),
                     ("namma kitta evlo staff irukangaa", num(0)), ("staff eppdi hire pannurathu", has("job post")),
-                    ("how to hire staffs", has("job post")), ("naa onkitta enna qustionslam kekaa mudiyum", has("kekkalam")),
+                    ("how to hire staffs", has("job post")), ("naa onkitta enna qustionslam kekaa mudiyum", has("kekkalam", "இதெல்லாம் பண்ணுவேன் பாஸ்", "idhellaam pannuven boss")),
                     ("new staff add pannu", every("Pudhu candidate add pannava", "job post podava")), ("neththu evlo per vanthanga", has("staff yaarum illa"))]
     yield 2, "hr", [("innikuu ethunai peru vanthurakangaa", every("attendance innum podala", "7 staff")), ("how many staff today present", has("not marked")),
                     ("eppadi job post podurathu", has("job post podunga")), ("december 2 evlo per vandhurukanga", has("Tawfeeq")),
@@ -688,7 +688,7 @@ def scenarios():
     yield 2, "hr", [("hey naa onukuu oru name vaikka pora", has("Enna peru")), ("lov", has("Ini en peru Lov")),
                     ("lov puthasaa 2 member hire pannum da", every("2 per", "job post", "velaikku")),
                     ("accounting 1 person and sales 1 person add pannum da", every("2 per", "job post", "Accounting 1", "Sales 1")),
-                    ("onkitta enna qustoins lam kekalam", has("kekkalam")), ("hiring", has("jobs", "job post")),
+                    ("onkitta enna qustoins lam kekalam", has("kekkalam", "இதெல்லாம் பண்ணுவேன் பாஸ்", "idhellaam pannuven boss")), ("hiring", has("jobs", "job post")),
                     ("yaru ippo resign pannirugaa sollu", has("yaarum illa")), ("ithukuu munndi ulla resign panna list kami", has("yaarum illa")),
                     ("sari nallikuu waitera layoff pannum", has("Yaara layoff", "staff la illa", "staff yaarum")),
                     ("2 waiter hire pannu", every("2 per", "Waiter", "salary")), ("yaaru hire aanaanga", lacks("hired", "hire panna mudiyaadhu")),
@@ -843,7 +843,7 @@ def scenarios():
                       and "sold" not in a and "top selling" not in a.lower(), "the 5 assistants' names, not sales figures")
     yield 2, "sales", [("what is your name HR name and sales manager name account manager name admin manager name", all5)]
     yield 2, "secretary", [("ella agent name sollu", all5), ("all agents names", all5)]
-    yield 2, "hr", [("ella manager peru enna", all5), ("unga name enna", has("HR Manager"))]   # own name: unchanged
+    yield 2, "hr", [("ella manager peru enna", all5), ("unga name enna", has("HR Manager", "HR மேனேஜர்"))]   # own name: unchanged
     yield 2, "sales", [("top selling dishes", has("sold"))]                             # "sales" questions still work
     # ---- live test: what customers like most = top-selling dishes, answered in the Sales tab ----
     yield 2, "sales", [(q, has("top selling dishes", "adhigam vithadhu")) for q in (

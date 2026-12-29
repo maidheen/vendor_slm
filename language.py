@@ -849,7 +849,7 @@ for _role in ROLE_NAMES:
 HR_GREETING = {
     EN: "Hello sir! I'm your Ziddu HR Manager. Hiring and staff attendance are all with me. How is the team doing?",
     TA: "வணக்கம் பாஸ்! நான் உங்க ஜிட்டு HR மேனேஜர். ஆள் எடுக்குறது, ஸ்டாஃப் அட்டென்டன்ஸ் எல்லாம் என்கிட்ட. டீம் எப்படி இருக்கு?",
-    TANGLISH: "Vanakkam sir! Naan unga Ziddu HR Manager. Aal edukkuradhu, staff attendance ellaam en kitta. Team eppadi irukku?",
+    TANGLISH: "Vanakkam boss! Naan unga Ziddu HR Manager. Aal edukkuradhu, staff attendance ellaam en kitta. Team eppadi irukku?",
 }
 MSG["greeting_hr"] = dict(HR_GREETING)
 MSG["that_all"] = {
@@ -969,6 +969,8 @@ CAN_DO_RE = re.compile(
     # without nee / enakkaga / da, any spelling of "what all" + "you will do"
     r"\b(?:enna|ena|yenna|ennalam|ennalaam|ennalm|ennlam|enlam|ennellam|ennelam|enna\s*(?:ellam|lam|elam))\s+"
     r"(?:(?:enakk?aa?g?a+|enkagaa?|enkaga|enakku|ennakku|da|dei|boss)\s+)?(?:pannuva\w*|panuva\w*|pannuvee?nga\w*|seyva\w*)\b|"
+    r"\b(?:enna|ena|ennalam|ennalaam|ennellam|enna\s*(?:ellam|lam|elam))\s+(?:\w+\s+){0,2}help\s+(?:pannuva\w*|panuva\w*|pannuvee?nga\w*|panna\s+mudiyum)\b|"
+    r"\bhow\s+can\s+you\s+help\b|"
     r"\bwhat\s+(?:can|do)\s+you\s+do\b|\bwhat\s+can\s+i\s+ask\b|"
     r"\b(?:enna\s*(?:ellam|lam|elam)|ennalam|ennellam|ennaellam)\s+(?:\w+\s+){0,2}(?:kek\w*|kekk\w*|kaek\w*)\b|"
     r"\b(?:unkitta|ungakitta|unga\s+kitta|un\s+kitta)\s+(?:\w+\s+)?(?:enna\s*(?:ellam|lam)|ennalam|ennellam)\b|"

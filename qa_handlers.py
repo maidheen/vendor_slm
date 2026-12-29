@@ -870,6 +870,8 @@ def salary_due(cur, text: str, lang: str, label: str, cond: str | None, days: bo
         staff = [s for s in staff if s[1] == name]
         if ctx is not None:
             ctx["person"] = name
+    if not cond and not name:                            # all time: say what the list is, not just "Total"
+        label = _t(lang, "Salary to pay", "சம்பளம் கொடுக்க வேண்டியவங்க", "Salary kudukka vendiyavanga")
     lines, total, other = [], 0.0, False
     for sid, n, role, stype, saltype, amount in staff:
         c = (cond or "1=1").replace("%", "%%")
@@ -1493,6 +1495,13 @@ def campaign_analytics(cur, lang: str) -> str:
 
 
 def help_text(lang: str, role: str | None = None) -> str:
+    """The one warm, TTS-ready "Naan idhellaam pannuven boss - ..." reply (no bullet lists)."""
+    import language as _L
+    can = _L.CAN_DO.get(role or "secretary", _L.CAN_DO["secretary"])
+    return can.get(lang) or can.get(_L.TA)
+
+
+def _old_help_text(lang: str, role: str | None = None) -> str:
     if role in ROLE_HELP:
         en, ta, tg = ROLE_HELP[role]
         note = "" if role == "secretary" else _t(

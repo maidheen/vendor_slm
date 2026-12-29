@@ -614,7 +614,7 @@ class TestDemoSentences(unittest.TestCase):
             acc_h = self.S(2, "accounting")
             h_ans = acc_h.ask(hq)
             self.assertIsNone(acc_h.switch_to, f"{hq}: {h_ans}")
-            self.assertRegex(h_ans, r"பில்லிங்|Billing|நீங்கள் இவற்றைக் கேட்கலாம்", f"{hq}: {h_ans}")
+            self.assertRegex(h_ans, r"பில்லிங்|Billing|நீங்கள் இவற்றைக் கேட்கலாம்|இதெல்லாம் பண்ணுவேன் பாஸ்|idhellaam pannuven boss|Here's what I do", f"{hq}: {h_ans}")
 
         for eq in ("புரியல நாம என்னென்ன எக்ஸ்பென்ஸ் எல்லாம் பார்த்தோம்?", "expenses enna?"):
             acc_e = self.S(2, "accounting")
@@ -694,7 +694,7 @@ class TestDemoSentences(unittest.TestCase):
             s = self.S(2, role)
             h_ans = s.ask("Now I got any questions!")
             self.assertIsNone(s.switch_to, f"{role}: {h_ans}")
-            self.assertRegex(h_ans, r"You can ask|Ivlo ellam kekkalam|நீங்கள் இவற்றைக் கேட்கலாம்", f"{role}: {h_ans}")
+            self.assertRegex(h_ans, r"You can ask|Ivlo ellam kekkalam|நீங்கள் இவற்றைக் கேட்கலாம்|இதெல்லாம் பண்ணுவேன் பாஸ்|idhellaam pannuven boss|Here's what I do", f"{role}: {h_ans}")
 
     def test_active_offers_default_price_drop_video_trigger_and_handoff(self):
         import media_bridge as MB
@@ -1572,6 +1572,114 @@ class TestThirteenHrFixes(unittest.TestCase):
         for q in ("nee enakkaaga enna pannuvaa", "nee ennalm pannuvaa"):
             a_help = self.S(2, "hr").ask(q)
             self.assertTrue(a_help.startswith("நான் இதெல்லாம் பண்ணுவேன் பாஸ் — "), a_help)
+
+
+class TestScreenshotRouting(unittest.TestCase):
+    """image_LNgm3D + image_f3LDN_: identity, talk-to-manager hand-overs, job post vs posts, help, "okk continue",
+    "athu prechana ila", "salary podanum". ziddu_db is only read: every job post ends with "no"."""
+    ROLES = ("secretary", "hr", "admin", "marketing", "accounting")
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from secretary import Secretary
+            cls.S = Secretary
+            Secretary(2, "hr")
+        except Exception as e:                    # pragma: no cover
+            raise unittest.SkipTest(f"database not reachable: {e}")
+
+    def end(self, s):
+        if s.hr and s.hr.pending:
+            s.ask("no")
+
+    def test_identity_in_every_tab(self):
+        want = {"secretary": "Personal Secretary", "hr": "HR மேனேஜர்", "admin": "அட்மின் மேனேஜர்",
+                "marketing": "மார்க்கெட்டிங் மேனேஜர்", "accounting": "அக்கவுண்ட்ஸ் மேனேஜர்"}
+        for role in self.ROLES:
+            for q in ("yaaru daa nee unn name enna", "heyy bro yaaru daa nee", "yaaru nee", "un peru enna"):
+                s = self.S(2, role)
+                a = s.ask(q)
+                self.assertTrue(a.startswith(f"வணக்கம் பாஸ்! நான் உங்க ஜிட்டு {want[role]}"), f"{role}: {q} -> {a}")
+                self.assertIsNone(s.switch_to, f"{role}: {q}")
+                self.assertNotRegex(a, r"business peyar|attendance|அட்டென்டன்ஸ் இன்னும்|Lov")
+        self.assertEqual(self.S(2, "secretary").ask("yaaru daa nee unn name enna"),
+                         "வணக்கம் பாஸ்! நான் உங்க ஜிட்டு Personal Secretary — உங்க கடைக்கு உதவியாளரா இருக்கேன்!")
+
+    def test_talk_to_a_manager(self):
+        cases = [("enakku ippo HR manager kitta pesnum", "hr"), ("HR manager aa vara sollu", "hr"),
+                 ("HR manager vara sollu", "hr"), ("admin manager kitta pesnum", "admin"),
+                 ("marketing manager vara sollu", "marketing"), ("accounts manager kitta pesnum", "accounting")]
+        for role in ("secretary", "marketing", "admin"):
+            for q, target in cases:
+                if target == role:
+                    continue
+                s = self.S(2, role)
+                a = s.ask(q)
+                self.assertEqual(s.switch_to, target, f"{role}: {q}")
+                self.assertTrue(a.startswith("இதோ ") and a.endswith("கிட்ட அனுப்பிடுறேன் பாஸ்!"), a)
+                self.assertNotRegex(a, r"Privacy|phone number|posts irukku|Unga jobs|Salary \(")
+        self.assertEqual(self.S(2, "secretary").ask("HR manager vara sollu"), "இதோ HR மேனேஜர்கிட்ட அனுப்பிடுறேன் பாஸ்!")
+        s = self.S(2, "hr")
+        self.assertIn("HR மேனேஜர்", s.ask("HR manager vara sollu"))            # already here
+        self.assertIsNone(s.switch_to)
+
+    def test_hr_post_means_job_post(self):
+        s = self.S(2, "secretary")
+        s.ask("HR manager aa vara sollu post podanum")
+        self.assertEqual((s.switch_to, s.switch_question), ("hr", "job post podu"))
+        for role in ("secretary", "marketing", "admin", "accounting"):
+            s = self.S(2, role)
+            a = s.ask("job post podanum")
+            self.assertEqual(s.switch_to, "hr", role)
+            self.assertNotRegex(a, r"Unga jobs|posts irukku")
+        hr = self.S(2, "hr")
+        hr.ask("job post podanum")
+        self.assertEqual(hr._waiting_for(), "jrole")                  # a NEW job post, not the list of jobs
+        self.end(hr)
+        hr = self.S(2, "hr")
+        hr.ask("post podanum")
+        self.assertEqual(hr._waiting_for(), "jrole")
+        self.end(hr)
+
+    def test_help_is_one_spoken_reply(self):
+        for role in self.ROLES:
+            for q in ("enna ellam ennakku help pannuva", "enna help pannuva"):
+                a = self.S(2, role).ask(q)
+                self.assertTrue(a.startswith("நான் இதெல்லாம் பண்ணுவேன் பாஸ் — "), f"{role}: {q} -> {a[:60]}")
+                self.assertNotIn("\n- ", a)
+        import qa_handlers
+        self.assertNotIn("\n- ", qa_handlers.help_text(L.TANGLISH, "hr"))
+
+    def flow_to(self, step_answers):
+        s = self.S(2, "hr")
+        for q in ["cook ku job post podu", "1", "monthly", "20000", "full day"] + step_answers:
+            s.ask(q)
+        return s
+
+    def test_okk_continue_keeps_the_time(self):
+        for said in ("okk continue", "ok continue", "continue", "okk"):
+            s = self.flow_to([said])
+            self.assertEqual(s._waiting_for(), "jexp", said)
+            self.assertEqual((s.hr.pending.data["start_time"], s.hr.pending.data["end_time"]), ("09:00:00", "21:00:00"))
+            self.end(s)
+
+    def test_no_problem_experience(self):
+        for said in ("athu prechana ila", "adhu prachana illa", "ethuva irunthalum ok than", "edhuva irundhaalum ok", "any experience"):
+            self.assertEqual(J.experience(said), "Fresher / Any", said)
+            s = self.flow_to(["sari", said])
+            self.assertIsNotNone(s.hr.pending, said)
+            self.assertEqual(s.hr.pending.data["experience"], "Fresher / Any", said)
+            self.assertEqual(s._waiting_for(), "jgender", said)
+            self.end(s)
+
+    def test_salary_podanum(self):
+        for q in ("yarukku ellam salary podanum", "salary podanum"):
+            hr = self.S(2, "hr")
+            hr.ask(q)
+            self.assertEqual(hr.switch_to, "accounting", q)
+            a = self.S(2, "accounting").ask(q)
+            self.assertTrue(a.startswith("Salary kudukka vendiyavanga:\n1. "), a[:80])
+            self.assertNotIn("staff irukkaanga", a)
 
 
 if __name__ == "__main__":

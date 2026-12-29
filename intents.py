@@ -849,7 +849,7 @@ def admin_special(original: str, t: str, tt: str, count_q: bool):
 _SALARY = _rx(r"\b(salary|salaries|sambalam|wages?)\b|சம்பள")
 _DUE = _rx(r"\b(unpaid|not paid|pending|baaki|baki|bakki|balance|due|dues|owe|owed|kudukkala|kudukala|kudukkadha|kudukkatha|kodukala|nilu\w*)\b|"
            r"கொடுக்காத|கொடுக்கல|நிலுவை|பாக்கி")
-_TO_PAY = _rx(r"\b(tharanum|tharanuma|taranum|kudukk?anum|kodukk?anum|kudukk?a\s+venum|have to (pay|give)|should i pay|need to pay)\b|கொடுக்க வேண்டும்|தரணும்")
+_TO_PAY = _rx(r"\b(podanum|poda\s+venum|podanuma|pottu\s+vidanum|tharanum|tharanuma|taranum|kudukk?anum|kodukk?anum|kudukk?a\s+venum|have to (pay|give)|should i pay|need to pay)\b|கொடுக்க வேண்டும்|தரணும்")
 _GAVE = _rx(r"\b(kuduth\w*|koduth\w*|kudutt\w*|paid|given|settled?|pottach\w*|katin\w*|kattin\w*|kattit\w*|spent)\b|கொடுத்த")
 _BIGGEST = _rx(r"\b(periya|biggest|highest|largest|maximum|max|adhigam\w*|athigam\w*|top)\b|பெரிய|அதிக")
 _OLDEST = _rx(r"\b(oldest|old|pazhaya|palaya|romba naal\w*)\b|பழைய")
@@ -898,7 +898,7 @@ def accounting_special(original: str, t: str, tt: str, count_q: bool, skip=()):
     acond = _time_filter(tt, "a.attendance_date")
     if (_DUE.search(t) or _TO_PAY.search(t)) and not SALES.search(t) and "salary_due" not in skip \
             and (salary or _TO_PAY.search(t) or STAFF.search(t) or re.search(r"\b(kaasu|panam|amount|baaki|baki|bakki|balance)\b|பாக்கி", t, re.I)):
-        return ("py", "salary_due", {"cond": acond[0] if acond else None, "days": days, "strong": bool(_DUE.search(t)) and salary})
+        return ("py", "salary_due", {"cond": acond[0] if acond else None, "days": days, "strong": bool(_DUE.search(t) or _TO_PAY.search(t)) and salary})
     if salary and _GAVE.search(t) and "salary_paid" not in skip and (acond or re.search(r"\w+(acha|aacha|aachu|achu)\b", original, re.I)):
         pcond = _time_filter(tt, "COALESCE(p.paid_at + INTERVAL 330 MINUTE, p.created_at)")
         return ("py", "salary_paid", {"cond": pcond[0] if pcond else None})

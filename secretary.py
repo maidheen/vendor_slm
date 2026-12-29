@@ -29,6 +29,7 @@ import agent_brain
 import hr_jobpost
 import hr_screens
 import hr_quick
+import talk_route
 import page_reader
 import step_interpreter
 import conversation
@@ -1939,10 +1940,15 @@ class Secretary:
             if getattr(self, "hr", None):
                 self.hr.screen = None
         try:
-            hr_ui = (self._can_do(question) or self._read_page(question) or self._hr_quick(question)
+            routed = self._talk_route(question) if depth == 0 else None
+            if routed and routed[0] == "REWRITE":           # "post podanum" in HR = a new job post
+                question, routed = routed[2], None
+            hr_ui = routed[0] if routed else (self._can_do(question) or self._read_page(question) or self._hr_quick(question)
                      or self._hr_screen(question)) if depth == 0 else None
             if hr_ui is not None:                # answered here at once: no hand-over left from an earlier turn
                 self.switch_to = self.switch_question = None
+                if routed and routed[1]:          # "HR manager kitta pesnum": that manager's tab takes over
+                    self.switch_to, self.switch_question, self.switch_lang = routed[1], routed[2], self.last_lang
             answer = hr_ui if hr_ui is not None else self._ask_turn(question, show_sql, lang)
             if depth == 0 and hr_ui is None:
                 retried = self._tamil_retry(question, answer, show_sql)
@@ -1976,6 +1982,20 @@ class Secretary:
         lang = L.TA if (L.TAMIL_SCRIPT_RE.search(question) or self._talk_lang(question) == L.TANGLISH) else L.EN
         self.last_lang, self.last_sql, self.last_english = lang, "(help: what I do)", None
         return L.CAN_DO.get(self.role, L.CAN_DO["secretary"]).get(lang) or L.CAN_DO["secretary"][L.TA]
+
+    def _talk_route(self, question: str):
+        """Who are you / talk to the X manager / a new job post: see talk_route.py."""
+        if self._busy() or getattr(self, "_media_confirm", None):
+            return None
+        lang = L.TA if (L.TAMIL_SCRIPT_RE.search(question or "") or self._talk_lang(question) == L.TANGLISH) else L.EN
+        try:                                     # a nickname the vendor gave: the old reply says it ("Naan Lov ...")
+            named = bool(nicknames.get(self.vendor_id, self.role) or nicknames.parse(question or ""))
+        except Exception:
+            named = False
+        got = talk_route.route(self.role, tanglish_normalizer.fix_voice_words(question or ""), lang, identity_ok=not named)
+        if got and got[0] != "REWRITE":
+            self.last_lang, self.last_sql, self.last_english = lang, "(talk: route)", None
+        return got
 
     def _hr_quick(self, question: str) -> str | None:
         """HR: "ippo enna panna sollu", who took most leave, the owner's own leave, interview status, "en ... kamikara"."""

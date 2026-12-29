@@ -24,7 +24,7 @@ BENEFITS = [("Food", r"food|saapadu|saappadu|meals?|ஃபுட்|சாப்
             ("PF", r"\bpf\b|பிஎஃப்|பி\s*எஃப்")]
 _NONE = re.compile(r"\b(no|none|illa|ille|edhuvum\s+illa|ethuvum\s+illa|onnum\s+illa|nothing|venam|vendaam)\b|"
                    r"எதுவும்\S*\s*இல்ல|எதுவுமே|ஒண்ணும்\s*இல்ல|இல்ல|வேண்டாம்|(?:தர|குடுக்க|கொடுக்க)\s*மாட்ட\S*|\bthara\s+maatt\w*", re.I)
-_SAME = re.compile(r"\b(yes|ok|okay|okey|okie|sari|seri|aama|aamam|same|adhe|athe|athay|athae|athaye|adhaye|adhey|"
+_SAME = re.compile(r"\b(yes|ok+|okay|okey|okie|continue|continu\w*|proceed|go\s+ahead|next|sari|seri|aama|aamam|same|adhe|athe|athay|athae|athaye|adhaye|adhey|"
                    r"idhe|ithe|podhum|pothum|confirm|vechukalaam|vaikkalaam|fix\s+pannu\w*|set\s+pannu\w*|vai|vachudu|vechudu)\b|"
                    r"சரி|ஆமா|இதே|அதே|வைக்கலாம்|போதும்|ஓகே|செட்\s*பண்ணு\S*|ஃபிக்ஸ்\s*பண்ணு\S*", re.I)
 
@@ -64,6 +64,10 @@ def experience(text: str) -> str | None:
                  r"adhu\s*ellam)\s+(?:onnum\s+)?(?:venam|venaam|vendaam|vendam|thevai\s*illa|illa|ilana\s+ok|venda)|"
                  r"ஃப்ரெஷர்|அனுபவம்\s*(?:இல்ல|வேணாம்|வேண்டாம்)|(?:அதெல்லாம்|எக்ஸ்பீரியன்ஸ்)\s*(?:வேணாம்|வேண்டாம்|தேவையில்ல)", t, re.I):
         return "Fresher"
+    if re.search(r"\b(?:prechan\w*|prachan\w*|prachn\w*|problem)\s+(?:onnum\s+)?(?:ila|illa|illai|illa\w*)\b|"
+                 r"\b(?:ethuva|edhuva|ethuvaa|edhuvaa|evlo|yethuva)\s+(?:\w+\s+)?(?:irunth\w*|irundh\w*)\s*(?:um\s+)?(?:ok|okay|paravala\w*)|"
+                 r"\bany\s+(?:experience|exp)\b|பிரச்சன\S*\s*இல்ல|எதுவா\s*இருந்தாலும்", t, re.I):
+        return "Fresher / Any"
     m = re.search(r"(\d{1,2})\s*(?:to|-|–|முதல்)\s*(\d{1,2})\s*(?:years?|yrs?|varusham|varudam|இயர்ஸ்|வருஷம்|வருடம்)?", t, re.I)
     if m and int(m.group(1)) < int(m.group(2)) <= 30:
         return f"{m.group(1)}-{m.group(2)} years"
@@ -253,6 +257,8 @@ def _i(lang: str) -> int:
 def _exp_words(e: str, lang: str) -> str:
     if e == "Fresher":
         return _t(lang, "freshers welcome", "ஃப்ரெஷர்ஸ் ஓகே", "freshers ok")
+    if e == "Fresher / Any":
+        return _t(lang, "freshers or any experience ok", "ஃப்ரெஷர்ஸ் இல்ல யாரா இருந்தாலும் ஓகே", "freshers illa any experience ok")
     if e == "Any":
         return _t(lang, "any experience", "எக்ஸ்பீரியன்ஸ் கட்டாயம் இல்ல", "experience kattaayam illa")
     m = re.match(r"(\d+)-(\d+) years", e)
@@ -301,7 +307,7 @@ def description(d: dict) -> str:
     """The job_description saved with the post: 3 short points from the role, shift, timing and experience."""
     hrs = f"{_hm(d.get('start_time') or '09:00:00')} to {_hm(d.get('end_time') or '21:00:00')}"
     exp = d.get("experience") or "Any"
-    exp_line = "Freshers are welcome - we will train you." if exp in ("Fresher", "Any") else f"Experience needed: {exp}."
+    exp_line = "Freshers are welcome - we will train you." if exp in ("Fresher", "Any", "Fresher / Any") else f"Experience needed: {exp}."
     return "\n".join([f"• Work as {d.get('jrole') or 'staff'} at our restaurant ({d.get('vacancies') or 1} opening{'s' if int(d.get('vacancies') or 1) > 1 else ''}).",
                       f"• {d.get('shift') or 'Full day'} shift, {hrs}.",
                       f"• {exp_line}"])

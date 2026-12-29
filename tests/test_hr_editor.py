@@ -606,7 +606,7 @@ def main() -> None:
     for q in ("vera ennalam onkitta kekalam nee ennalam pannuvaa", "what can i ask", "help"):
         chat(hp, "candidate add pannu", "Ravi")
         a = chat(hp, q)
-        check("List la irukura number" not in a and "Staff recruitment" in a and not hp.hr.pending, f"'{q}' while picking a job: HR guide", a)
+        check("List la irukura number" not in a and ("Staff recruitment" in a or "idhellaam pannuven" in a) and not hp.hr.pending, f"'{q}' while picking a job: HR guide", a)
 
     # log
     log = open(os.environ["SLM_HR_LOG"], encoding="utf-8").read()

@@ -1257,7 +1257,7 @@ class TestCasualHelp(unittest.TestCase):
                 for q in qs:
                     s = self.S(2, role)
                     a = s.ask(q)
-                    self.assertEqual(a, L.CAN_DO[role][lang], (role, q))
+                    self.assertEqual(a, L.CAN_DO[role][L.TA], (role, q))
                     self.assertIsNone(s.switch_to, (role, q))
             self.assertTrue(L.CAN_DO[role][L.TA].startswith("நான் இதெல்லாம் பண்ணுவேன் பாஸ் — "))
             self.assertTrue(L.CAN_DO[role][L.TANGLISH].startswith("Naan idhellaam pannuven boss — "))
@@ -1382,7 +1382,7 @@ class TestScreenshotHelpAndGreeting(unittest.TestCase):
             self.assertNotIn("ethanai", TN.normalize(q, for_routing=True), q)     # "enkagaa" is no "ethanai"
             for role in ("secretary", "hr", "admin", "marketing", "accounting"):
                 s = self.S(2, role)
-                self.assertEqual(s.ask(q), L.CAN_DO[role][L.TANGLISH], (role, q))
+                self.assertEqual(s.ask(q), L.CAN_DO[role][L.TA], (role, q))
                 self.assertIsNone(s.switch_to, (role, q))
                 self.assertNotIn("screen", s.ui, (role, q))                     # no attendance / staff screen
 
@@ -1526,6 +1526,52 @@ class TestThirteenHrFixes(unittest.TestCase):
             src = open(mod.__file__, encoding="utf-8").read()
             self.assertNotIn("சார்", src, mod.__name__)
         self.assertIn("பாஸ்", L.MSG["greeting_hr"][L.TA])
+
+    def test_14_hr_screenshot_5_fixes(self):
+        import hr_jobpost as HJ
+        # 1. Single upper-age number ("30", "35", "40") -> "18-30" etc. and advances to Benefits
+        for num in ("30", "35", "40"):
+            self.assertEqual(HJ.age_range(num), f"18-{num}")
+        s = self.S(2, "hr")
+        s.ask("pudhu job post podu")
+        s.ask("cook")
+        s.ask("1")
+        s.ask("maasam")
+        s.ask("15000")
+        s.ask("full day")
+        s.ask("9 to 9")
+        s.ask("2 years")
+        s.ask("any")
+        ans_age = s.ask("30")
+        self.assertNotIn("20 to 40", ans_age)
+        self.assertIn("benefits", ans_age.lower())
+
+        # 2. "merge" -> "manager" & role-filtered applicants
+        self.assertIn("manager", T.fix_voice_words("merge ku apply panna yarlam irukka").lower())
+        a_mgr = self.S(2, "hr").ask("merge ku apply panna yarlam irukka")
+        self.assertIn("Manager", a_mgr)
+        self.assertNotIn("Biryani Master", a_mgr)
+        a_bm = self.S(2, "hr").ask("biryani master applicants")
+        self.assertIn("biryani master", a_bm.lower())
+        self.assertNotIn("manager", a_bm.lower())
+
+        # 3. Role-specific staff lookup ("inga manager yaru irukka")
+        for q in ("inga manager yaru irukka", "manager yaru", "cook yaru irukka"):
+            a_role = self.S(2, "hr").ask(q)
+            self.assertNotIn("Unmaiyanaa", a_role)
+            self.assertNotIn("puriyala", a_role.lower())
+
+        # 4. Clean TTS-ready spoken format for "arun manager history sollu"
+        a_hist = self.S(2, "hr").ask("arun manager history sollu")
+        self.assertIn("Arun", a_hist)
+        self.assertIn("Manager", a_hist)
+        self.assertNotIn("Biryani Master", a_hist)
+        self.assertNotIn("- job role:", a_hist.lower())
+
+        # 5. Tamil script output for Tanglish help queries
+        for q in ("nee enakkaaga enna pannuvaa", "nee ennalm pannuvaa"):
+            a_help = self.S(2, "hr").ask(q)
+            self.assertTrue(a_help.startswith("நான் இதெல்லாம் பண்ணுவேன் பாஸ் — "), a_help)
 
 
 if __name__ == "__main__":

@@ -604,12 +604,35 @@ def staff_person(cur, text: str, lang: str, time_cond: str | None, label: str, c
     if ctx is not None:
         ctx["person"] = name   # for follow-ups ("avaroda attendance?")
     people = [s for s in staff if s[1] == name]
-    wants_att = re.search(r"attendance|present|came|vandh|vanth|days|naal|leave|absent|வருகை|நாள்|விடுப்பு", text, re.I)
+    rm = re.search(r"\b(manager|cashier|cook|chef|waiter|cleaner|supervisor|helper|biryani\s*master|parotta\s*master|tea\s*master)\b", text, re.I)
+    if rm and len(people) > 1:
+        rword = re.sub(r"\s+", " ", rm.group(1).lower())
+        rfiltered = [s for s in people if rword in (s[2] or "").lower()]
+        if rfiltered:
+            people = rfiltered
+    is_history = bool(re.search(r"\bhistory\b|ஹிஸ்டரி|வரலாறு", text, re.I))
+    wants_att = is_history or re.search(r"attendance|present|came|vandh|vanth|days|naal|leave|absent|வருகை|நாள்|விடுப்பு", text, re.I)
     out = []
     for sid, n, role, stype, saltype, amount in people:
         sal = f"Rs.{_money(amount)} {saltype or ''}".strip() if amount is not None else "-"
         li = {EN: 0, TA: 1, TG: 2}[lang]
         kind = STAFF_TYPE.get(stype, (stype,) * 3)[li]
+        if is_history and not show_salary:
+            cond = (time_cond or "a.attendance_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')").replace("%", "%%")
+            (present, leave, _unpaid), = _rows(
+                cur,
+                f"SELECT COALESCE(SUM(a.is_leave = 0), 0), COALESCE(SUM(a.is_leave = 1), 0), "
+                f"COALESCE(SUM(a.is_leave = 0 AND a.is_vendor_paid = 0), 0) "
+                f"FROM attendance a WHERE a.staff_id = %s AND {cond}",
+                (int(sid),),
+            )
+            out.append(_t(
+                lang,
+                f"{n} is your {role or 'staff'} ({kind}). This month: {int(present)} days present and {int(leave)} days leave.",
+                f"{n} உங்க {role or 'ஸ்டாப்'} ({kind}). இந்த மாசம் {int(present)} நாள் வந்திருக்காரு, {int(leave)} நாள் லீவ் எடுத்திருக்காரு.",
+                f"{n} unga {role or 'staff'} ({kind}). Indha maasam {int(present)} naal vandhirukkaaru, {int(leave)} naal leave eduthirukkaaru.",
+            ))
+            continue
         if show_salary:
             sal = (f"Rs.{_money(amount)} " + PAY.get(saltype, (saltype or "",) * 3)[li]).strip() \
                 if amount is not None else _t(lang, "salary not set", "சம்பளம் குறிக்கவில்லை", "salary set pannala")

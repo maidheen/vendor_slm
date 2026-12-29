@@ -563,7 +563,8 @@ class HrEditor:
         if LEAVE.search(text) and not any(rx.search(text) for rx in (INTERVIEW, HIRE, LAYOFF, SHORTLIST, REJECT, CANDIDATE, JOB)):
             return self._start_leave(text, lang)
         phone = PHONE.search(text)
-        if CANDIDATE.search(text) and not any(rx.search(text) for rx in (INTERVIEW, SHORTLIST, REJECT, HIRE, LAYOFF)):
+        if CANDIDATE.search(text) and not any(rx.search(text) for rx in (INTERVIEW, SHORTLIST, REJECT, HIRE, LAYOFF)) \
+                and not (re.search(r"\bapplicants?\b", text, re.I) and not re.search(r"\b(add|new|pudhu|puthu|create|apply|podu|pannu|pannunga|pannanum)\b", text, re.I)):
             return self._start_candidate(text, phone.group(1) if phone else None, lang)
         if phone and (ADD.search(text) or HIRE.search(text)):
             return self._start_add(phone.group(1), text, lang)

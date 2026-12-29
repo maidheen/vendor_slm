@@ -1973,9 +1973,9 @@ class Secretary:
         if self._busy() or getattr(self, "_media_confirm", None) or not L.CAN_DO_RE.search(question or "") \
                 or len((question or "").split()) > 9:
             return None
-        lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
+        lang = L.TA if (L.TAMIL_SCRIPT_RE.search(question) or self._talk_lang(question) == L.TANGLISH) else L.EN
         self.last_lang, self.last_sql, self.last_english = lang, "(help: what I do)", None
-        return L.CAN_DO.get(self.role, L.CAN_DO["secretary"]).get(lang) or L.CAN_DO["secretary"][L.TANGLISH]
+        return L.CAN_DO.get(self.role, L.CAN_DO["secretary"]).get(lang) or L.CAN_DO["secretary"][L.TA]
 
     def _hr_quick(self, question: str) -> str | None:
         """HR: "ippo enna panna sollu", who took most leave, the owner's own leave, interview status, "en ... kamikara"."""

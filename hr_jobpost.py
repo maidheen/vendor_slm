@@ -91,6 +91,10 @@ def age_range(text: str) -> str | None:
     m = re.search(r"\b(1[4-9]|[2-6]\d)\s*(?:to|-|–|muthal|முதல்)\s*([2-7]\d)\b", text or "", re.I)
     if m and int(m.group(1)) < int(m.group(2)):
         return f"{m.group(1)}-{m.group(2)}"
+    m2 = re.fullmatch(r"\s*(?:upto|up\s*to|under|below|max|maximum|age)?\s*(19|[2-7]\d)\s*(?:age|vayadhu|vayasu|years?|yrs?)?\s*",
+                      (text or "").strip(" .!?"), re.I)
+    if m2:
+        return f"18-{m2.group(1)}"
     return None
 
 

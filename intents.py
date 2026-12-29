@@ -647,8 +647,8 @@ BEST_DAY = _rx(r"\b(adhigam\w*|athigam\w*|romba)\s+(sales?|vyabaram|vyaparam|ord
 PRICE_OF = _rx(r"\b(price|prices|vilai|rate|cost|evlo|how much)\b|விலை|எவ்வளவு")
 STAFF_UNPAID = _rx(r"\b(unpaid|not paid|pending|kudukkala|kudukkadha|kudukkatha|kodukala|balance)\b|கொடுக்காத|நிலுவை")
 SALARYISH = _rx(r"\b(salary|salaries|sambalam|pay|wages?|attendance|days)\b|சம்பள|வருகை")
-PERSONISH = _rx(r"\b(salary|sambalam|attendance|details?|role|days|naal|leave|vandh\w*|vanth\w*|came|present|"
-                r"absent|work\w*|velai|about|pathi)\b|சம்பள|வருகை|விவர|விடுப்பு|நாள்|டீடெயில்ஸ்|டீடைல்ஸ்|அட்டென்டன்ஸ்|பற்றி|பத்தி")
+PERSONISH = _rx(r"\b(salary|sambalam|attendance|details?|history|profile|record|role|days|naal|leave|vandh\w*|vanth\w*|came|present|"
+                r"absent|work\w*|velai|about|pathi)\b|சம்பள|வருகை|விவர|விடுப்பு|நாள்|டீடெயில்ஸ்|டீடைல்ஸ்|அட்டென்டன்ஸ்|ஹிஸ்டரி|பற்றி|பத்தி")
 # "cash vs upi evlo vandhuchu", "adhigam sales aana naal": money in / sales days, not one staff member's details
 NOT_STAFF_MONEY = _rx(r"\b(cash|upi|gpay|phonepe|card|online|sales?|bills?|revenue|vyabaram|orders?)\b|விற்பனை|பில்")
 TOTAL_SALARY = _rx(r"\b(total|motham|selavu|expense|cost|overall|ellarukum)\b.*\b(salary|salaries|sambalam)\b|"

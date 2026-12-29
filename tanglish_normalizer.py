@@ -630,6 +630,7 @@ _VOICE_WORDS = [
     (r"\bcook+u+\b", "cook"),
     (r"\b(?:aathigama|aadhigama|athigama|aathigam|aadhigam)\b", "adhigama"),       # "yaarlam aathigama leave"
     (r"\b(?:revanyoo|revenyu|revanyu|revenyoo|revanue|revenu|revnew)\b", "revenue"),
+    (r"\bmerge(?=\s*(?:ku|kku|post|job|applicants?|vacancy|openings?|yaaru|yaru)\b)", "manager"),
     (r"\bsek\s+(panna|pannu|pannunga|pannalam|pannanum)\b", r"check \1"),
     (r"(\b(?:shop|kadai|store|business|hotel|restaurant)(?:\s+oda|\s+yoda)?\s+)nem\b", r"\1name"),
     (r"\b(?:redi|readi|reddy|readyaa|readya|ready\s*aa)\b", "ready"),

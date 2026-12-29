@@ -480,7 +480,7 @@ def from_tamil_script(text: str) -> str:
         return text or ""
     else:
         guesses = _media_guesses(t)
-        out = _TA_WORD.sub(lambda m: _ta_word(m.group(0)) or guesses.get(m.group(0)) or _romanize(m.group(0)), t)
+        out = _TA_WORD.sub(lambda m: ("yen" if m.group(0) == "ஏன்" else (_ta_word(m.group(0)) or guesses.get(m.group(0)) or _romanize(m.group(0)))), t)
     # "offer post" / "post create pannu" spoken for a poster -> "poster"; a job post stays "job post"
     if not re.search(r"\b(job|jobs|vela|velai|hiring|vacancy)\b", out, re.I):
         out = re.sub(r"\b(offer|discount|dish|biryani|dosa|video)(\s+)post\b", r"\1\2poster", out, flags=re.I)
@@ -656,6 +656,7 @@ _VOICE_WORDS_RX = [(re.compile(p, re.I), r) for p, r in _VOICE_WORDS]
 # Tamil script heard from the mic
 _VOICE_TA = [
     (r"(?<![\u0B80-\u0BFF])(?:மிக|இன்னிக்கு|இன்னைக்கு)\s*யாரால(?![\u0B80-\u0BFF])", "இன்று யார் வரவில்லை"),
+    (r"(?<![\u0B80-\u0BFF])(?:செல்|சேல்)(?![\u0B80-\u0BFF])", "சேல்ஸ்"),
     (r"((?:எவ்வளவு|இன்னைக்கு|இன்று)\s*)சேலை", r"\1சேல்ஸ்"),
     (r"சேலை(?=\s*(?:இருக்கு|எவ்வளவு|ஆச்சு|ஆகி))", "சேல்ஸ்"),
     (r"((?:போன|இந்த|அந்த|முந்தின)\s*)மாஸ்(?!\S)", r"\1மாசம்"),
@@ -670,7 +671,7 @@ _VOICE_TA = [
     (r"அட்ரஸ்ட்|அட்ரெஸ்\S*", "அட்ரஸ்"),
     (r"(?:என்னைக்கு|இனைக்கு)(?=\s*(?:எவ்வளவு|யார்|யாரு|சேல்ஸ்|எத்தனை|லீவு))", "இன்னைக்கு"),
     (r"எந்த\s+மாசம்(?=\s*எவ்வளவு)", "இந்த மாசம்"),
-    (r"சஜெஷன்\S*|சஜஷன்\S*|சஜேஷன்\S*", "ஐடியா"),
+    (r"சஜெஷன்\S*|சஜஷன்\S*|சஜேஷன்\S*", "suggestion"),
     # "வந்தவங்க லிஸ்ட்ட காமி" heard as "வந்த உங்க லிஸ்ட்ட கம்மி"
     (r"^\s*(?:நீங்க|நீ)\s+(?=வந்தவங்க|வந்த\s+உங்க)", ""),
     (r"வந்த\s+உங்க(?=\s+லிஸ்ட்)", "வந்தவங்க"),

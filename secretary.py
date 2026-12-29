@@ -2173,9 +2173,9 @@ class Secretary:
                 self._next = {"role": "secretary", "idea": True, "lang": lang,
                               "do": {L.EN: cmd, L.TA: cmd, L.TANGLISH: cmd}}
                 out += "\n\n" + _t3(lang,
-                                    "Shall I create an offer poster for your top dish to boost sales? (Yes / No)",
-                                    "விற்பனையை அதிகரிக்க முக்கிய உணவுக்கு ஒரு ஆஃபர் போஸ்டர் போடலாமா? (ஆம் / இல்லை)",
-                                    "Sales-ah boost panna top dish-ku oru offer poster podalama? (Yes / No)")
+                                    f"Shall I create a 15% Off offer poster for {dish} to boost sales? (Yes / No)",
+                                    f"விற்பனையை அதிகரிக்க {dish}-க்கு 15% Off ஆஃபர் போஸ்டர் போடலாமா? (Yes / No)",
+                                    f"Sales-ah boost panna {dish}-ku 15% Off offer poster podalama? (Yes / No)")
         return out
 
     def _semantic_on_miss(self, question: str, answer: str) -> str:
@@ -2261,6 +2261,10 @@ class Secretary:
             return answer
         if any(L.msg(f"refusal_{self.role}", lg).split(".")[0][:40] in answer for lg in (L.EN, L.TA, L.TANGLISH)):
             return answer                        # off-topic ("tell me a joke"): the polite refusal stays
+        if self.role == "secretary" and re.search(
+                r"\b(?:enna\s+pannalam\s+(?:suggestion|idea)|(?:^|\s)(?:suggestion|idea)\s+sollu)\b|என்ன\s*பண்ணலாம்.*(?:சொல்லு|suggestion)",
+                question or "", re.I) and not re.search(r"\b(offers?|posters?|videos?)\b|ஆஃபர்|போஸ்டர்|வீடியோ", question or "", re.I):
+            return None
         typed = tanglish_normalizer.from_tamil_script(question)
         if not understand.ROLE_CONCEPTS.get(self.role, set()) & understand.concepts(typed):
             return answer                        # nothing of this tab in it: the clarification stays
@@ -3028,6 +3032,10 @@ class Secretary:
                            "வணக்கம்! நான் உங்கள் Personal Secretary. என்ன உதவி வேண்டும் சொல்லுங்கள்?",
                            "Vanakkam boss! Naan unga Personal Secretary. Enna help venum sollunga?")
             return smalltalk.reply(k, self.role, lang, L.ROLE_NAMES[self.role][lang], nicknames.get(self.vendor_id, self.role))
+        if self.role == "secretary" and re.search(
+                r"\b(?:enna\s+pannalam\s+(?:suggestion|idea)|(?:^|\s)(?:suggestion|idea)\s+sollu)\b|என்ன\s*பண்ணலாம்.*(?:சொல்லு|suggestion)",
+                question or "", re.I) and not re.search(r"\b(offers?|posters?|videos?)\b|ஆஃபர்|போஸ்டர்|வீடியோ", question or "", re.I):
+            return None
         typed = tanglish_normalizer.from_tamil_script(question)
         forced = getattr(self, "_force_lang", None)    # Tamil script read as Latin: the answer stays Tamil
         idea = self._offer_idea(question, forced if forced in (L.EN, L.TA, L.TANGLISH) else self._talk_lang(question))

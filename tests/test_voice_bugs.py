@@ -872,6 +872,36 @@ class TestDemoSentences(unittest.TestCase):
             self.assertIsNotNone(sec3.offer.pending, f"{opt3}: {p2}")
             self.assertIsNone(sec3.last_media)
 
+    def test_tamil_suggestion_priority_plan_and_sales_drop_offer(self):
+        import tanglish_normalizer as TN
+        import intents
+        import agent_brain as AB
+        import secretary as sec_mod
+        from unittest.mock import patch
+
+        # 1. Chrome ta-IN voice normalizations
+        self.assertEqual(TN.fix_voice_words("என்ன பண்ணலாம் சஜஷன் சொல்லு"), "என்ன பண்ணலாம் suggestion சொல்லு")
+        self.assertEqual(TN.fix_voice_words("ஏன் இவ்ளோ செல் கம்மியா இருக்கு"), "ஏன் இவ்ளோ சேல்ஸ் கம்மியா இருக்கு")
+
+        # 2. "என்ன பண்ணலாம் சஜஷன் சொல்லு", "enna pannalam suggestion sollu", "suggestion sollu", "idea sollu" -> priority_plan
+        for pq in ("என்ன பண்ணலாம் சஜஷன் சொல்லு", "enna pannalam suggestion sollu", "suggestion sollu", "idea sollu"):
+            norm_q = TN.fix_voice_words(pq)
+            spec = intents.match(norm_q, norm_q)
+            self.assertIsInstance(spec, tuple, pq)
+            self.assertEqual(spec[1], "priority_plan", pq)
+            sec = self.S(2, "secretary")
+            ans = sec.ask(pq)
+            self.assertRegex(ans, r"Top 3 Priority Action Plan|முதன்மை 3 செயல் திட்டம்", f"{pq}: {ans}")
+
+        # 3. "ஏன் இவ்ளோ செல் கம்மியா இருக்கு" -> appends 15% Off offer poster suggestion + sets _next
+        sec_s = self.S(2, "secretary")
+        with patch.object(sec_mod, "model_online", return_value=True), \
+             patch.object(AB, "answer", return_value="விற்பனை குறைந்ததற்கான காரணம் Ziddu-வில் பதிவாகவில்லை."):
+            ans_drop = sec_s.ask("ஏன் இவ்ளோ செல் கம்மியா இருக்கு")
+        self.assertIn("15% Off", ans_drop)
+        self.assertIn("(Yes / No)", ans_drop)
+        self.assertIsNotNone(sec_s._next)
+
 
 if __name__ == "__main__":
     unittest.main()

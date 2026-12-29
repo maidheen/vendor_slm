@@ -890,7 +890,7 @@ class Secretary:
         self.last_english, self.last_sql = None, "(media: guided offer)"
         note = res.get("note")                       # "Done! 'Peking Duck' is now on your menu ..."
         if "generate" in res:                        # the last answer: said back first, made only after Yes
-            made = self._media(res["generate"], lang, ask_first=True)
+            made = self._media(res["generate"], lang, ask_first=not res.get("direct"))
             if getattr(self, "_media_confirm", None) and getattr(self, "media_flow", None):
                 self.media_flow.pending = None       # the steps are done: only the Yes / No is open now
             return f"{note}\n{made}" if note else made
@@ -904,8 +904,9 @@ class Secretary:
                 return idea
         if "app_offer" in res:                       # only an offer in the app, no poster / video: offer_editor
             dish = res.get("app_offer")
-            text = f"{dish} ku offer podu" if dish else "ellaa items ku offer podu" if res.get("whole_menu") \
-                else "oru offer podu"
+            text = res.get("app_offer_cmd") or (
+                f"{dish} ku offer podu" if dish else "ellaa items ku offer podu" if res.get("whole_menu")
+                else "oru offer podu")
             started = self.offer.start(text, lang) if getattr(self, "offer", None) else None
             if started and res.get("offer_type_reply") and self.offer.pending:
                 return self.offer.reply(res["offer_type_reply"], lang)     # "fixed": answers the type question
@@ -3410,6 +3411,14 @@ class Secretary:
             self.last_lang = m_lang
             self._raw_media_text = question
             return self._media(media_cmd, m_lang, ask_first=not self.__dict__.pop("_said_yes", False))
+        ambig = media_bridge.parse_ambiguous_offer(question) if self.vendor_id is not None else None
+        if ambig:
+            o_lang = L.TANGLISH if polite == L.EN and re.search(
+                r"\b(oru|podu|podanum|poda|ku|kku|venum|pannu|pannanum|kudu|kudunga)\b", question, re.I) else polite
+            if not getattr(self, "media_flow", None):
+                return L.wrong_role(self.role, "marketing", o_lang)
+            self.last_lang = o_lang
+            return self._media_flow_result(self.media_flow.start_choice(ambig, o_lang), o_lang)
         # "oru offer podu", "offer create pannanum": no offer value yet -> dish, poster or video, offer, step by step
         # (with a value and no poster / video word, e.g. "biryani ku 10% discount podu", it stays an app offer below)
         if self.vendor_id is not None and media_bridge.starts_guided_offer(question):

@@ -841,6 +841,24 @@ def starts_guided_offer(text: str) -> bool:
     return bool(_VAGUE_OFFER.search(t) and _VAGUE_DO.search(t) and not parse_offer(t) and not ASKING.search(t))
 
 
+def parse_ambiguous_offer(text: str) -> dict | None:
+    """'<dish> ku <offer> offer podu' WITHOUT 'poster' or 'video' -> show the 3-option choice (1. Poster / 2. Video / 3. App Offer)."""
+    if parse_media_command(text):
+        return None
+    t = tanglish_normalizer.from_tamil_script(text or "")
+    if not re.search(r"\boffers?\b|ஆஃபர்", t, re.I):
+        return None
+    offer = parse_offer(t)
+    if not offer or not _VAGUE_DO.search(t) or ASKING.search(t) or WHOLE_MENU.search(t):
+        return None
+    if re.search(r"\b(\d{1,3}\s*(?:days?|naal\w*|nal)|one\s+week|oru\s+vaaram|month\s+end)\b|\d{1,3}\s*நாள்", t, re.I):
+        return None
+    dish = _dish_from(t)
+    if not dish:
+        return None
+    return {"dish": dish, "discount": offer.get("discount"), "offer_text": offer.get("offer_text"), "raw_text": text or ""}
+
+
 _RESTART = re.compile(r"\b(new|puthu\w*|pudhu\w*|vera|veru|innoru|another|again|marubadi\w*|restart|start\s+over|"
                       r"first\s+(?:la\s+)?irundhu)\b|புது\S*|புதிய", re.I)
 
@@ -985,6 +1003,31 @@ class OfferMediaFlow:
                 "step": "generate" if done else p.get("waiting"), "completed": done}
 
     # -------------------------------------------------------- start / reply
+    def start_choice(self, cmd: dict, lang: str) -> dict:
+        """'<dish> ku <offer> offer podu' without poster/video -> ask 1. Poster / 2. Video / 3. App Offer."""
+        dish_in = cmd["dish"]
+        hits = []
+        try:
+            hits = self.mb.menu_matches(self.vendor_id, dish_in)
+        except Exception:
+            hits = []
+        if not hits:
+            return self.start_add({"dish": dish_in, "kind": "poster", "discount": cmd.get("discount"),
+                                   "offer_text": cmd.get("offer_text")}, lang)
+        if len(hits) > 1:
+            dish_obj = next((h for h in hits if h["product_name"].strip().lower() == dish_in.strip().lower()), hits[0])
+        else:
+            dish_obj = hits[0]
+        dish = dish_obj["product_name"]
+        disc, otxt, _ = resolve_price_offer(dish_obj.get("price"), cmd.get("discount"), cmd.get("offer_text"), cmd.get("raw_text", ""))
+        self.pending = {"dish": dish, "kind": None, "discount": disc, "offer_text": otxt,
+                        "waiting": "kind", "lang": lang, "from_choice": True}
+        lbl = offer_label(self.pending) or ""
+        return {"text": _t(lang,
+                           f"{dish} ({lbl}) — how should I create this? (say a number):\n1. Poster\n2. Video\n3. App Offer",
+                           f"{dish} க்கு {lbl} — எப்படி உருவாக்க வேண்டும்? (எண் சொல்லுங்கள்):\n1. Poster\n2. Video\n3. App Offer",
+                           f"{dish} ku {lbl} — eppdi create pannanum? (number sollunga):\n1. Poster\n2. Video\n3. App Offer")}
+
     def start(self, text: str, lang: str, cmd: dict | None = None, last_dish: str | None = None) -> dict:
         """last_dish: the dish the vendor just worked on (added, edited, or made a poster / video for). With no dish
         in the request, it is offered first: "Yes" / "adhukke" / "same" takes it, a dish name takes that dish."""
@@ -1106,9 +1149,18 @@ class OfferMediaFlow:
             k = _kind_in(text)
             if waiting == "kind":
                 k = spoken_kind(text) or {0: "poster", 1: "video"}.get(pick_option(text, 2))
-                if not k and APP_OFFER.fullmatch(text.strip()):
-                    dish, self.pending = p.get("dish"), None
+                if not k and (APP_OFFER.fullmatch(text.strip()) or pick_option(text, 3) == 2):
+                    dish, lbl = p.get("dish"), offer_label(p)
+                    from_choice = p.get("from_choice")
+                    self.pending = None
+                    if from_choice and dish and lbl:
+                        return {"app_offer": dish, "app_offer_cmd": f"{dish} ku {lbl} offer podu"}
                     return {"app_offer": dish}
+                if k in ("poster", "video") and p.get("from_choice") and offer_label(p):
+                    cmd = {"kind": k, "dish": p["dish"], "discount": p.get("discount"),
+                           "offer_text": p.get("offer_text"), "language": None, "format": p.get("format"), "on_menu": True}
+                    self.pending = None
+                    return {"generate": cmd, "direct": True}
             p["kind"] = k or p.get("kind")
         if waiting == "offer" and not offer_label(p):
             if re.fullmatch(r"\W*(?:the\s+)?(?:same(?:\s+offer)?|adhe(?:\s+offer)?|athe(?:\s+offer)?|adhey(?:\s+offer)?|athey(?:\s+offer)?|அதே(?:\s*ஆஃபர்)?)\W*",

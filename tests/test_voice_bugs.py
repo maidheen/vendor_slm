@@ -839,6 +839,39 @@ class TestDemoSentences(unittest.TestCase):
             html = f.read()
         self.assertIn("document.createElement('del')", html)
 
+    def test_clean_3way_offer_choice_and_menu_sync(self):
+        import media_bridge as MB
+        from unittest.mock import patch
+
+        # 1. Clean 3-option prompt when no poster/video word is given
+        for opt, expected_kind in (("1", "poster"), ("ஒண்ணு", "poster"), ("2", "video"), ("ரெண்டு", "video")):
+            sec = self.S(2, "marketing")
+            synced = []
+            def fake_media(*a, **kw):
+                return {"ok": True, "text": f"Ready {expected_kind}", "media": {"type": expected_kind, "url": "http://127.0.0.1/m"}}
+            with patch.object(MB.MediaBridge, "menu_matches", return_value=[{"id": 1, "product_name": "Chicken biriyani", "price": 250.0}]), \
+                 patch.object(MB.MediaBridge, "create_offer_poster", side_effect=fake_media), \
+                 patch.object(MB.MediaBridge, "create_offer_video", side_effect=fake_media), \
+                 patch("offer_editor.sync_offer_to_menu", side_effect=lambda *a: synced.append(a) or True):
+                p1 = sec.ask("chicken biryani ku 20% offer podu")
+                self.assertIn("1. Poster\n2. Video\n3. App Offer", p1)
+                self.assertNotIn("both", p1.lower())
+                p2 = sec.ask(opt)
+            self.assertIn(f"Ready {expected_kind}", p2)
+            self.assertEqual(len(synced), 1)
+            self.assertEqual(synced[0][1], "Chicken biriyani")
+            self.assertEqual(synced[0][2], 20.0)
+
+        # 2. Option 3 / "மூணு" -> App Offer directly (no poster/video)
+        for opt3 in ("3", "மூணு", "app offer"):
+            sec3 = self.S(2, "marketing")
+            with patch.object(MB.MediaBridge, "menu_matches", return_value=[{"id": 1, "product_name": "Chicken biriyani", "price": 250.0}]):
+                p1 = sec3.ask("chicken biryani ku 20% offer podu")
+                self.assertIn("1. Poster\n2. Video\n3. App Offer", p1)
+                p2 = sec3.ask(opt3)
+            self.assertIsNotNone(sec3.offer.pending, f"{opt3}: {p2}")
+            self.assertIsNone(sec3.last_media)
+
 
 if __name__ == "__main__":
     unittest.main()

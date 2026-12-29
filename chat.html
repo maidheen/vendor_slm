@@ -244,14 +244,14 @@ async function ask(role, text) {
   const wp = wait.parentElement.querySelector('.play'); if (wp) wp.remove();
   const res = await post('/dev/ask', { vendor_id: vendorId, role, question: text });
   wait.parentElement.remove();
-  const b = add(role, 'bot', res.answer || res.error || 'No answer.');
+  const b = add(role, 'bot', res.display_answer || res.answer || res.error || 'No answer.');
   const to = res.switch_to && ROLES.some(r => r.id === res.switch_to) && res.switch_to !== role ? res.switch_to : null;
   if (to) {
     // the question belongs to another manager: go to that tab, which has already answered it
     show(to);
     if (res.handoff_greeting) add(to, 'bot', res.handoff_greeting);
     add(to, 'user', text);
-    const b2 = add(to, 'bot', res.handoff_answer || 'No answer.');
+    const b2 = add(to, 'bot', res.handoff_display_answer || res.handoff_answer || 'No answer.');
     extras(to, b2, res.handoff_confirm, res);
     if (voiceOn) speak(res.handoff_answer || '', b2.parentElement.querySelector('.play'));
   } else {

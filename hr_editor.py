@@ -1563,13 +1563,13 @@ class HrEditor:
             gone = d["queue"].pop(d["i"])["name"]
             if not d["queue"]:
                 self.pending = None
-                return _t(lang, "Okay, nothing was changed.", "சரி, எதுவும் மாற்றப்படவில்லை.", "Sari, edhuvum maaththala.")
+                return _t(lang, "Okay, nothing was changed.", "சரி பாஸ், எதுவும் மாத்தல.", "Sari, edhuvum maaththala.")
             nxt = self._advance_many(lang) if p.action == "interview_many" else self._advance_cmany(lang)
             return _t(lang, f"Okay, leaving out {gone}.", f"சரி, {gone} தவிர்க்கப்பட்டார்.", f"Sari, {gone} ah vittudren.") + "\n" + nxt
         if L.NO_RE.match(text) and p.waiting != "reason" \
                 and not (p.waiting in ("jbenefits", "jexp") and hr_jobpost.accepts(p.waiting, text)):   # "illa" = no benefits
             self.pending = None
-            return _t(lang, "Okay, nothing was changed.", "சரி, எதுவும் மாற்றப்படவில்லை.", "Sari, edhuvum maaththala.")
+            return _t(lang, "Okay, nothing was changed.", "சரி பாஸ், எதுவும் மாத்தல.", "Sari, edhuvum maaththala.")
         if p.waiting in ("jrole", "jsalary", "vacancies", "jtype", "jcity") or p.waiting in hr_jobpost.STEPS:
             return self._reply_job_create(text, lang)
         if p.waiting in ("pick_many", "when_many"):
@@ -1584,7 +1584,7 @@ class HrEditor:
                 return self._execute(lang)
             if said is False:
                 self.pending = None
-                return _t(lang, "Okay, nothing was changed.", "சரி, எதுவும் மாற்றப்படவில்லை.", "Sari, edhuvum maaththala.")
+                return _t(lang, "Okay, nothing was changed.", "சரி பாஸ், எதுவும் மாத்தல.", "Sari, edhuvum maaththala.")
             return _t(lang, "Please answer Yes or No.", "ஆம் அல்லது இல்லை என்று சொல்லுங்கள்.", "Yes illa No nu sollunga.")
         if p.waiting == "pick":
             from media_bridge import pick_option

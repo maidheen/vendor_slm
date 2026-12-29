@@ -91,10 +91,10 @@ class TestDemoSentences(unittest.TestCase):
             _, a = self.ask("hr", q)
             self.assertTrue(a.startswith("Unga staff ("), q)
         _, a = self.ask("hr", "நம்ம கிட்ட எவ்வளவு பேர் வேலை பார்க்குறாங்க.")
-        self.assertIn("ஊழியர்கள்", a)
+        self.assertIn(L.spoken_tamil("ஊழியர்கள்"), a)
         self.assertNotIn("வேலைகளைப் பதிவிட்டு", a)
         _, a = self.ask("hr", "இவ்ளோ தப்பா சொல்ற.")
-        self.assertIn("மன்னிக்கவும்", a)
+        self.assertRegex(a, r"மன்னிக்கவும்|சாரி பாஸ்")                   # spoken apology
         s, _ = self.ask("hr", "இன்னைக்கு எவ்வளவு சேலை இருக்கு.")
         self.assertEqual(s.switch_to, "marketing")
 
@@ -106,7 +106,7 @@ class TestDemoSentences(unittest.TestCase):
                               ("hr", "நம்மகிட்டை எத்தனை சடாஃப் இருக்காங்க", "7 ஊழியர்கள்"),
                               ("hr", "Ethana vela post pottirikken", "8 jobs")]:
             _, a = self.ask(role, q)
-            self.assertIn(want, a, q)
+            self.assertIn(L.spoken_tamil(want), a, q)
 
     def test_sales_months(self):
         _, a = self.ask("sales", "போன மாசம் இந்த மாசம் எவ்வளவு?")
@@ -132,7 +132,7 @@ class TestDemoSentences(unittest.TestCase):
             for q in ("நான் உன்கிட்ட வேற என்னவெல்லாம் கேட்கலாம்.", "என்னெல்லாம் கேட்கலாம் உன்கிட்ட."):
                 s, a = self.ask(role, q)
                 self.assertIsNone(s.switch_to, f"{role}: {q}")
-                self.assertIn("நீங்கள் இவற்றைக் கேட்கலாம்:", a, f"{role}: {q}")
+                self.assertIn("நான் இதெல்லாம் பண்ணுவேன் பாஸ்", a, f"{role}: {q}")       # one casual help reply
 
     def test_7b_offer_hr_repeat_voice_bugs(self):
         import media_bridge as MB, offer_editor as OE, hr_editor as HE
@@ -200,7 +200,7 @@ class TestDemoSentences(unittest.TestCase):
             self.assertTrue(s._busy(), cancel_q)
             ans = s.ask(cancel_q)
             self.assertFalse(s._busy(), cancel_q)
-            self.assertRegex(ans, r"cancel|ரத்து|cancelled", cancel_q)
+            self.assertRegex(ans, r"cancel|ரத்து|cancelled|கேன்சல்", cancel_q)
 
     def test_7b_oneshot_and_guided_flows(self):
         # 1) One-shot HR job post jumps directly to confirmation
@@ -259,9 +259,9 @@ class TestDemoSentences(unittest.TestCase):
         for q in ("அருண் அட்டென்டன்ஸ் டீடெயில்ஸ் காமி", "அருணோட டீடெயில்ஸ் சொல்லு", "அருணா பற்றி சொல் எனக்கு"):
             _, a = self.ask("hr", q)
             self.assertIn("Arun", a, q)
-            self.assertIn("வருகை", a, q)
+            self.assertIn(L.spoken_tamil("வருகை"), a, q)
         _, a_abs = self.ask("hr", "மிக யாரால")
-        self.assertIn("வருகை", a_abs)
+        self.assertIn(L.spoken_tamil("வருகை"), a_abs)
 
     def test_7b_casual_tamil_verbs_never_dish(self):
         for q in ("offer video poster create panriyaa?", "offer video and poster create pannuraa", "poster podriyaa da?"):
@@ -325,7 +325,7 @@ class TestDemoSentences(unittest.TestCase):
         for greet in ("hi", "vanakkam", "ஹாய்", "ஹலோ"):
             g_ans = sec.ask(greet)
             self.assertNotIn("live briefing", g_ans.lower(), greet)
-            self.assertRegex(g_ans, r"Personal Secretary|Enna help venum|என்ன உதவி", greet)
+            self.assertRegex(g_ans, r"Personal Secretary|Enna help venum|என்ன உதவி|பர்சனல் செகரட்டரி|என்ன வேணும்", greet)
         for br_q in ("briefing kodu", "inniku epdi irukku"):
             b_ans = sec.ask(br_q)
             self.assertIn("briefing", b_ans.lower(), br_q)
@@ -351,7 +351,7 @@ class TestDemoSentences(unittest.TestCase):
                 s = self.S(2, role)
                 h_ans = s.ask(hq)
                 self.assertIsNone(s.switch_to, f"{role}: {hq}")
-                self.assertRegex(h_ans, r"Ivlo ellam kekkalam|You can ask|நீங்கள் இவற்றைக் கேட்கலாம்", f"{role}: {hq}")
+                self.assertRegex(h_ans, r"Ivlo ellam kekkalam|You can ask|நீங்கள் இவற்றைக் கேட்கலாம்|idhellaam pannuven boss|இதெல்லாம் பண்ணுவேன் பாஸ்|Here's what I do", f"{role}: {hq}")
 
     def test_hr_salary_breakdown_intent_and_handler(self):
         import intents
@@ -577,7 +577,7 @@ class TestDemoSentences(unittest.TestCase):
                 s = self.S(2, role)
                 ans = s.ask(hq)
                 self.assertIsNone(s.switch_to, f"{role}: {hq}")
-                self.assertRegex(ans, r"Ivlo ellam kekkalam|You can ask|நீங்கள் இவற்றைக் கேட்கலாம்", f"{role}: {hq}")
+                self.assertRegex(ans, r"Ivlo ellam kekkalam|You can ask|நீங்கள் இவற்றைக் கேட்கலாம்|idhellaam pannuven boss|இதெல்லாம் பண்ணுவேன் பாஸ்|Here's what I do", f"{role}: {hq}")
 
     def test_sales_drop_suggestion_and_normalization(self):
         import tanglish_normalizer as TN
@@ -670,7 +670,7 @@ class TestDemoSentences(unittest.TestCase):
             acc = self.S(2, "accounting")
             ans = acc.ask(wq)
             self.assertIsNone(acc.switch_to, f"{wq}: {ans}")
-            self.assertRegex(ans, r"walk-ins|நேரில்|வந்தவர்கள்", f"{wq}: {ans}")
+            self.assertRegex(ans, r"walk-ins|நேரில்|வந்தவர்கள்|வாக்-இன்", f"{wq}: {ans}")
 
         # 2. Online orders in Tanglish & Tamil script
         for oq in ("online la order pannavanga ethanai peru",
@@ -1122,6 +1122,170 @@ class TestJobPostFlowLive(unittest.TestCase):
         self.assertIsInstance(out["applicants"], list)
         self.assertEqual(job["screen"], "job_post")
         s.hr.cancel()
+
+
+# ---------------------------------------------------------------- page_context, casual voice, TTS-clean text
+class _PageCur:
+    """page_reader's queries answered in order (no database)."""
+    def __init__(self, results):
+        self.results, self.i, self._r = results, 0, []
+
+    def execute(self, sql, args=()):
+        self._r = self.results[self.i]
+        self.i += 1
+
+    def fetchall(self):
+        return self._r
+
+
+class TestPageReaderFake(unittest.TestCase):
+    """The open screen read out from its rows: right page name, right numbers, spoken words."""
+    def read(self, page, results, lang):
+        import page_reader as P
+        return P.read(_PageCur(results), 9, page, lang)
+
+    def test_every_page(self):
+        import datetime as dt
+        import language as L
+        jobs = self.read("job_post", [[("Cook", 2, 1), ("Waiter", 1, 0)]], L.TA)
+        self.assertTrue(jobs.startswith("இது ஜாப் போஸ்ட் பேஜ் பாஸ். 1 ஓப்பன்ல இருக்கு, 1 க்ளோஸ் ஆயிடுச்சு."))
+        apps = self.read("applicants", [[("Kala", "Cook", "applied"), ("Hari", "Cook", "shortlisted")]], L.TANGLISH)
+        self.assertIn("Motham 2 per apply pannirukkaanga - 1 shortlist, 0 hire", apps)
+        short = self.read("shortlist", [[("Hari", "Cook", "shortlisted")]], L.TANGLISH)
+        self.assertIn("\"Hari ku call pannu\"", short)
+        staff = self.read("staff", [[("Cook", "own_staff", 2), ("Cook", "ziddu", 1), ("Waiter", "own_staff", 1)]], L.TA)
+        self.assertIn("மொத்தம் 4 பேர்: 3 Cook, 1 Waiter. Ziddu ஸ்டாஃப் 1, உங்க சொந்த ஸ்டாஃப் 3.", staff)
+        pay = self.read("attendance_pay", [[(dt.date(2026, 12, 4),)], [(7,)], [(5,)], [(4,)]], L.TA)
+        self.assertIn("7 பேர்ல 4 பேர் வந்தாங்க", pay)
+        self.assertIn("இன்னும் 5 நாள் சம்பளம் பாக்கி", pay)
+        self.assertIsNone(self.read("nowhere", [], L.TA))
+
+    def test_read_phrases(self):
+        import page_reader as P
+        for q in ["idhu enna page?", "inga enna details irukku?", "idha read pannu", "இங்கே என்ன இருக்கு?", "இதை வாசி",
+                  "what is on this page", "இது என்ன பேஜ்"]:
+            self.assertTrue(P.wants_read(q), q)
+        for q in ["staff ethana peru", "job post podanum", "idhu enna price"]:
+            self.assertFalse(P.wants_read(q), q)
+
+    def test_web_page_context_field(self):
+        import web
+        self.assertEqual(web.page_context_of({"page_context": "Staff"}), "staff")
+        self.assertEqual(web.page_context_of({"page_context": "galaxy"}), "")
+        self.assertIsNone(web.page_context_of({}))
+
+
+class TestPageReaderLive(unittest.TestCase):
+    """The real HR tab with page_context (reads ziddu_db, writes nothing)."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from secretary import Secretary
+            cls.S = Secretary
+            Secretary(2, "hr")
+        except Exception as e:                    # pragma: no cover
+            raise unittest.SkipTest(f"database not reachable: {e}")
+
+    def test_pages(self):
+        s = self.S(2, "hr")
+        for page, q, start in [("job_post", "idhu enna page?", "Idhu Job Post page boss."),
+                               ("applicants", "inga enna details irukku?", "Idhu Applicants, Resume page boss."),
+                               ("shortlist", "idha read pannu", "Idhu Shortlist page boss."),
+                               ("staff", "இங்கே என்ன இருக்கு?", "இது ஸ்டாஃப் பேஜ் பாஸ்."),
+                               ("attendance_pay", "இதை வாசி", "இது அட்டென்டன்ஸ், Ziddu ஸ்டாஃப் பே பேஜ் பாஸ்.")]:
+            a = s.ask(q, page_context=page)
+            self.assertTrue(a.startswith(start), (page, a))
+            self.assertEqual(s.ui.get("screen"), page)
+            self.assertIsNone(s.switch_to)
+        self.assertTrue(s.ask("idhu enna page", page_context=None).startswith("Idhu Attendance"))   # the page is kept
+        self.assertNotIn("page boss", self.S(2, "hr").ask("idhu enna page?"))                       # no page: no read
+
+
+class TestSpokenTamilJobPost(unittest.TestCase):
+    """The 10 spoken-Tamil replies heard in the client audio, then "ஆம் பண்ணிடு" (recording connection: no write)."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from secretary import Secretary
+            cls.S = Secretary
+            Secretary(2, "hr")
+        except Exception as e:                    # pragma: no cover
+            raise unittest.SkipTest(f"database not reachable: {e}")
+
+    def test_ten_turns(self):
+        s = self.S(2, "hr")
+        turns = ["வேலைக்கு ஆள் வேணும்", "குக்", "ஒருத்தர்", "மன்த்லி", "15000", "ஃபுல் டே", "ஆம் ஓகே இதே ஃபிக்ஸ் பண்ணிடு",
+                 "1 to 3 இயர்ஸ் எக்ஸ்பீரியன்ஸ் இருந்தாலே போதும்", "யாரா இருந்தாலும் பரவால்ல", "18 to 35 இயர்ஸ் சொல்லிடு",
+                 "இல்ல எதுவுமே தர மாட்டாங்க"]
+        out = [s.ask(q) for q in turns]
+        d = s.hr.pending.data
+        self.assertEqual((d["jrole"], d["vacancies"], d["kind"], d["amount"]), ("Cook", 1, "monthly", 15000))
+        self.assertEqual((d["shift"], d["experience"], d["gender"], d["age_range"], d["benefits"]),
+                         ("Full day", "1-3 years", "any", "18-35", []))
+        self.assertIn("இதை அப்படியே போஸ்ட் பண்ணிடலாமா சார்?", out[-1])
+        self.assertTrue(s.awaiting_confirm)
+        log = []
+        with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)):
+            a = s.ask("ஆம் பண்ணிடு")
+        self.assertTrue(a.startswith("வேலை அறிவிப்பு போட்டாச்சு!"), a)
+        self.assertEqual(len([x for x in log if "INSERT INTO hiring_posts" in x[0]]), 1)
+        self.assertFalse(s._busy())
+        self.assertTrue(s.ask("சரி"))                                        # a closing "சரி" gets a reply, no crash
+
+
+class TestCasualHelp(unittest.TestCase):
+    """"nee enna pannuva?" and "naa unkitta ennalam kekalam?" get the SAME warm reply, in every tab."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from secretary import Secretary
+            cls.S = Secretary
+            Secretary(2, "hr")
+        except Exception as e:                    # pragma: no cover
+            raise unittest.SkipTest(f"database not reachable: {e}")
+
+    def test_all_tabs(self):
+        import language as L
+        asks = {L.TANGLISH: ["nee enna pannuva?", "hey nee enukuu enna pannuva?", "naa unkitta ennalam kekalam?",
+                             "naa ennalam unkitta kekalam?"],
+                L.TA: ["உன்கிட்ட என்னெல்லாம் கேட்கலாம்?", "நீ என்ன பண்ணுவ?"]}
+        for role in ("secretary", "hr", "admin", "marketing", "accounting"):
+            for lang, qs in asks.items():
+                for q in qs:
+                    s = self.S(2, role)
+                    a = s.ask(q)
+                    self.assertEqual(a, L.CAN_DO[role][lang], (role, q))
+                    self.assertIsNone(s.switch_to, (role, q))
+            self.assertTrue(L.CAN_DO[role][L.TA].startswith("நான் இதெல்லாம் பண்ணுவேன் பாஸ் — "))
+            self.assertTrue(L.CAN_DO[role][L.TANGLISH].startswith("Naan idhellaam pannuven boss — "))
+
+
+class TestCleanTTS(unittest.TestCase):
+    def test_markdown_and_strike(self):
+        from secretary import clean_tts_text as c
+        self.assertEqual(c("1. Veg Biryani - ~~Rs.250~~ -> Rs.200 (Offer Active)", "ta"),
+                         "1. Veg Biryani - பழைய விலை 250 ரூபாய், இப்போ ஆஃபர் விலை 200 ரூபாய்")
+        self.assertEqual(c("Veg - ~~Rs.250~~ -> Rs.200 (Offer Active)", "tanglish"), "Veg - pazhaya vilai Rs.250, ippo offer vilai Rs.200")
+        self.assertEqual(c("**Total**: Rs.500\n### Staff\n• Arun\n* Kala\n- Hari\n---\n__done__", "en"),
+                         "Total: Rs.500\nStaff\nArun\nKala\nHari\n\ndone")
+        self.assertEqual(c("Chicken 65 - Rs.10 - 2 per"), "Chicken 65 - Rs.10 - 2 per")       # plain text stays
+
+    def test_spoken_tamil(self):
+        import language as L
+        self.assertEqual(L.spoken_tamil("மன்னிக்கவும், எனக்கு சரியாகப் புரியவில்லை."), "அது சரியா புரியல பாஸ், கொஞ்சம் தெளிவா சொல்றீங்களா?")
+        self.assertEqual(L.spoken_tamil("தற்போது எந்த பதிவும் இல்லை."), "இன்னைக்கு இன்னும் எதுவும் ஆகல பாஸ்!")
+        self.assertEqual(L.spoken_tamil("உங்களிடம் 7 ஊழியர்கள் உள்ளனர்."), "உங்ககிட்ட 7 ஸ்டாஃப் இருக்காங்க.")
+        self.assertEqual(L.msg("wrong_role", L.TA, here="x", there=L.ROLE_NAMES["hr"][L.TA], topic="x"),
+                         "அது HR மேனேஜர் பாக்குற வேலை பாஸ், அவங்ககிட்ட அனுப்பிடுறேன்!")
+        self.assertEqual(L.spoken_tamil("Inniku sales evlo"), "Inniku sales evlo")             # Tanglish untouched
+
+    def test_web_answer_is_speakable(self):
+        import web
+        out = {"answer": "**Unga dishes (1):**\n1. Veg - ~~Rs.250~~ -> Rs.200 (Offer Active)"}
+        web._speakable(out)
+        self.assertNotIn("~~", out["answer"])
+        self.assertNotIn("**", out["answer"])
+        self.assertIn("~~Rs.250~~", out["display_answer"])                  # the chat page still shows the strike
 
 
 if __name__ == "__main__":

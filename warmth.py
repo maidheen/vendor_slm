@@ -262,5 +262,5 @@ def yes_reply(lang: str, there: str | None = None) -> str:
 
 def no_reply(lang: str) -> str:
     return _t(lang, "No problem! Ask me anything else whenever you like.",
-              "சரி, பரவாயில்லை! வேறு ஏதாவது வேண்டுமானால் கேளுங்கள்.",
+              "சரி பாஸ், பரவால்ல! வேற ஏதாவது வேணும்னா கேளுங்க.",
               "Sari boss, no problem! Vera edhaavadhu venumna kelunga.")

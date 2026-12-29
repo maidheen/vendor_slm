@@ -303,8 +303,12 @@ _FILLERS = {"boss", "sir", "nga", "inga", "ippo", "aana", "and", "also", "the", 
             "now", "right", "so", "but", "unga", "ungalukku", "namma", "irukku", "irukkanga", "irukkaanga", "dhaan", "thaan",
             "pathi", "sollanumna", "paatha", "konjam", "nalla", "romba", "indha", "athu", "adhu", "is", "are", "was", "there",
             "உங்க", "இப்போ", "ஆனா", "இருக்கு", "தான்", "இந்த", "நம்ம"}
-_LANG_RULE = {L.EN: "Reply in simple English.", L.TA: "Reply in Tamil script only.",
-              L.TANGLISH: "Reply in Tanglish (Tamil words written in English letters), like a Chennai shop manager."}
+# the voice of every reply: a warm colleague talking, read aloud by the phone's TTS
+TONE_RULE = ("Talk like a warm, casual colleague of the owner - call them boss or sir (பாஸ் / சார்) - in short spoken "
+             "sentences, never bookish or formal. Plain text only: no markdown, no **, no #, no bullets, no ~~.")
+_LANG_RULE = {L.EN: "Reply in simple English. " + TONE_RULE,
+              L.TA: "Reply in spoken Tamil script only (இருக்கு, வேணும், சொல்லுங்க - not உள்ளது, வேண்டும், சொல்லுங்கள்). " + TONE_RULE,
+              L.TANGLISH: "Reply in Tanglish (Tamil words written in English letters), like a Chennai shop manager. " + TONE_RULE}
 
 
 def plan(question: str, role: str, allowed: list[str], convo: list, chat) -> list[str]:

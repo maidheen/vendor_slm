@@ -924,7 +924,7 @@ class TestNicknameCheckIn(Base):
     def test_english_and_tamil(self):
         self.assertEqual(make_secretary("secretary").ask("Bro are you there?"), "I'm right here! How can I help you?")
         self.nn.set_name(2, "secretary", "லவ்")
-        self.assertEqual(make_secretary("secretary").ask("லவ் இருக்கியா"), "இருக்கேன்! சொல்லுங்கள், என்ன உதவி வேண்டும்?")
+        self.assertEqual(make_secretary("secretary").ask("லவ் இருக்கியா"), "இருக்கேன்! சொல்லுங்க, என்ன உதவி வேணும்?")   # spoken Tamil
 
     def test_saving_the_name_still_works(self):
         self.nn.set_name(2, "secretary", None)

@@ -641,6 +641,8 @@ def main() -> None:
     voice_rows()
     import hr_app_rows_7b                       # HR persona, 10-field job post, screening, trial calls
     hr_app_rows_7b.hr_rows(add)
+    import casual_rows_7b                       # casual help reply, spoken Tamil, TTS-clean text, page reader
+    casual_rows_7b.casual_rows(add)
     new = list(rows)
     for r in base:                                   # the base rows: tagged for the audit, otherwise unchanged
         out = r["output"].strip()

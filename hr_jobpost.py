@@ -22,7 +22,7 @@ BENEFITS = [("Food", r"food|saapadu|saappadu|meals?|ஃபுட்|சாப்
             ("Stay", r"stay|room|thangum|thanga|accomm?odation|ஸ்டே|தங்கும்|ரூம்"),
             ("Bonus", r"bonus|போனஸ்"), ("ESI", r"\besi\b|இஎஸ்ஐ|ஈஎஸ்ஐ"), ("PF", r"\bpf\b|பிஎஃப்|பி\s*எஃப்")]
 _NONE = re.compile(r"\b(no|none|illa|ille|edhuvum\s+illa|ethuvum\s+illa|onnum\s+illa|nothing|venam|vendaam)\b|"
-                   r"எதுவும்\s*இல்ல|ஒண்ணும்\s*இல்ல|இல்ல|வேண்டாம்", re.I)
+                   r"எதுவும்\S*\s*இல்ல|எதுவுமே|ஒண்ணும்\s*இல்ல|இல்ல|வேண்டாம்|(?:தர|குடுக்க|கொடுக்க)\s*மாட்ட\S*|\bthara\s+maatt\w*", re.I)
 _SAME = re.compile(r"\b(yes|ok|okay|sari|seri|aama|aamam|same|adhe|athe|podhum|pothum|confirm|vechukalaam|vaikkalaam)\b|"
                    r"சரி|ஆமா|இதே|அதே|வைக்கலாம்|போதும்|ஓகே", re.I)
 
@@ -34,7 +34,7 @@ def _t(lang, en, ta, tg):
 # ---------------------------------------------------------------- parsing (each returns None when not said)
 def salary_kind(text: str) -> str | None:
     t = text or ""
-    if re.search(r"month|maas|maadha|mathly|manth|மாத|மன்த்", t, re.I):
+    if re.search(r"month|maas|maadha|mathly|manth|மாத|மாச|மன்த்", t, re.I):
         return "monthly"
     if re.search(r"week|vaara|வார|வீக்", t, re.I):
         return "weekly"
@@ -73,11 +73,12 @@ def experience(text: str) -> str | None:
 
 def gender(text: str) -> str | None:
     t = text or ""
-    if re.search(r"\b(any|both|yaar\s*venaalum|yaarum|rendum|ellarum)\b|யார்\s*வேணாலும்|ரெண்டும்|எல்லாரும்", t, re.I):
+    if re.search(r"\b(any|both|yaar\s*venaalum|yaarum|rendum|ellarum|yaara\s*irundh\w*|paravaala\w*|paravala\w*)\b|"
+                 r"யார்\s*வேணாலும்|யாரா\s*இருந்தா\S*|ரெண்டும்|எல்லாரும்|பரவால்ல|பரவாயில்ல", t, re.I):
         return "any"
     if re.search(r"\b(female|women|woman|ladies|lady|pombala|penn|பெண்)\w*|ஃபீமேல்|லேடீஸ்", t, re.I):
         return "female"
-    if re.search(r"\b(male|men|man|gents|aambala|ஆண்)\w*|மேல்|ஜென்ட்ஸ்", t, re.I):
+    if re.search(r"\b(male|men|man|gents|aambala|aambalai|ஆண்)\w*|மேல்|ஜென்ட்ஸ்|ஆம்பள\S*", t, re.I):
         return "male"
     return None
 

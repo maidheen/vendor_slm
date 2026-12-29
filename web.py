@@ -106,6 +106,16 @@ def parse_request(req: dict):
     return vendor_id, role, question
 
 
+def page_context_of(req: dict) -> str | None:
+    """Optional page_context: the screen the app has open ("home", "job_post", "applicants", "shortlist", "staff",
+    "attendance_pay", "reports"). Missing = keep the last one; anything else = no page."""
+    if "page_context" not in req:
+        return None
+    p = str(req.get("page_context") or "").strip().lower()
+    import page_reader
+    return p if p in page_reader.PAGES else ""
+
+
 def _whatsapp_fields(out: dict, whatsapp: list[dict]) -> None:
     if whatsapp:                                 # HR change: ready messages for the candidates
         items = [{"to": w["to"], "label": w["label"], "text": w["text"], "url": w["url"]} for w in whatsapp]
@@ -175,11 +185,11 @@ def refresh_poster(req: dict) -> dict:
     return {"ok": res["ok"], "text": res["text"], "media": res.get("media"), "reason": res.get("reason")}
 
 
-def answer(source: str, vendor_id: int, role: str, question: str) -> dict:
+def answer(source: str, vendor_id: int, role: str, question: str, page_context: str | None = None) -> dict:
     role = C.ROLE_ALIASES.get(role, role)
     s = get_secretary(source, vendor_id, role)
     with s["lock"]:                              # one question at a time per conversation
-        reply = s["sec"].ask(question)
+        reply = s["sec"].ask(question, page_context=page_context)
         confirm = s["sec"].awaiting_confirm
         whatsapp = s["sec"].take_whatsapp_all()
         target = getattr(s["sec"], "switch_to", None)
@@ -238,7 +248,20 @@ def answer(source: str, vendor_id: int, role: str, question: str) -> dict:
         out.update(b_ui)                         # the other tab's screen / action
         if len(b_items) > 1:
             out["media_items"] = b_items
+    _speakable(out)
     return out
+
+
+def _speakable(out: dict) -> None:
+    """Every answer leaves TTS ready (no markdown / strikethrough); the formatted text stays as display_answer."""
+    from secretary import clean_tts_text
+    for key, shown in (("answer", "display_answer"), ("handoff_answer", "handoff_display_answer")):
+        raw = out.get(key)
+        if isinstance(raw, str) and raw:
+            clean = clean_tts_text(raw)
+            if clean != raw:
+                out[shown] = raw
+                out[key] = clean
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -388,8 +411,9 @@ class Handler(BaseHTTPRequestHandler):
                 key = self.headers.get("X-API-Key", "")
                 if not hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode()):
                     return self._send(401, {"error": "Invalid or missing X-API-Key."})
-                vendor_id, role, question = parse_request(self._json())
-                return self._send(200, answer("api", vendor_id, role, question))
+                req = self._json()
+                vendor_id, role, question = parse_request(req)
+                return self._send(200, answer("api", vendor_id, role, question, page_context_of(req)))
 
             if self.path in ("/dev/ask", "/dev/reset"):
                 if not DEV:
@@ -399,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
                     reset_conversations("dev", int(req.get("vendor_id")))
                     return self._send(200, {"ok": True})
                 vendor_id, role, question = parse_request(req)
-                return self._send(200, answer("dev", vendor_id, role, question))
+                return self._send(200, answer("dev", vendor_id, role, question, page_context_of(req)))
 
             if self.path == "/api/poster/refresh":
                 # same dish + offer, a fresh Studio design. The API key, or the local dev chat page.

@@ -56,7 +56,7 @@ ROLE_NAME_WORDS = {r: [v for v in L.ROLE_NAMES[r].values()] for r in L.ROLE_NAME
 # Marketing owns sales insight, posts, offers, shares and media. CUR is the question being judged right now.
 import config as _C
 CUR = {"role": None, "q": "", "prev_handed": False}
-HANDOFF_RX = re.compile(r"task; naan avangalukku|handled by the|பணி; நான்|kitta kekkuren|asking your|assigning it")
+HANDOFF_RX = re.compile(r"பாக்குற வேலை பாஸ்|task; naan avangalukku|handled by the|பணி; நான்|kitta kekkuren|asking your|assigning it")
 NEW_OWNERS = [
     (r"review|reviw|rating|\bstar\b|vimarsan|விமர்சன|மதிப்பீ", {"admin"}),
     (r"walk|வாக்|நேரில்|guest|customers?\s+vandh|thedi\s+vandh|online|orders?\b|counter|ஆர்டர்|pending|பெண்டிங்|நிலுவை", {"accounting"}),
@@ -195,7 +195,7 @@ MENU_FLOWS = [
     # live test: a detail of the failed request must not be applied to the next dish
     ("Zzyx out of stock nu maathu", has("Zzyx")), ("Chicken gravy available nu podu", NOT_OUT_OF_STOCK), ("no", has("change", "Sari")),
     ("Remove Zzyx Tikka", has("'Zzyx Tikka'")), ("no", has("change")),
-    ("மசாலா தோசை சேர்", has("மசாலா தோசை", "Masala Dosa")), ("இல்லை", has("மாற்றமும்", "மாற்றப்படவில்லை")),
+    ("மசாலா தோசை சேர்", has("மசாலா தோசை", "Masala Dosa")), ("இல்லை", has("மாற்றமும்", "மாற்றப்படவில்லை", "மாத்தல")),
 ]
 
 
@@ -374,7 +374,7 @@ def scenarios():
         ("வணக்கம்", exact(L.HR_GREETING[L.TA])),
         ("inniku sales evlo", exact("Idhu Marketing Manager-oda task; naan avangalukku assign panren.")),
         ("What are my total sales?", exact("That is handled by the Marketing Manager; I'm assigning it to them now.")),
-        ("இன்று விற்பனை எவ்வளவு?", has("மார்க்கெட்டிங் மேலாளர்")),
+        ("இன்று விற்பனை எவ்வளவு?", has("மார்க்கெட்டிங் மேலாளர்", "மார்க்கெட்டிங் மேனேஜர்")),
         ("tell me a joke", lambda a: ("area illa" not in a and "HR Manager" in a, "refusal must be polite + name the role")),
         ("manager ah irukaravanga yaaru", has("Arun", "Raja")),                 # model fallback with few-shot examples
     ]
@@ -825,8 +825,8 @@ def scenarios():
     today_marked = one("SELECT COUNT(*) FROM attendance WHERE vendor_id=2 AND attendance_date=CURDATE()")
     last_day = one("SELECT MAX(attendance_date) FROM attendance WHERE vendor_id=2 AND attendance_date<=CURDATE()")
     last_n = one("SELECT COUNT(DISTINCT staff_id) FROM attendance WHERE vendor_id=2 AND is_leave=0 AND attendance_date=%s", last_day)
-    came = (lambda a: (("not marked" in a or "பதிவு செய்யப்படவில்லை" in a or "podala" in a) and f"{last_n} " in a,
-                       f"today not marked + last day {last_day}: {last_n} came")) if not today_marked else has("came", "வந்துள்ளனர்", "vandhirukkanga")
+    came = (lambda a: (("not marked" in a or "பதிவு செய்யப்படவில்லை" in a or "பதிவு பண்ணல" in a or "போடல" in a or "podala" in a) and f"{last_n} " in a,
+                       f"today not marked + last day {last_day}: {last_n} came")) if not today_marked else has("came", "வந்துள்ளனர்", "வந்திருக்காங்க", "vandhirukkanga")
     yield 2, "hr", [(q, came) for q in (
         "இன்று யார் வந்து இருக்கிறான்?", "இன்று யார் வந்திருக்கிறார்கள்", "how many staff today coming our shop",
         "today attendance", "inniku yaaru vanthurukanga", "who came today")]
@@ -860,7 +860,7 @@ def scenarios():
     yield 2, "hr", [(q, absent) for q in (
         "innu yarum vanthu varugira", "innu yaaru varala", "inniku yaaru varala",
         "இன்றுக்கு யார் வரலை", "இன்று யாரும் வரலேன்", "எனக்கு யார வரவல்லை")]
-    yield 2, "secretary", [(q, has("Personal Secretary", "தனிப்பட்ட செயலாளர்")) for q in (
+    yield 2, "secretary", [(q, has("Personal Secretary", "தனிப்பட்ட செயலாளர்", "பர்சனல் செகரட்டரி")) for q in (
         "ni yari", "nee yru", "nee yaaru", "நியாரு", "மியாரு", "நீ யாரு")]
     yield 2, "sales", [("inniku saeles evlo", has("sales", "bills")), ("reviws evlo irukku", num(reviews))]
     yield 2, "accounting", [("pendng bills evlo", has("pending bills"))]
@@ -889,9 +889,9 @@ def scenarios():
         ("stay", has("Which dish would you like to add?")), ("wait", has("Which dish would you like to add?")),
         ("hello", has("Which dish would you like to add?")), ("no", has("No changes have been made", "Nothing was created or changed"))]
     yield 2, "secretary", [
-        ("இன்று காப்பிற்குப் போடு", has("எந்த உணவுக்கு ஆஃபர் வேண்டும்")),        # Whisper's "காப்பிற்கு" = offer
+        ("இன்று காப்பிற்குப் போடு", has("எந்த உணவுக்கு ஆஃபர் வேண்டும்", "எந்த உணவுக்கு ஆஃபர் வேணும்")),        # Whisper's "காப்பிற்கு" = offer
         ("stay", has("எந்த உணவுக்கு")),
-        ("no", has("ரத்து செய்யப்பட்டது"))]
+        ("no", has("ரத்து செய்யப்பட்டது", "கேன்சல் பண்ணிட்டேன்"))]
 
 
 def failure_tests():
@@ -919,7 +919,7 @@ def failure_tests():
     real_run = S.run_sql
     S.run_sql = lambda *a, **k: (_ for _ in ()).throw(pymysql.err.OperationalError(1054, "Unknown column 'x'"))
     try:
-        out.append(("database error -> polite clarification", h.ask("staff evlo peru"), has("Mannikkavum", "Sorry")))
+        out.append(("database error -> polite clarification", h.ask("staff evlo peru"), has("Mannikkavum", "Sorry", "sariya puriyala")))
     finally:
         S.run_sql = real_run
     h.conn.close()
@@ -1020,7 +1020,7 @@ def warm_tests():
     h2 = Secretary(2, "hr")
     h2.ask("how many staff")
     out.append(("[warm hr] 'tamil la sollu' re-renders the warm reply in Tamil", h2.ask("tamil la sollu"),
-                both(warm(L.TA, staff_n), has("விடுப்ப"))))
+                both(warm(L.TA, staff_n), has("விடுப்ப", "லீவ்"))))
     ac = Secretary(2, "accounting")
     out.append(("[warm accounting] pending -> collected so far + list offer", ac.ask("pending amount evlo varanum"),
                 both(warm(L.TANGLISH, pend_n, pend_s, paid_n, paid_s), grounded(pend_n, pend_s, paid_n, paid_s))))
@@ -1123,7 +1123,7 @@ def deep_tests():
     for role, q in [("hr", "no"), ("hr", "illa"), ("sales", "venam"), ("secretary", "வேண்டாம்"), ("accounting", "illa boss")]:
         s = Secretary(2, role)
         add(f"[bare no] [{role}] {q}", s.ask(q),
-            lambda a: (bool(re.search(r"no problem|பரவாயில்லை", a, re.I)) and not re.search(r"Mannikkavum|Apologies|மன்னிக்கவும்|\n1\.", a),
+            lambda a: (bool(re.search(r"no problem|பரவாயில்லை|பரவால்ல", a, re.I)) and not re.search(r"Mannikkavum|Apologies|மன்னிக்கவும்|\n1\.", a),
                        "friendly okay"))
     # data the app does not keep: always the fixed honest answer, whichever model is installed
     for role, q in [("admin", "FSSAI license number"), ("admin", "license expiry eppo"), ("admin", "GST number enna"),
@@ -1202,7 +1202,7 @@ def voice_route_tests():
     for q in ("பெண்டிங் பில்ஸ்", "பெட்டிங் பில்", "வெண்டிங் பில்ஸ் எவ்வளவு"):
         s = Secretary(2, "accounting")
         add(f"[pending] [accounting] {q}", s.ask(q),
-            lambda a, s=s: ("நிலுவை" in a and "ரூ." in a and s.switch_to is None, "pending bills answered here"))
+            lambda a, s=s: (("நிலுவை" in a or "பெண்டிங்" in a) and "ரூ." in a and s.switch_to is None, "pending bills answered here"))
     # 2. walk-ins: வாக்கிங் / வாக்-இன் / வாக் இன் -> Admin
     for q in ("வாக்கிங் எவ்வளவு", "வாக்-இன் எவ்வளவு", "வாக் இன் எவ்வளவு"):
         add(f"[voice] {q} -> வாக்-இன்", TN.phonetic(q), lambda a: (a.startswith("வாக்-இன் "), a))
@@ -1279,7 +1279,7 @@ def escape_tests():
         out.append((label, answer, lambda _a, res=res: res))
     today_n = one("SELECT COUNT(*) FROM bills WHERE vendor_id = 2 AND payment_status IN ('paid', 'success') AND DATE(created_at) = CURDATE()")
     today_s = float(one("SELECT COALESCE(SUM(total_price), 0) FROM bills WHERE vendor_id = 2 AND payment_status IN ('paid', 'success') AND DATE(created_at) = CURDATE()"))
-    sorry_tg, sorry_ta = "Sorry, thappa purinjikitten!", "மன்னிக்கவும், தவறாகப் புரிந்துகொண்டேன்!"
+    sorry_tg, sorry_ta = "Sorry, thappa purinjikitten!", "சாரி பாஸ், தப்பா புரிஞ்சுகிட்டேன்!"
 
     def escaped(s, to, sorry=sorry_tg):
         def c(a):

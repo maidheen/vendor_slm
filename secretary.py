@@ -28,6 +28,7 @@ import tanglish_normalizer
 import agent_brain
 import hr_jobpost
 import hr_screens
+import page_reader
 import step_interpreter
 import conversation
 import warmth as W
@@ -306,6 +307,36 @@ GREETING_RE = re.compile(r"^\s*(?:(?:hi+|hello+|helo|hlo|hey+|hai|hy|vanakkam|va
                          r"(?:[\s\W]*(?:da|di|dei|bro|boss|nga|sir|madam|anna|akka|ji|pa|ma|machan|all|there|"
                          r"டா|பா|ங்க|சார்|மா|அண்ணா))*[\s\W]*", re.I)
 # handlers that only answer when the question names a staff member / dish / category
+_TTS_STRIKE = re.compile(r"~~\s*(?:Rs\.?|₹)\s*([\d,]+(?:\.\d+)?)\s*~~\s*(?:->|→)\s*(?:Rs\.?|₹)\s*([\d,]+(?:\.\d+)?)(?:\s*\(Offer Active\))?")
+
+
+def clean_tts_text(text: str, lang: str | None = None) -> str:
+    """The answer as a phone's TTS should read it: no markdown (**, ###, __, ---, "* ", "• "), and an offer price
+    "~~Rs.250~~ -> Rs.200" said in words ("பழைய விலை 250 ரூபாய், இப்போ ஆஃபர் விலை 200 ரூபாய்")."""
+    if not text:
+        return text or ""
+    lang = lang or L.detect(text)
+
+    def strike(m):
+        old, new = m.group(1), m.group(2)
+        if lang == L.TA:
+            return f"பழைய விலை {old} ரூபாய், இப்போ ஆஃபர் விலை {new} ரூபாய்"
+        if lang == L.EN:
+            return f"was Rs.{old}, now offer price Rs.{new}"
+        return f"pazhaya vilai Rs.{old}, ippo offer vilai Rs.{new}"
+    t = _TTS_STRIKE.sub(strike, text)
+    t = re.sub(r"~~([^~]*)~~", r"\1", t)
+    t = re.sub(r"(?m)^\s*(?:-{3,}|_{3,}|\*{3,}|={3,})\s*$", "", t)        # --- rules
+    t = re.sub(r"(?m)^\s*#{1,6}\s*", "", t)                                 # ### headings
+    t = re.sub(r"(?m)^(\s*)(?:[*•●▪◦]|-(?=\s))\s+", r"\1", t)             # "* ", "• ", "- " bullets
+    t = re.sub(r"\*\*|__", "", t)                                           # **bold**, __bold__
+    t = re.sub(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"\1", t)    # *italic*
+    t = t.replace("•", "")
+    t = re.sub(r"\n{3,}", "\n\n", t)
+    t = re.sub(r"[ \t]{2,}", " ", t)
+    return t.strip()
+
+
 NAME_HANDLERS = {"staff_person", "dish_price", "dish_sold", "category_dishes", "dish_exists", "dish_description", "job_applicants", "joined"}
 
 # ---- bare casual follow-ups ----
@@ -1880,7 +1911,7 @@ class Secretary:
         except Exception:
             pass
 
-    def ask(self, question: str, show_sql: bool = False, lang: str | None = None) -> str:
+    def ask(self, question: str, show_sql: bool = False, lang: str | None = None, page_context: str | None = None) -> str:
         """lang: answer in this language whatever the words look like (a suggestion accepted in another tab).
         The vendor's question and the answer are remembered (last 4 turns) for follow-ups."""
         depth = getattr(self, "_depth", 0)
@@ -1890,10 +1921,14 @@ class Secretary:
             self._had_error = False
             self._force_lang = None
             self.ui = {}                         # the app's screen / action fields for this answer (web.answer)
+            if page_context is not None:         # the screen the app has open now ("" / unknown = none)
+                self.page_context = page_context if page_context in page_reader.PAGES else None
             if getattr(self, "hr", None):
                 self.hr.screen = None
         try:
-            hr_ui = self._hr_screen(question) if depth == 0 else None
+            hr_ui = (self._can_do(question) or self._read_page(question) or self._hr_screen(question)) if depth == 0 else None
+            if hr_ui is not None:                # answered here at once: no hand-over left from an earlier turn
+                self.switch_to = self.switch_question = None
             answer = hr_ui if hr_ui is not None else self._ask_turn(question, show_sql, lang)
             if depth == 0 and hr_ui is None:
                 retried = self._tamil_retry(question, answer, show_sql)
@@ -1909,14 +1944,41 @@ class Secretary:
         if depth == 0:
             self._set_screen(question)
             resolved = self.__dict__.pop("_resolved_question", None)
-            if resolved and self.switch_to and not self.switch_question:
+            if resolved and getattr(self, "switch_to", None) and not getattr(self, "switch_question", None):
                 self.switch_question = resolved      # the other tab gets "Chicken biriyani ku ...", not "athukku ..."
+            answer = L.spoken_tamil(answer)          # every Tamil answer in spoken, colleague-style Tamil
             conversation.remember(self.convo, question, answer)
         return answer
 
     # ---------------------------------------------------------------- mobile app screens (hr_screens.py)
     _PAY_SCREEN_RE = re.compile(r"attendance|atendans|present|absent|varala|salary|salari|selary|sambalam|"
                                 r"அட்டெண்டன்ஸ்|அட்டென்டன்ஸ்|வருகை|வரல|சேலரி|சம்பளம்", re.I)
+
+    def _can_do(self, question: str) -> str | None:
+        """"nee enna pannuva?" = "naa unkitta ennalam kekalam?": the same warm "Naan idhellaam pannuven boss" reply."""
+        if self._busy() or getattr(self, "_media_confirm", None) or not L.CAN_DO_RE.search(question or "") \
+                or len((question or "").split()) > 9:
+            return None
+        lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
+        self.last_lang, self.last_sql, self.last_english = lang, "(help: what I do)", None
+        return L.CAN_DO.get(self.role, L.CAN_DO["secretary"]).get(lang) or L.CAN_DO["secretary"][L.TANGLISH]
+
+    def _read_page(self, question: str) -> str | None:
+        """"idhu enna page?" / "idha read pannu" / "இதை வாசி": the open screen's live data (page_context)."""
+        page = getattr(self, "page_context", None)
+        if not page or self.vendor_id is None or self._busy() or not page_reader.wants_read(question):
+            return None
+        lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
+        try:
+            with self.conn.cursor() as cur:
+                reply = page_reader.read(cur, self.vendor_id, page, lang)
+        except Exception as e:
+            self._log_error(question, e)
+            return None
+        if reply:
+            self.ui = {"screen": page}
+            self.last_lang, self.last_sql, self.last_english = lang, f"(page: {page})", None
+        return reply
 
     def _hr_screen(self, question: str) -> str | None:
         """HR: resume screening and trial calls (with screen / action fields for the app); None = not one of those."""
@@ -1946,7 +2008,7 @@ class Secretary:
             self.ui["screen"] = hr.screen
         elif hr and hr.pending and hr.pending.action == "job_create":
             self.ui["screen"] = "job_post"
-        elif "screen" not in self.ui and self.role in ("hr", "accounting") and not self.switch_to \
+        elif "screen" not in self.ui and self.role in ("hr", "accounting") and not getattr(self, "switch_to", None) \
                 and self._PAY_SCREEN_RE.search(question or "") and not self._busy():
             self.ui["screen"] = "attendance_pay"
 
@@ -2005,7 +2067,7 @@ class Secretary:
         lang = L.TA if L.TAMIL_SCRIPT_RE.search(q) else self._talk_lang(q)
         self.last_lang = lang
         return _t3(lang, "Okay, cancelled. Nothing was created or changed.",
-                   "சரி, ரத்து செய்யப்பட்டது. எதுவும் உருவாக்கப்படவில்லை / மாற்றப்படவில்லை.",
+                   "சரி பாஸ், கேன்சல் பண்ணிட்டேன். எதுவும் கிரியேட் பண்ணல, மாத்தல.",
                    "Sari, cancel pannitten. Edhuvum create/change pannala.")
 
     _HELP_ASK_RE = re.compile(r"\b(help|enna\s+(?:ellam\s+|lam\s+)?kek\w*|what\s+can\s+i\s+ask|enna\s+panna\s+mudiyum)\b|"
@@ -2667,11 +2729,11 @@ class Secretary:
             if escaped:
                 there = L.ROLE_NAMES[sw[1]][escaped]
                 return _t3(escaped, f"Sorry, I misunderstood! Asking your {there} now.",
-                           f"மன்னிக்கவும், தவறாகப் புரிந்துகொண்டேன்! {there} இடம் கேட்கிறேன்.",
+                           f"சாரி பாஸ், தப்பா புரிஞ்சுகிட்டேன்! {there} கிட்ட கேக்குறேன்.",
                            f"Sorry, thappa purinjikitten! {there} kitta kekkuren.")
             return answer
         if escaped and answer:
-            answer = _t3(escaped, "Sorry, I misunderstood!", "மன்னிக்கவும், தவறாகப் புரிந்துகொண்டேன்!",
+            answer = _t3(escaped, "Sorry, I misunderstood!", "சாரி பாஸ், தப்பா புரிஞ்சுகிட்டேன்!",
                          "Sorry, thappa purinjikitten!") + "\n" + answer
         if answer and getattr(self, "hr", None) and not self.hr.pending:
             nudge = self.hr.result_nudge(getattr(self, "last_lang", L.EN))   # finished interviews with no result yet

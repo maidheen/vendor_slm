@@ -809,40 +809,40 @@ _last = threading.local()   # the fixed message most recently produced on this r
 
 # ---------------- the 5 manager roles ----------------
 ROLE_NAMES = {
-    "secretary": {EN: "Personal Secretary", TA: "தனிப்பட்ட செயலாளர்", TANGLISH: "Personal Secretary"},
-    "hr": {EN: "HR Manager", TA: "HR மேலாளர்", TANGLISH: "HR Manager"},
-    "admin": {EN: "Admin Manager", TA: "நிர்வாக மேலாளர்", TANGLISH: "Admin Manager"},
-    "marketing": {EN: "Marketing Manager", TA: "மார்க்கெட்டிங் மேலாளர்", TANGLISH: "Marketing Manager"},
-    "accounting": {EN: "Accounts Manager", TA: "கணக்கு மேலாளர்", TANGLISH: "Accounts Manager"},
+    "secretary": {EN: "Personal Secretary", TA: "பர்சனல் செகரட்டரி", TANGLISH: "Personal Secretary"},
+    "hr": {EN: "HR Manager", TA: "HR மேனேஜர்", TANGLISH: "HR Manager"},
+    "admin": {EN: "Admin Manager", TA: "அட்மின் மேனேஜர்", TANGLISH: "Admin Manager"},
+    "marketing": {EN: "Marketing Manager", TA: "மார்க்கெட்டிங் மேனேஜர்", TANGLISH: "Marketing Manager"},
+    "accounting": {EN: "Accounts Manager", TA: "அக்கவுண்ட்ஸ் மேனேஜர்", TANGLISH: "Accounts Manager"},
 }
 ROLE_TOPICS = {
     "secretary": {EN: "daily summary, shop details, menu, HR, marketing, accounts and admin",
-                  TA: "தினசரி சுருக்கம், கடை விவரம், மெனு, HR, மார்க்கெட்டிங், கணக்கு, நிர்வாகம்",
+                  TA: "டெய்லி சம்மரி, கடை டீடெயில்ஸ், மெனு, HR, மார்க்கெட்டிங், அக்கவுண்ட்ஸ், அட்மின்",
                   TANGLISH: "daily summary, kadai details, menu, HR, marketing, accounts, admin"},
     "hr": {EN: "job posts, recruitment, staff details, attendance and leave",
-           TA: "வேலைப் பதிவுகள், பணியமர்த்தல், ஊழியர் விவரம், வருகை, விடுப்பு",
+           TA: "ஜாப் போஸ்ட், ஆள் எடுக்குறது, ஸ்டாஃப் டீடெயில்ஸ், அட்டென்டன்ஸ், லீவ்",
            TANGLISH: "job posts, recruitment, staff details, attendance, leave"},
     "admin": {EN: "menu updates, store details, verification, plans and customer feedback",
-              TA: "மெனு மாற்றங்கள், கடை விவரம், சரிபார்ப்பு, சந்தா, வாடிக்கையாளர் கருத்துகள்",
+              TA: "மெனு மாத்துறது, கடை டீடெயில்ஸ், வெரிஃபிகேஷன், பிளான், கஸ்டமர் ரிவ்யூஸ்",
               TANGLISH: "menu updates, store details, verification, plans, customer feedback"},
     "marketing": {EN: "AI posters, AI videos, offers, campaign analytics and sales",
-                  TA: "AI போஸ்டர், AI வீடியோ, ஆஃபர்கள், பிரச்சார பகுப்பாய்வு, விற்பனை",
+                  TA: "AI போஸ்டர், AI வீடியோ, ஆஃபர், போஸ்ட் ரிசல்ட், சேல்ஸ்",
                   TANGLISH: "AI poster, AI video, offers, campaign analytics, sales"},
     "accounting": {EN: "billing, dine-in walk-ins, orders, pending payments and salaries",
-                   TA: "பில்லிங், நேரில் வந்தவர்கள், ஆர்டர்கள், நிலுவை கட்டணங்கள், சம்பளம்",
+                   TA: "பில், வாக்-இன், ஆர்டர்ஸ், பெண்டிங் பணம், சம்பளம்",
                    TANGLISH: "billing, dine-in walk-ins, orders, pending bills, salaries"},
 }
 TAB_NAMES = {"secretary": "Personal Secretary", "hr": "HR Manager", "admin": "Admin Manager",
              "marketing": "Marketing Manager", "accounting": "Accounts Manager"}     # labels on the test page tabs
 MSG["wrong_role"] = {
     EN: "That is handled by the {there}; I'm assigning it to them now.",
-    TA: "இது {there}-இன் பணி; நான் அவர்களுக்கு அனுப்புகிறேன்.",
+    TA: "அது {there} பாக்குற வேலை பாஸ், அவங்ககிட்ட அனுப்பிடுறேன்!",
     TANGLISH: "Idhu {there}-oda task; naan avangalukku assign panren.",
 }
 for _role in ROLE_NAMES:
     MSG[f"greeting_{_role}"] = {
         EN: f"Hello! I'm your {ROLE_NAMES[_role][EN]}. How can I help you today?",
-        TA: f"வணக்கம்! நான் உங்கள் {ROLE_NAMES[_role][TA]}. என்ன உதவி வேண்டும் சொல்லுங்கள்?",
+        TA: f"வணக்கம் பாஸ்! நான் உங்க {ROLE_NAMES[_role][TA]}. என்ன வேணும் சொல்லுங்க?",
         TANGLISH: f"Vanakkam! Naan unga {ROLE_NAMES[_role][TANGLISH]}. Enna help venum sollunga?",
     }
 # the HR Manager talks like the app's warm spoken-Tamil voice assistant
@@ -854,52 +854,52 @@ HR_GREETING = {
 MSG["greeting_hr"] = dict(HR_GREETING)
 MSG["that_all"] = {
     EN: "Yes, that's everything I have on that. Anything else you'd like to know?",
-    TA: "ஆமாங்க, அவ்வளவுதான். வேறு ஏதாவது வேண்டுமா?",
+    TA: "ஆமா பாஸ், அவ்ளோ தான். வேற ஏதாவது வேணுமா?",
     TANGLISH: "Aamaa nga, avlo dhaan. Vera edhavathu venuma?",
 }
 MSG["that_all_n"] = {
     EN: "Yes, that's all of them - {n} in total. Anything else you'd like to know?",
-    TA: "ஆமாங்க, மொத்தம் {n} தான். வேறு ஏதாவது வேண்டுமா?",
+    TA: "ஆமா பாஸ், மொத்தம் {n} தான். வேற ஏதாவது வேணுமா?",
     TANGLISH: "Aamaa nga, motham {n} dhaan. Vera edhavathu venuma?",
 }
 
 
 ROLE_EXAMPLES = {   # two sample questions per role, used in refusals and clarifications
-    "secretary": {EN: "\"daily summary\", \"inniku enna nadandhuchu?\"", TA: "\"இன்று என்ன நடந்தது?\", \"தினசரி சுருக்கம்\"",
+    "secretary": {EN: "\"daily summary\", \"inniku enna nadandhuchu?\"", TA: "\"இன்னைக்கு என்ன நடந்துச்சு?\", \"டெய்லி சம்மரி சொல்லு\"",
                   TANGLISH: "\"inniku enna nadandhuchu?\", \"daily summary sollu\""},
-    "hr": {EN: "\"how many staff\", \"who is absent today\"", TA: "\"எத்தனை ஊழியர்கள்\", \"இன்று யார் வரவில்லை\"",
+    "hr": {EN: "\"how many staff\", \"who is absent today\"", TA: "\"ஸ்டாஃப் எத்தனை பேர்\", \"இன்னைக்கு யாரு வரல\"",
            TANGLISH: "\"staff evlo peru\", \"inniku yaaru varala\""},
     "admin": {EN: "\"shop address\", \"inniku enna feedback vandhuchu?\"",
-              TA: "\"கடை முகவரி\", \"இன்று என்ன ஃபீட்பேக் வந்தது?\"",
+              TA: "\"கடை அட்ரஸ் சொல்லு\", \"இன்னைக்கு என்ன ஃபீட்பேக் வந்துச்சு?\"",
               TANGLISH: "\"shop address sollu\", \"inniku enna feedback vandhuchu?\""},
     "marketing": {EN: "\"today's sales\", \"Chicken Biryani ku 20% offer poster podu\"",
-                  TA: "\"இன்று விற்பனை எவ்வளவு\", \"பிரியாணிக்கு 20% ஆஃபர் போஸ்டர் போடு\"",
+                  TA: "\"இன்னைக்கு சேல்ஸ் எவ்ளோ\", \"பிரியாணிக்கு 20% ஆஃபர் போஸ்டர் போடு\"",
                   TANGLISH: "\"inniku sales evlo\", \"Chicken Biryani ku 20% offer poster podu\""},
     "accounting": {EN: "\"pending bills\", \"ethana peru order pottirukkaanga?\"",
-                   TA: "\"நிலுவை பில்கள்\", \"எத்தனை பேர் ஆர்டர் போட்டிருக்காங்க?\"",
+                   TA: "\"பெண்டிங் பில் எவ்ளோ\", \"எத்தனை பேர் ஆர்டர் போட்டிருக்காங்க?\"",
                    TANGLISH: "\"pending bills evlo\", \"ethana peru order pottirukkaanga?\""},
 }
 for _role in ROLE_NAMES:
     MSG[f"refusal_{_role}"] = {
         EN: f"Apologies, I can only help with {ROLE_TOPICS[_role][EN]} as your {ROLE_NAMES[_role][EN]}. "
             f"For example, you can ask {ROLE_EXAMPLES[_role][EN]}.",
-        TA: f"மன்னிக்கவும், உங்கள் {ROLE_NAMES[_role][TA]} ஆக நான் {ROLE_TOPICS[_role][TA]} பற்றி மட்டுமே உதவ "
-            f"முடியும். உதாரணமாக: {ROLE_EXAMPLES[_role][TA]}.",
-        TANGLISH: f"Mannikkavum, unga {ROLE_NAMES[_role][TANGLISH]} ah naan {ROLE_TOPICS[_role][TANGLISH]} pathi "
-                  f"mattum dhaan help panna mudiyum. Udharanam: {ROLE_EXAMPLES[_role][TANGLISH]}.",
+        TA: f"சாரி பாஸ், நான் உங்க {ROLE_NAMES[_role][TA]}, {ROLE_TOPICS[_role][TA]} இதெல்லாம் தான் பாப்பேன். "
+            f"இப்படி கேளுங்க: {ROLE_EXAMPLES[_role][TA]}.",
+        TANGLISH: f"Sorry boss, naan unga {ROLE_NAMES[_role][TANGLISH]}, {ROLE_TOPICS[_role][TANGLISH]} idhellaam "
+                  f"dhaan paappen. Ippadi kelunga: {ROLE_EXAMPLES[_role][TANGLISH]}.",
     }
     MSG[f"clarify_{_role}"] = {
         EN: f"Sorry, I didn't quite get that one. Could you ask it another way? "
             f"For example: {ROLE_EXAMPLES[_role][EN]}.",
-        TA: f"மன்னிக்கவும், எனக்கு சரியாகப் புரியவில்லை. கொஞ்சம் வேறு மாதிரி கேட்க முடியுமா? "
-            f"உதாரணம்: {ROLE_EXAMPLES[_role][TA]}.",
-        TANGLISH: f"Mannikkavum, enakku sariya puriyala. Konjam vera maathiri kekka mudiyuma? "
+        TA: f"அது சரியா புரியல பாஸ், கொஞ்சம் தெளிவா சொல்றீங்களா? "
+            f"இப்படி கேக்கலாம்: {ROLE_EXAMPLES[_role][TA]}.",
+        TANGLISH: f"Adhu sariya puriyala boss, konjam thelivaa solreengala? "
                   f"Udharanam: {ROLE_EXAMPLES[_role][TANGLISH]}.",
     }
     MSG[f"what_else_{_role}"] = {
         EN: f"Sure, there's plenty more! As your {ROLE_NAMES[_role][EN]} I can tell you about "
             f"{ROLE_TOPICS[_role][EN]}. Try {ROLE_EXAMPLES[_role][EN]}.",
-        TA: f"இன்னும் நிறைய இருக்கு! {ROLE_TOPICS[_role][TA]} பற்றி கேளுங்கள். உதாரணம்: {ROLE_EXAMPLES[_role][TA]}.",
+        TA: f"இன்னும் நிறைய இருக்கு பாஸ்! {ROLE_TOPICS[_role][TA]} பத்தி கேளுங்க. இப்படி: {ROLE_EXAMPLES[_role][TA]}.",
         TANGLISH: f"Innum neraya kekkalam nga! {ROLE_TOPICS[_role][TANGLISH]} pathi kelunga. "
                   f"Udharanam: {ROLE_EXAMPLES[_role][TANGLISH]}.",
     }
@@ -927,7 +927,7 @@ ROLE_NAMES["sales"] = ROLE_NAMES["marketing"]
 
 MSG["handoff"] = {
     EN: "That is handled by the {there}. I'm passing your question to them now.",
-    TA: "இது {there} பிரிவைச் சேர்ந்தது. உங்கள் கேள்வியை அவர்களிடம் அனுப்புகிறேன்.",
+    TA: "அது {there} பாக்குற வேலை பாஸ், உங்க கேள்வியை அவங்ககிட்ட அனுப்பிடுறேன்!",
     TANGLISH: "Idhu {there} kitta dhaan irukku. Unga kelviya avanga kitta anuppuren.",
 }
 _HANDOFF = threading.local()                       # the last "ask the X tab" reply made in this thread
@@ -961,3 +961,122 @@ def reset_last() -> None:
 def last_fixed():
     """-> (key, kwargs) if the reply just produced was a hand-written message, else None."""
     return getattr(_last, "value", None)
+
+# ---- "nee enna pannuva?" / "naa unkitta ennalam kekalam?": ONE warm spoken answer per tab (TTS ready, no symbols) ----
+CAN_DO_RE = re.compile(
+    r"\b(?:nee|ne|nii|neenga|you)\s+(?:\w+\s+){0,2}(?:enna|ena|what)\s+(?:pannuva\w*|panuva\w*|seyva\w*|can\s+you\s+do|do\s+you\s+do)\b|"
+    r"\bwhat\s+(?:can|do)\s+you\s+do\b|\bwhat\s+can\s+i\s+ask\b|"
+    r"\b(?:enna\s*(?:ellam|lam|elam)|ennalam|ennellam|ennaellam)\s+(?:\w+\s+){0,2}(?:kek\w*|kekk\w*|kaek\w*)\b|"
+    r"\b(?:unkitta|ungakitta|unga\s+kitta|un\s+kitta)\s+(?:\w+\s+)?(?:enna\s*(?:ellam|lam)|ennalam|ennellam)\b|"
+    r"நீ\s*(?:\S+\s+){0,2}என்ன\s*பண்ணுவ\S*|நீங்க\s*என்ன\s*பண்ணுவீங்க\S*|"
+    r"(?:என்னெல்லாம்|என்னவெல்லாம்|என்ன\s*எல்லாம்)\s*கேட்க\S*", re.I)
+CAN_DO = {
+    "secretary": {
+        TA: "நான் இதெல்லாம் பண்ணுவேன் பாஸ் — உங்க கடையோட எல்லா விஷயமும் நான் பாப்பேன். இன்னைக்கு சேல்ஸ், பெண்டிங் பில், ஸ்டாஃப் வந்தாங்களா, மெனு, ஆஃபர், போஸ்டர், வீடியோ எல்லாம் கேளுங்க. எது வேணும்னாலும் சொல்லுங்க, உடனே பாத்து சொல்றேன்!",
+        TANGLISH: "Naan idhellaam pannuven boss — unga kadaiyoda ella vishayamum naan paappen. Inniku sales, pending bill, staff vandhaangala, menu, offer, poster, video ellaam kelunga. Edhu venumnaalum sollunga, udane paathu solren!",
+        EN: "Here's what I do, boss — I look after your whole shop. Ask me about today's sales, pending bills, staff attendance, the menu, offers, posters and videos. Just say what you need and I'll check it right away!"},
+    "hr": {
+        TA: "நான் இதெல்லாம் பண்ணுவேன் பாஸ் — வேலைக்கு ஆள் எடுக்க ஜாப் போஸ்ட் போடுவேன், அப்ளை பண்ணவங்க ரெஸ்யூம் பாப்பேன், ஷார்ட்லிஸ்ட் ஆனவங்களுக்கு ட்ரையல் கால் பண்ணுவேன், ஸ்டாஃப் அட்டென்டன்ஸ், லீவ் எல்லாம் பாத்துக்குவேன். என்ன வேணும் சொல்லுங்க!",
+        TANGLISH: "Naan idhellaam pannuven boss — velaikku aal edukka job post poduven, apply pannavanga resume paappen, shortlist aanavangalukku trial call pannuven, staff attendance, leave ellaam paathukkuven. Enna venum sollunga!",
+        EN: "Here's what I do, boss — I put up job posts, check applicants' resumes, set up trial calls for shortlisted people, and look after staff attendance and leave. Tell me what you need!"},
+    "admin": {
+        TA: "நான் இதெல்லாம் பண்ணுவேன் பாஸ் — மெனு அப்டேட், கடை அட்ரஸ், டைமிங், வெரிஃபிகேஷன், பிளான், கஸ்டமர் ரிவ்யூஸ் எல்லாம் நான் பாத்துக்குவேன். என்ன மாத்தணும் சொல்லுங்க!",
+        TANGLISH: "Naan idhellaam pannuven boss — menu update, kadai address, timing, verification, plan, customer reviews ellaam naan paathukkuven. Enna maathanum sollunga!",
+        EN: "Here's what I do, boss — menu updates, your shop address and timings, verification, your plan and customer reviews. Tell me what to change!"},
+    "marketing": {
+        TA: "நான் இதெல்லாம் பண்ணுவேன் பாஸ் — ஆஃபர் போஸ்டர், ஆஃபர் வீடியோ, ஆப் ஆஃபர் போடுவேன், சேல்ஸ் எப்படி போகுது, எந்த டிஷ் நல்லா விக்குது, போஸ்ட் ஷேர் எல்லாம் சொல்லுவேன். எந்த டிஷ்க்கு ஆஃபர் போடலாம் சொல்லுங்க!",
+        TANGLISH: "Naan idhellaam pannuven boss — offer poster, offer video, app offer poduven, sales eppadi pogudhu, endha dish nalla vikkudhu, post share ellaam solluven. Endha dish ku offer podalaam sollunga!",
+        EN: "Here's what I do, boss — offer posters, offer videos and app offers, plus how sales are going, which dishes sell best and how your posts are shared. Tell me which dish to promote!"},
+    "accounting": {
+        TA: "நான் இதெல்லாம் பண்ணுவேன் பாஸ் — பில், பெண்டிங் பணம், கேஷ், UPI, ஆர்டர்ஸ், வாக்-இன், ஸ்டாஃப் சம்பளம் எல்லாம் கணக்கு பாத்து சொல்லுவேன். என்ன பாக்கணும் சொல்லுங்க!",
+        TANGLISH: "Naan idhellaam pannuven boss — bill, pending panam, cash, UPI, orders, walk-in, staff salary ellaam kanakku paathu solluven. Enna paakkanum sollunga!",
+        EN: "Here's what I do, boss — bills, pending money, cash and UPI, orders, walk-ins and staff salaries. Tell me what to check!"},
+}
+CAN_DO["sales"] = CAN_DO["marketing"]
+
+
+# ---- spoken, colleague-style Tamil (TTS ready): replaces the bookish written forms above ----
+_SPOKEN_TA = {
+    "greeting": "வணக்கம் பாஸ்! நான் உங்க பிசினஸ் அசிஸ்டன்ட். என்ன வேணும் சொல்லுங்க?",
+    "refusal": "சாரி பாஸ், உங்க கடை விஷயம் மட்டும் தான் நான் பாப்பேன். என்ன வேணும் சொல்லுங்க?",
+    "no_access": "சாரி பாஸ், இப்போ உங்க டேட்டா எடுக்க முடியல. கொஞ்ச நேரம் கழிச்சு கேளுங்க.",
+    "rephrase": "அது சரியா புரியல பாஸ், கொஞ்சம் தெளிவா சொல்றீங்களா?",
+    "no_previous": "திரும்ப சொல்ல இன்னும் எதுவும் பேசல பாஸ். என்ன வேணும் கேளுங்க.",
+    "read_only": "உங்க {topic} டீடெயில்ஸ் காட்ட முடியும் பாஸ், ஆனா இங்க மாத்த முடியாது. சேர்க்க, மாத்த, நீக்க Ziddu ஆப் யூஸ் பண்ணுங்க.",
+    "thanks": "தேங்க்ஸ் பாஸ்! எப்போ என்ன வேணும்னாலும் கேளுங்க, நான் இருக்கேன்.",
+    "anything_else": "சரி பாஸ்! வேற ஏதாவது வேணுமா?",
+    "bye": "தேங்க்ஸ் பாஸ்! இன்னைக்கு வியாபாரம் சூப்பரா போகட்டும், அப்புறம் பேசலாம்!",
+    "need_vendor": "மெனு மாத்த வெண்டரா லாகின் பண்ணிருக்கணும் பாஸ்.",
+    "ask_name": "என்ன டிஷ் சேர்க்கணும் பாஸ்? பேர் சொல்லுங்க.",
+    "ask_price": "{name} விலை எவ்ளோ பாஸ் (ரூபாய்ல)?",
+    "ask_category": "{name} எந்த கேட்டகரில சேர்க்கணும் பாஸ்? உங்க கேட்டகரி: {cats}. புது கேட்டகரி பேரும் சொல்லலாம்.",
+    "ask_which_item": "எந்த டிஷ் {verb} பாஸ்?",
+    "ask_change": "{name}-ல என்ன மாத்தணும் பாஸ்? விலை, பேர், டிஸ்க்ரிப்ஷன், கேட்டகரி, இல்ல ஸ்டாக் இருக்கா இல்லையா?",
+    "ask_new_price": "{name}-க்கு புது விலை எவ்ளோ வைக்கலாம் பாஸ்?",
+    "ask_new_name": "{name}-க்கு புது பேர் என்ன பாஸ்?",
+    "ask_new_category": "{name} எந்த கேட்டகரிக்கு மாத்தணும் பாஸ்? ({cats})",
+    "ask_new_description": "{name}-க்கு புது டிஸ்க்ரிப்ஷன் என்ன பாஸ்?",
+    "ask_new_available": "{name} ஸ்டாக் இருக்கா, இல்லையா பாஸ்?",
+    "not_found": "உங்க மெனுல '{name}' இல்ல பாஸ்.{similar}",
+    "similar": " இதுல ஏதாவதா: {items}?",
+    "pick": "நிறைய டிஷ் மேட்ச் ஆகுது பாஸ். நம்பர் சொல்லுங்க:\n{items}",
+    "bad_price": "சரியான விலை ரூபாய்ல சொல்லுங்க பாஸ், உதாரணமா 120.",
+    "confirm_add": "'{name}'-ஐ {price} ரூபாய்க்கு '{category}' கேட்டகரில சேர்க்கவா பாஸ்{newcat}{extra}? (ஆமா / வேண்டாம்)",
+    "newcat": " (புது கேட்டகரி உருவாகும்)",
+    "confirm_edit": "'{name}'-ல இப்படி மாத்தவா பாஸ்: {changes}? (ஆமா / வேண்டாம்)",
+    "confirm_remove": "'{name}' ({price} ரூபாய்) மெனுல இருந்து முழுசா எடுத்துடவா பாஸ்? (ஆமா / வேண்டாம்)",
+    "done_add": "சூப்பர் பாஸ், பண்ணிட்டேன்! '{name}' {price} ரூபாய்க்கு மெனுல சேர்ந்துடுச்சு.",
+    "done_edit": "சூப்பர் பாஸ், பண்ணிட்டேன்! '{name}' மாத்தியாச்சு: {changes}.",
+    "done_remove": "சூப்பர் பாஸ், பண்ணிட்டேன்! '{name}' மெனுல இருந்து எடுத்தாச்சு.",
+    "cancelled": "சரி பாஸ், எதுவும் மாத்தல.",
+    "yes_no": "பண்ணணும்னா 'ஆமா', வேண்டாம்னா 'வேண்டாம்' னு சொல்லுங்க பாஸ்.",
+    "write_failed": "சாரி பாஸ், சேவ் பண்ண முடியல. எதுவும் மாறல.",
+    "nothing_to_change": "என்ன மாத்தணும்னு புரியல பாஸ். புது விலை, பேர், டிஸ்க்ரிப்ஷன், கேட்டகரி, இல்ல ஸ்டாக் சொல்லுங்க.",
+}
+for _k, _v in _SPOKEN_TA.items():
+    if _k in MSG:
+        MSG[_k][TA] = _v
+_SPOKEN_TG = {
+    "rephrase": "Adhu sariya puriyala boss, konjam thelivaa solreengala?",
+    "no_access": "Sorry boss, ippo unga data edukka mudiyala. Konja neram kazhichu kelunga.",
+    "cancelled": "Sari boss, edhuvum maathala.",
+    "write_failed": "Sorry boss, save panna mudiyala. Edhuvum maaralai.",
+}
+for _k, _v in _SPOKEN_TG.items():
+    if _k in MSG:
+        MSG[_k][TANGLISH] = _v
+
+
+# ---- every Tamil answer goes out in spoken form: bookish written endings -> how a colleague says them ----
+_SPOKEN_WORDS = [
+    (r"கீழே\s*கொடுக்கப்பட்டுள்ளது", "கீழ இருக்கு"), (r"கொடுக்கப்பட்டுள்ளது", "இருக்கு"),
+    (r"தற்போது\s*எந்த\s*பதிவும்\s*இல்லை\.?", "இன்னைக்கு இன்னும் எதுவும் ஆகல பாஸ்!"),
+    (r"நிறைவேற்றப்பட்டது", "சூப்பர் பாஸ், பண்ணிட்டேன்!"),
+    (r"மன்னிக்கவும்,\s*எனக்கு\s*சரியாகப்\s*புரியவில்லை\.?", "அது சரியா புரியல பாஸ், கொஞ்சம் தெளிவா சொல்றீங்களா?"),
+    (r"மன்னிக்கவும்,\s*", "சாரி பாஸ், "), (r"மன்னிக்கவும்", "சாரி பாஸ்"), (r"தயவுசெய்து\s*", ""),
+    (r"செய்யப்பட்டது", "பண்ணியாச்சு"), (r"செய்யப்படவில்லை", "பண்ணல"), (r"மாற்றப்படவில்லை", "மாத்தல"),
+    (r"முடியவில்லை", "முடியல"), (r"புரியவில்லை", "புரியல"), (r"தெரியவில்லை", "தெரியல"), (r"வரவில்லை", "வரல"),
+    (r"இருக்கின்றனர்|உள்ளனர்", "இருக்காங்க"), (r"வந்திருந்தனர்", "வந்திருந்தாங்க"), (r"வந்தனர்", "வந்தாங்க"),
+    (r"பதிவாகவில்லை", "போடல"), (r"உங்களிடம்", "உங்ககிட்ட"), (r"ஆனால்(?=[\s,])", "ஆனா"), (r"இன்றைய", "இன்னைக்கு"),
+    (r"நிலுவை", "பெண்டிங்"), (r"நேரில்\s*வந்தவர்கள்", "வாக்-இன்"), (r"ஊழியர்கள்", "ஸ்டாஃப்"), (r"ஊழியர்", "ஸ்டாஃப்"),
+    (r"(\d)\s*விற்பனை(?=\s*[.,!)]|$)", r"\1 வித்துருக்கு"), (r"விற்பனையை", "சேல்ஸை"), (r"விற்பனை", "சேல்ஸ்"),
+    (r"இருக்கிறார்களா", "இருக்காங்களா"), (r"பதிவு\s*செய்யட்டுமா", "போடட்டுமா"), (r"பதிவு\s*செய்துவிட்டு", "போட்டுட்டு"),
+    (r"மீண்டும்", "திரும்ப"), (r"அதனால்(?=\s)", "அதனால"), (r"\s*என்று(?=\s)", "னு"), (r"பக்கத்தில்", "பேஜ்ல"),
+    (r"ஆப்பில்", "ஆப்ல"), (r"இல்லை(?=\s*[(.,!]|$)", "இல்ல"), (r"அதிகம்\s*விற்ற\s*உணவு", "அதிகம் வித்த டிஷ்"), (r"பட்டியலைக்|பட்டியலை", "லிஸ்ட்"), (r"பட்டியல்", "லிஸ்ட்"), (r"விடுப்பில்", "லீவ்ல"),
+    (r"விடுப்பு", "லீவ்"), (r"வருகை", "அட்டென்டன்ஸ்"), (r"கடைசியாக", "கடைசியா"), (r"இதுவரை", "இதுவரைக்கும்"),
+    (r"உள்ளன", "இருக்கு"), (r"உள்ளது", "இருக்கு"), (r"தற்போது", "இப்போ"),
+    (r"அனுப்புகிறேன்", "அனுப்பிடுறேன்"), (r"சொல்லுங்கள்", "சொல்லுங்க"), (r"கேளுங்கள்", "கேளுங்க"),
+    (r"பாருங்கள்", "பாருங்க"), (r"வேண்டுமா", "வேணுமா"), (r"வேண்டும்", "வேணும்"), (r"வேறு\s", "வேற "),
+    (r"உங்கள்\s", "உங்க "), (r"(?<!\S)இன்று(?=[\s:,.?!]|$)", "இன்னைக்கு"), (r"(?<!\S)நேற்று(?=[\s:,.?!]|$)", "நேத்து"),
+    (r"எவ்வளவு", "எவ்ளோ"), (r"மேலாளர்", "மேனேஜர்"),
+]
+_SPOKEN_RX = [(re.compile(a), b) for a, b in _SPOKEN_WORDS]
+
+
+def spoken_tamil(text: str) -> str:
+    """Tamil-script answer -> natural spoken Tamil (TTS reads it like a person, not a textbook)."""
+    if not text or not TAMIL_SCRIPT_RE.search(text):
+        return text
+    for rx, to in _SPOKEN_RX:
+        text = rx.sub(to, text)
+    return text

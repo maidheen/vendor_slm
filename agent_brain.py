@@ -527,3 +527,60 @@ def answer(question: str, lang: str, role: str, role_name: str, shop: str, cur, 
     if not data and names != allowed:
         data = run_tools(cur, cols, allowed)
     return reply(question, lang, role_name, shop, data, convo, chat, dishes) if data else None
+
+
+SEMANTIC_INTENTS = {
+    "help", "daily_summary", "priority_plan", "risk_radar", "bills_sales", "walkin",
+    "online_orders", "pending_bills", "bill_priority", "expenses_summary", "staff_list",
+    "absent_today", "salary_breakdown", "leave_mark", "leave_cancel", "job_create",
+    "menu_list", "menu_price", "menu_add", "menu_stock_toggle", "feedback_list",
+    "feedback_reply", "offers_list", "offer_create", "offer_poster", "offer_video",
+    "campaign_analytics", "out_of_domain", "unknown",
+}
+
+
+def semantic_parse(question: str, role: str, convo: list, chat_fn, model: str | None = None) -> dict | None:
+    """7B Semantic Intent & Slot Parser: classify casual Tamil/Tanglish/English speech into a verified intent + slots."""
+    if not (question or "").strip():
+        return None
+    recent = "\n".join(f"User: {q}\nAssistant: {a[:140]}" for q, a in (convo or [])[-3:])
+    prompt = (
+        "You are a fast semantic intent & slot classifier for a restaurant/shop vendor assistant.\n"
+        f"Active tab role: {role}\n"
+        "Supported intents: help, daily_summary, priority_plan, risk_radar, bills_sales, walkin, "
+        "online_orders, pending_bills, bill_priority, expenses_summary, staff_list, absent_today, "
+        "salary_breakdown, leave_mark, leave_cancel, job_create, menu_list, menu_price, menu_add, "
+        "menu_stock_toggle, feedback_list, feedback_reply, offers_list, offer_create, offer_poster, "
+        "offer_video, campaign_analytics, out_of_domain, unknown.\n"
+        "Output ONLY valid JSON with keys: "
+        '{"intent":"...", "dish":null, "staff_name":null, "amount":null, "discount_pct":null, '
+        '"duration":null, "media_type":null, "target_role":null, "available":null}.\n'
+        "Use target_role in (secretary, hr, admin, marketing, accounting) only when intent is out_of_domain. "
+        "For chit-chat/off-topic (jokes, weather, coding), output intent='unknown'."
+    )
+    user_msg = (f"Recent turns:\n{recent}\n\n" if recent else "") + f"Message: {question}"
+    try:
+        raw = chat_fn([{"role": "system", "content": prompt}, {"role": "user", "content": user_msg}],
+                      0.0, fmt="json", model=model or C.MODEL)
+    except Exception:
+        return None
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        m = re.search(r"\{.*\}", str(raw), re.S)
+        if not m:
+            return None
+        try:
+            data = json.loads(m.group(0))
+        except ValueError:
+            return None
+    if not isinstance(data, dict):
+        return None
+    intent = str(data.get("intent") or "").strip().lower()
+    if intent not in SEMANTIC_INTENTS or intent == "unknown":
+        return None
+    data["intent"] = intent
+    return data
+

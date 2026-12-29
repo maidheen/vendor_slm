@@ -1887,6 +1887,7 @@ class Secretary:
                     answer = self._understand(question, answer)
                 else:
                     answer = retried
+                answer = self._semantic_on_miss(question, answer)
                 answer = self._brain_on_miss(question, answer)
                 answer = self._short_follow_up_miss(question, answer)
         finally:
@@ -2168,6 +2169,80 @@ class Secretary:
                                     "விற்பனையை அதிகரிக்க முக்கிய உணவுக்கு ஒரு ஆஃபர் போஸ்டர் போடலாமா? (ஆம் / இல்லை)",
                                     "Sales-ah boost panna top dish-ku oru offer poster podalama? (Yes / No)")
         return out
+
+    def _semantic_on_miss(self, question: str, answer: str) -> str:
+        """7B Semantic Intent & Slot fallback before 'Sorry, puriyala': classify casual Tamil/Tanglish and route
+        into verified DB handlers/editors."""
+        if getattr(self, "_in_semantic", False) or self.__dict__.get("_had_error"):
+            return answer
+        if self._busy() or getattr(self, "switch_to", None) or not self._missed_text(answer) or self.vendor_id is None \
+                or os.getenv("SLM_SEMANTIC_FALLBACK", "1") == "0" or not model_online():
+            return answer
+        if any(L.msg(f"refusal_{self.role}", lg).split(".")[0][:40] in answer for lg in (L.EN, L.TA, L.TANGLISH)):
+            return answer
+        parsed = agent_brain.semantic_parse(question, self.role, self.convo, chat, model=C.MODEL)
+        if not parsed:
+            return answer
+        intent = parsed["intent"]
+        lang = L.TA if L.TAMIL_SCRIPT_RE.search(question or "") else self._talk_lang(question)
+        dish = (parsed.get("dish") or "").strip()
+        staff = (parsed.get("staff_name") or "").strip()
+        amt = parsed.get("amount")
+        pct = parsed.get("discount_pct")
+        dur = (parsed.get("duration") or "").strip()
+        avail = parsed.get("available")
+        target_role = (parsed.get("target_role") or "").strip().lower()
+        if intent == "out_of_domain":
+            if target_role in C.ROLES and target_role != self.role:
+                self.last_lang = lang
+                self.switch_to = target_role
+                return L.wrong_role(self.role, target_role, lang)
+            return answer
+        if intent == "help":
+            self.last_lang = lang
+            return H.help_text(lang, self.role)
+        offer_val = f"{pct}% " if pct else (f"Rs.{amt} " if amt else "")
+        cmd_map = {
+            "daily_summary": "daily summary",
+            "priority_plan": "inniku enna pannalam?",
+            "risk_radar": "risk check pannu",
+            "bills_sales": "inniku sales evlo?",
+            "walkin": "walkin evlo?",
+            "online_orders": "online orders evlo?",
+            "pending_bills": "pending bills list kaattu",
+            "bill_priority": "bill priority sollu",
+            "expenses_summary": "expenses enna?",
+            "staff_list": "staff list kaattu",
+            "absent_today": "inniku yaaru varala?",
+            "salary_breakdown": f"{staff} salary calculation sollu" if staff else "net salary evlo?",
+            "leave_mark": f"{staff} ku leave podu" if staff else "leave podu",
+            "leave_cancel": f"{staff} leave cancel pannu" if staff else "leave cancel pannu",
+            "job_create": "job post podu",
+            "menu_list": "menu dishes list kaattu",
+            "menu_price": f"{dish} price enna?" if dish else "menu dishes list kaattu",
+            "menu_add": f"{dish} add pannu {amt or ''}".strip() if dish else "dish add pannu",
+            "menu_stock_toggle": f"{dish} {'ready' if avail is True else 'sold out'}" if dish else "out of stock dishes kaattu",
+            "feedback_list": "customer reviews list kaattu",
+            "feedback_reply": "feedback reply suggest pannu",
+            "offers_list": "active offers list kaattu",
+            "offer_create": f"{dish} {offer_val}{dur} offer podu".strip(),
+            "offer_poster": f"{dish} {offer_val}offer poster podu".strip(),
+            "offer_video": f"{dish} {offer_val}offer video podu".strip(),
+            "campaign_analytics": "campaign analytics",
+        }
+        cmd = cmd_map.get(intent)
+        if not cmd:
+            return answer
+        self._in_semantic = True
+        try:
+            got = self._ask_turn(cmd, show_sql=False, lang=lang)
+        except Exception:
+            return answer
+        finally:
+            self._in_semantic = False
+        if got and (not self._missed_text(got) or self.switch_to):
+            return got
+        return answer
 
     def _brain_on_miss(self, question: str, answer: str) -> str:
         """The rules said "didn't get it" to a question with this tab's own words: one try with the agent brain."""

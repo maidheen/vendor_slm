@@ -731,6 +731,41 @@ class TestDemoSentences(unittest.TestCase):
         self.assertEqual(r_adm.get("switch_to"), "admin")
         self.assertRegex(r_adm.get("handoff_answer") or "", r"Rs\.\d")
 
+    def test_7b_semantic_intent_and_slot_fallback(self):
+        import json
+        import agent_brain as AB
+        import secretary as sec_mod
+        from unittest.mock import patch
+
+        # 1. semantic_parse handles clean JSON, fenced JSON, and unknown
+        p1 = AB.semantic_parse("katta vendiya periya bill edhu boss?", "accounting", [],
+                               lambda *a, **kw: json.dumps({"intent": "bill_priority", "dish": None, "staff_name": None}))
+        self.assertEqual(p1["intent"], "bill_priority")
+
+        p2 = AB.semantic_parse("mutton biriyani ku nalla promotion pic onnu ready pannu", "marketing", [],
+                               lambda *a, **kw: "```json\n{\"intent\": \"offer_poster\", \"dish\": \"Mutton Biryani\", \"discount_pct\": 15}\n```")
+        self.assertEqual(p2["intent"], "offer_poster")
+        self.assertEqual(p2["dish"], "Mutton Biryani")
+
+        p3 = AB.semantic_parse("tell me a funny joke", "secretary", [],
+                               lambda *a, **kw: json.dumps({"intent": "unknown"}))
+        self.assertIsNone(p3)
+
+        # 2. End-to-end _semantic_on_miss routes casual phrasing into verified DB handlers
+        acc = self.S(2, "accounting")
+        with patch.object(sec_mod, "model_online", return_value=True), \
+             patch.object(AB, "semantic_parse", return_value={"intent": "bill_priority"}):
+            ans = acc._semantic_on_miss("katta vendiya periya bill edhu boss?", sec_mod.L.msg("clarify_accounting", "tanglish"))
+        self.assertRegex(ans, r"Pending Bills|Priority|Bill #|No pending bills")
+
+        # 3. out_of_domain semantic fallback sets switch_to cleanly
+        mkt = self.S(2, "marketing")
+        with patch.object(sec_mod, "model_online", return_value=True), \
+             patch.object(AB, "semantic_parse", return_value={"intent": "out_of_domain", "target_role": "admin"}):
+            ans_ood = mkt._semantic_on_miss("namma kadai location enga irukku nu kelvi?", sec_mod.L.msg("clarify_marketing", "tanglish"))
+        self.assertEqual(mkt.switch_to, "admin")
+        self.assertIn("Admin Manager", ans_ood)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -60,12 +60,12 @@ HIRE = re.compile(r"\b(hire|hiring|select|eduk\w*|edu|appoint\w*)\b|வேலை
 ADD = re.compile(r"\b(add|seru|serungal?|serkk?\w*|serthu\w*|sethudu|sethunga|sethuvidu|sethuru|join\s+pann\w*)\b|சேர்", re.I)
 LAYOFF = re.compile(r"\b(lay\s*of+\w*|laof+\w*|leyoff\w*|fire|thookk?\w*|velaiya\s+vittu\w*|anupp\w*)\b|நீக்கு", re.I)
 JOB = re.compile(r"\b(job\w*|vacanc\w*|post\w*|velai)\b|வேலை", re.I)
-JOB_NEW = re.compile(r"\b(new|pudhu|puthu|puthiya|pudhiya|create\w*|podu|poda\w*|podu\w*|potu\w*|podunga|add|venum|vendum)\b|புதிய", re.I)
+JOB_NEW = re.compile(r"\b(new|pudhu|puthu|puthiya|pudhiya|create\w*|podu|poda\w*|podu\w*|potu\w*|podunga|add|venum|vendum|ready)\b|புதிய", re.I)
 JOB_STOP = {"enakku", "enaku", "oru", "a", "an", "the", "new", "pudhu", "puthu", "puthiya", "pudhiya", "create", "podanum", "podu",
             "please", "pls", "job", "jobs", "post", "posts", "vacancy", "velai", "ku", "kku", "ah", "la", "add", "pannu", "pannanum",
             "venum", "vendum", "i", "want", "to", "need", "open", "for", "our", "my", "shop", "hotel", "naan", "nan", "namma", "oru",
             "ippo", "bro", "sir", "konjam", "podunga", "poda", "potu", "kaga", "kaaga"}
-LEAVE = re.compile(r"\b(leave|leav|leeve|leve|lieve|vidumurai|vidupp?u)\b|லீவு|விடுப்பு|விடுமுறை", re.I)
+LEAVE = re.compile(r"\b(leave|leav|leeve|leve|lieve|vidumurai|vidupp?u)\b|லீவ்|லீவு|விடுப்பு|விடுமுறை", re.I)
 TODAY = re.compile(r"\b(today|inniku|innaiku|indru|inaiku|innikku|ippo)\b|இன்று|இன்னைக்கு", re.I)
 REASON = re.compile(r"(?:reason|kaaranam|karanam|because|coz|bcz|due\s+to)\s*[:\-]?\s*(.+)$", re.I)
 REASON_WORDS = re.compile(r"\b(fever|sick\w*|udambu\s+\w+|kaichal|function|marriage|kalyanam|emergency|personal|hospital|"

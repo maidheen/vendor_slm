@@ -71,7 +71,7 @@ _STOCK_STATEMENT = re.compile(
     r"\s*(.+?)\s+(?:is\s+|ah\s+|now\s+|ippo\s+|inniku\s+)?"
     r"((out\s+of\s+stock|stock\s+(?:la\s+)?illa|unavailable|not\s+available|sold\s+out|finished|illa|mudinjiduchu|"
     r"mudinjiruchu|mudinjidichu|theernthuduchu|theerndhuduchu|kaali|kaali\s+aagiduchu)|"
-    r"(back\s+in\s+stock|available\s+now|now\s+available|marupadi\s+irukku|vandhuduchu|stock\s+vandhuduchu|"
+    r"(back\s+in\s+stock|available\s+now|now\s+available|marupadi\s+irukku|vandhuduchu|vandhuruchu|stock\s+vandhuduchu|"
     r"ready|ready\s+aagiduchu|stock\s+irukku|available|in\s+stock))\s*[.!]*\s*",
     re.I)
 
@@ -894,10 +894,11 @@ class MenuEditor:
                                 col, val = "menu_category_id", self._category_id(cur, val)
                             sets.append(f"`{col}`=%s")
                             vals.append(val)
-                        cur.execute(f"UPDATE menu_items SET {', '.join(sets)} WHERE id=%s AND vendor_id=%s",
-                                    (*vals, d["target"]["id"], v))
+                        if sets:
+                            cur.execute(f"UPDATE menu_items SET {', '.join(sets)} WHERE id=%s AND vendor_id=%s",
+                                        (*vals, d["target"]["id"], v))
                         done = msg("done_edit", lang, name=d["target"]["product_name"],
-                                   changes="; ".join(c[2] for c in changes))
+                                   changes="; ".join(c[2] for c in changes) if changes else "updated")
                 conn.commit()
             # the dish just worked on, for a later "video create pannu" with no dish (a removed dish is not offered)
             self.last_dish = None if p.action == "remove" else (

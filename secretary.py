@@ -1605,7 +1605,7 @@ class Secretary:
                 if self.role == "marketing" and isinstance(sql, tuple) and sql[1] in ("staff_person", "salary_breakdown", "salary_due"):
                     return "reply", L.wrong_role(self.role, "hr", lang)
                 if isinstance(sql, tuple) and sql[1] in NAME_HANDLERS:
-                    if sql[1] == "staff_person" and (intents.LEAVE.search(text) or intents.ATTENDANCE.search(text)) and not intents.REVIEWS.search(text):
+                    if self.role != "hr" and sql[1] == "staff_person" and (intents.LEAVE.search(text) or intents.ATTENDANCE.search(text)) and not intents.REVIEWS.search(text):
                         return "reply", L.wrong_role(self.role, "hr", lang)
                     if sql[1] == "dish_price" and re.search(r"\b(price|vilai|rate|cost)\b|விலை|ரேட்", text, re.I):
                         return "reply", L.wrong_role(self.role, "admin", lang)
@@ -1935,10 +1935,7 @@ class Secretary:
         q = (question or "").strip()
         mf = getattr(self, "media_flow", None)
         if re.search(r"\b(?:vera|another|different|change|maath\w*)\s+(?:offer|discount)\b|வேற\s*ஆஃபர்", q, re.I) \
-                and (mf and mf.pending or getattr(self, "_last_media_dish", None) or (getattr(self, "ctx", None) or {}).get("dish")):
-            return None
-        if re.search(r"\b(?:vera|another|different|change|maath\w*)\s+(?:offer|discount)\b|வேற\s*ஆஃபர்", q, re.I) \
-                and (mf and mf.pending or getattr(self, "_last_media_dish", None) or (getattr(self, "ctx", None) or {}).get("dish")):
+                and (self.role in C.MEDIA_ROLES or (mf and mf.pending) or getattr(self, "_last_media_dish", None) or (getattr(self, "ctx", None) or {}).get("dish")):
             return None
         if self.hr and self.hr.pending and (self.hr.pending.data or {}).get("queue"):
             return None                      # multi-person HR queue: "venam" drops only the current person
@@ -2141,6 +2138,9 @@ class Secretary:
             return False
         if self.role in C.MEDIA_ROLES and self._IDEA_ASK.search(question or ""):
             return False                         # offer ideas come from offer_ideas, with a Yes / No
+        m = intents.match(question or "", question or "")
+        if isinstance(m, tuple) and m[1] in ("daily_summary", "priority_plan", "risk_radar", "help"):
+            return False
         return bool(agent_brain.WHY_RE.search(question or "") or agent_brain.OPEN_RE.search(question or "")) \
             and model_online()
 
@@ -3580,6 +3580,10 @@ class Secretary:
                     if self.role == "hr" else _t3(lg, "Sure - what would you like? I can show the details; changes are made in the Ziddu app.",
                                                   "சரி - என்ன வேணும்? விவரம் காட்டுவேன்; மாத்தம் Ziddu ஆப்-ல பண்ணலாம்.",
                                                   "Sari boss - enna venum? Details kaattuven; maatham Ziddu app la pannalaam.")
+            if self.vendor_id is not None and self.role != "secretary":
+                guess = intents.guess_role(question + " " + english)
+                if guess and guess != self.role:
+                    return L.wrong_role(self.role, guess, lang)
             return L.msg("only_menu_changes", lang) if self.role in C.MENU_EDIT_ROLES or self.vendor_id is None else L.read_only(self.role, lang)
 
         # shop profile (address, timings, name, category, status): answered straight from the vendor record

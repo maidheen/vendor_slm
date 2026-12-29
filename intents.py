@@ -574,9 +574,10 @@ HELP = _rx(r"\b(help|what\s+(?:questions?\s+)?can\s+(?:i|you)\s+ask|what (all )?
            r"enna ellam kek\w*|enna lam kek\w*|ennalam kek\w*|enna enna kek\w*|enna kekkalam|enna panna mudiyum|enna ellam panna mudiyum|"
            r"nee enna pannuv\w*|unnala enna panna mudiyum|"
            r"enna help pannuva|enna (ellam |lam )?theriyum|enna therinjukkalam|options|features|"
+           r"(?:unkitta|un\s*kitta|onkitta)\s+(?:naa\s+|naan\s+)?.*(?:vishayam|kelvi|question|enna).*(?:kettukalam|kekalam|kekka|ketka|mudiyum)|"
            r"(enna|edhu|ethu|what|which)\s+(\w+\s+)?(q\w*st\w*n\w*|kelvi\w*)|kek\w*\s+mudiyum\w*|kekk?a\s+mudiyum|kek[ea]*l[ae]*m\w*)\b|"
            r"என்ன\s*(?:வெல்லாம்|எல்லாம்|என்ன|லாம்)?\s*(?:கேட்க|கேக்க)\S*|என்னெல்லாம்\s*(?:கேட்க|கேக்க)\S*|உதவி|கேள்விகள்\S*\s*.*(?:கேட்க|கேக்க)\S*|"
-           r"உன்கிட்ட\s*என்னென்ன\b|நீ\s*என்ன\s*(?:வெல்லாம்|எல்லாம்)?\s*(?:பண்ணுவ|செய்வ|பண்ண\s*முடியும்)|பண்ண\s*முடியும்")
+           r"உன்கிட்ட\s*(?:நான்\s*)?(?:என்னென்ன|என்ன\s*என்ன|விஷயம்).*(?:கேட்க|கேக்க)?|உன்கிட்ட\s*என்னென்ன\b|நீ\s*என்ன\s*(?:வெல்லாம்|எல்லாம்)?\s*(?:பண்ணுவ|செய்வ|பண்ண\s*முடியும்)|பண்ண\s*முடியும்")
 # clearly off-topic: refused at once, never sent to the model (the model is not consistent about these)
 OFF_TOPIC = _rx(r"\b(poem|poetry|kavithai|kavidhai|joke|jokes|story|kadhai|kathai|song|paattu|paatu|movie|movies|"
                 r"padam|cricket|ipl|match score|football|weather|mazhai|news|politics|election|horoscope|"
@@ -696,7 +697,7 @@ SHORT_LIST = re.compile(r"\s*(?:(?:show|list|display|kaattu|kaatu|give)\s+(?:me\
                         rf"(?:\s+{_CAT_WORD})?|(?:show\s+)?(?P<b>[^\W\d_]+(?:\s+[^\W\d_]+)?)\s+(?:{_CAT_WORD}\s+)?list"
                         r"(?:\s+(?:kaattu|kaatu|sollu|tha|kudu|pannu))?)[\s?.!]*", re.I)
 HAVE_DISH = _rx(r"\b(irukk?a|irukk?aa|irukk?u\s*thaane?|is there|do (we|i) have|have we got|available ah|kidaikkuma)\b|இருக்கா|கிடைக்குமா")
-WALKIN = _rx(r"\b(walk.?ins?|walked in|dine.?in|nerla vandh\w*|nera vandh\w*|nera vanth\w*|direct ah vandh\w*)\b|நேரில்|நேரா\s*வந்து|வாக்[\s-]?இன்")
+WALKIN = _rx(r"\b(walk.?ins?|walked in|dine.?in|nerla vandh\w*|nera vandh\w*|nera vanth\w*|direct ah vandh\w*|kadai\w*\s+vandhu\s+saapt\w*|vandhu\s+saapt\w*)\b|நேரில்|நேரா\s*வந்து|வாக்[\s-]?இன்")
 DIRECTIONS = _rx(r"\b(directions?|route|map)\b")
 SHARES = _rx(r"\b(shares?|shared)\b|பகிர")
 
@@ -725,7 +726,7 @@ def amount_filter(text: str):
 
 
 # online = every order that was not taken at the counter (bills.order_source is "qr" or "counter")
-ONLINE = _rx(r"\bonline\b|ஆன்லைன்")
+ONLINE = _rx(r"\b(online|app\s+vazhiya\w*|app\s+moolama\w*)\b|ஆன்லைன்")
 ONLINE_COND = "order_source <> 'counter'"
 
 
@@ -1073,19 +1074,21 @@ def special(original: str, english: str, skip=()):
     if HELP.search(t) and len(original.split()) <= 18:
         return None if "help" in skip else ("py", "help", {})
     if re.search(r"\b(daily\s+summary|today'?s?\s+summary|inniku\s+enna\s+nadandh\w*|updates?\s+enna|inniku\s+update\w*|today\s+updates?|"
+                 r"kadai\s+nilamai|shop\s+overview|overview\s+sollu|inniku\s+overview|"
                  r"reminders?\s+enna|pending\s+enna\s+irukku|reminders?|follow.?ups?)\b|"
                  r"இன்று\s*என்ன\s*நடந்தது|தினசரி\s*சுருக்கம்", t, re.I) and "daily_summary" not in skip \
             and not re.search(r"\bpending\s+bills?\b", t, re.I):
         return ("py", "daily_summary", {})
     if (re.search(r"\b(inniku\s+enna\s+pannalam\w*|naalaikk?u\s+enna\s+(?:plan|pannalam\w*)|today'?s?\s+action\s+plan|"
                   r"priority\s+(?:action\s+)?plan|top\s*3\s+(?:priorit\w*|action\w*)|business\s+growth\s+idea\w*|"
+                  r"(?:business|viyabaram|kadai|shop)\s+.*(?:dull|slow|kammi|mantham)|enna\s+seiyalam\w*|"
                   r"enna\s+plan\s+pannalam\w*|enna\s+pannalam\s+suggestion\s+sollu|(?:^|\s)(?:suggestion|idea)\s+sollu)\b|"
-                  r"இன்று\s*என்ன\s*பண்ணலாம்|நாளைக்கு\s*என்ன\s*பிளான்|என்ன\s*பண்ணலாம்\s*(?:suggestion|சஜஷன்|சஜெஷன்|ஐடியா)?\s*சொல்லு", t, re.I)
+                  r"இன்று\s*என்ன\s*பண்ணலாம்|நாளைக்கு\s*என்ன\s*பிளான்|என்ன\s*செய்யலாம்|வியாபாரம்.*மந்தம்|என்ன\s*பண்ணலாம்\s*(?:suggestion|சஜஷன்|சஜெஷன்|ஐடியா)?\s*சொல்லு", t, re.I)
             and not re.search(r"\b(offers?|posters?|videos?)\b|ஆஃபர்|போஸ்டர்|வீடியோ", t, re.I)
             and "priority_plan" not in skip):
         return ("py", "priority_plan", {})
-    if re.search(r"\b(edhaa?vadhu\s+problem\s+irukk?a|any\s+problems?|alerts?\s+enna|risk\s+check|risk\s+radar|"
-                 r"anomal\w*|warnings?\s+enna|check\s+risks?)\b|ஏதாவது\s*பிரச்சனை\s*இருக்கா|ரிஸ்க்", t, re.I) \
+    if re.search(r"\b(edhaa?vadhu\s+problem\s+irukk?a|any\s+problems?|alerts?\s+enna|alerts?\s+(?:ellam|check)|risk\s+check|risk\s+radar|"
+                 r"prachana\w*|prachanai|anomal\w*|warnings?\s+enna|check\s+risks?)\b|ஏதாவது\s*பிரச்சனை\s*இருக்கா|பிரச்சனை\s*இருக்கா|ரிஸ்க்", t, re.I) \
             and not re.search(r"\b(expense|bill|bills)\s+alert\b", t, re.I) \
             and "risk_radar" not in skip:
         return ("py", "risk_radar", {})
@@ -1107,7 +1110,8 @@ def special(original: str, english: str, skip=()):
         return ("py", "feedback_reply", {"cond": tf[0] if tf else None})
     if re.search(r"\b(net\s*salary|salary\s*calculation|sambalam?\s*calculation|deduction|minus)\b|"
                  r"(?:evlo|how\s+much)\s+(?:salary|sambalam)\s+(?:kudukkanum|kodukkanum|tharanum|pay)|"
-                 r"\b(?:salary|sambalam)\s+(?:kudukkanum|kodukkanum|tharanum)\b", t, re.I) \
+                 r"\b(?:salary|sambalam)\s+(?:kudukkanum|kodukkanum|tharanum)\b|"
+                 r"லீவ்\s*கழிச்சு|சம்பளம்\s*கொடுக்கணும்", t, re.I) \
             and "salary_breakdown" not in skip:
         atf = _time_filter(tt, "a.attendance_date")
         return ("py", "salary_breakdown", {"cond": atf[0] if atf else None})

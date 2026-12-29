@@ -3472,7 +3472,10 @@ class Secretary:
                        "இருக்கேன்! சொல்லுங்கள், என்ன உதவி வேண்டும்?",
                        f"Irukken {called}! Sollunga, enna help venum?")
         if GREETING_RE.fullmatch(question) or WHO_RE.fullmatch(question):
-            if nick and self.role == "hr":           # the warm HR voice, with the vendor's name for it
+            if self.role == "hr" and GREETING_RE.fullmatch(question):   # "hello" / "hi": the exact warm HR greeting
+                lang = self._talk_lang(question) if lang == L.EN else lang
+                return _t3(lang, L.HR_GREETING[L.EN], L.HR_GREETING[L.TA], L.HR_GREETING[L.TANGLISH])
+            if nick and self.role == "hr":           # "unga peru enna": the warm HR voice, with the vendor's name for it
                 lang = self._talk_lang(question) if lang == L.EN else lang
                 return _t3(lang, L.HR_GREETING[L.EN].replace("I'm your", f"I'm {nick}, your"),
                            L.HR_GREETING[L.TA].replace("நான் உங்க", f"நான் {nick}, உங்க"),

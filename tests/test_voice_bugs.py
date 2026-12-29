@@ -1360,5 +1360,38 @@ class TestShiftTimingLive(unittest.TestCase):
         self.assertIn("15:00:00", ins[0][1])
 
 
+class TestScreenshotHelpAndGreeting(unittest.TestCase):
+    """Live browser screenshot: "nee ennalm pannuvaa enkagaa" went to attendance / staff, and "hello" said
+    "I'm Lov, your Ziddu HR Manager"."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from secretary import Secretary
+            cls.S = Secretary
+            Secretary(2, "hr")
+        except Exception as e:                    # pragma: no cover
+            raise unittest.SkipTest(f"database not reachable: {e}")
+
+    def test_help_any_phrasing_all_tabs(self):
+        import language as L
+        import tanglish_normalizer as TN
+        for q in ["nee ennalm pannuvaa enkagaa", "nee enkagaa ennlam pannuvaa", "ennalam pannuva da", "enna pannuva",
+                  "ennalam pannuva"]:
+            self.assertNotIn("ethanai", TN.normalize(q, for_routing=True), q)     # "enkagaa" is no "ethanai"
+            for role in ("secretary", "hr", "admin", "marketing", "accounting"):
+                s = self.S(2, role)
+                self.assertEqual(s.ask(q), L.CAN_DO[role][L.TANGLISH], (role, q))
+                self.assertIsNone(s.switch_to, (role, q))
+                self.assertNotIn("screen", s.ui, (role, q))                     # no attendance / staff screen
+
+    def test_hr_hello(self):
+        import language as L
+        for q in ("hello", "hi"):
+            self.assertEqual(self.S(2, "hr").ask(q),
+                             "Hello sir! I'm your Ziddu HR Manager. Hiring and staff attendance are all with me. How is the team doing?")
+        self.assertEqual(self.S(2, "hr").ask("vanakkam"), L.HR_GREETING[L.TANGLISH])
+        self.assertEqual(self.S(2, "hr").ask("வணக்கம்"), L.HR_GREETING[L.TA])
+
+
 if __name__ == "__main__":
     unittest.main()

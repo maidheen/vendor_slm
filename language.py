@@ -965,6 +965,10 @@ def last_fixed():
 # ---- "nee enna pannuva?" / "naa unkitta ennalam kekalam?": ONE warm spoken answer per tab (TTS ready, no symbols) ----
 CAN_DO_RE = re.compile(
     r"\b(?:nee|ne|nii|neenga|you)\s+(?:\w+\s+){0,2}(?:enna|ena|what)\s+(?:pannuva\w*|panuva\w*|seyva\w*|can\s+you\s+do|do\s+you\s+do)\b|"
+    # "ennalam pannuva da", "nee ennalm pannuvaa enkagaa", "nee enkagaa ennlam pannuvaa", "enna pannuva": with or
+    # without nee / enakkaga / da, any spelling of "what all" + "you will do"
+    r"\b(?:enna|ena|yenna|ennalam|ennalaam|ennalm|ennlam|enlam|ennellam|ennelam|enna\s*(?:ellam|lam|elam))\s+"
+    r"(?:(?:enakk?aa?g?a+|enkagaa?|enkaga|enakku|ennakku|da|dei|boss)\s+)?(?:pannuva\w*|panuva\w*|pannuvee?nga\w*|seyva\w*)\b|"
     r"\bwhat\s+(?:can|do)\s+you\s+do\b|\bwhat\s+can\s+i\s+ask\b|"
     r"\b(?:enna\s*(?:ellam|lam|elam)|ennalam|ennellam|ennaellam)\s+(?:\w+\s+){0,2}(?:kek\w*|kekk\w*|kaek\w*)\b|"
     r"\b(?:unkitta|ungakitta|unga\s+kitta|un\s+kitta)\s+(?:\w+\s+)?(?:enna\s*(?:ellam|lam)|ennalam|ennellam)\b|"

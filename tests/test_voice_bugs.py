@@ -1577,6 +1577,31 @@ class TestThirteenHrFixes(unittest.TestCase):
             a_help = self.S(2, "hr").ask(q)
             self.assertTrue(a_help.startswith("நான் இதெல்லாம் பண்ணுவேன் பாஸ் — "), a_help)
 
+    def test_15_hr_tamil_compound_salary_and_same_shift(self):
+        import hr_editor as HE
+        for q in (
+            "ஒரு டுவெண்ட்டி ஃபைவ் தவுசண்ட் வச்சுக்கோ.",
+            "நான் சொன்னது டுவெண்ட்டி, 5000.",
+            "இருபத்தி, 5000.",
+            "இருபத்தஞ்சா இரண்டா?",
+        ):
+            amt, _ = HE.parse_salary(q)
+            self.assertEqual(amt, 25000.0, (q, amt))
+
+        s = self.S(2, "hr")
+        s.ask("job post podanumdaa.")
+        s.ask("குக் வேலைக்கு.")
+        s.ask("ரெண்டு பேரும் உண்டா?")
+        s.ask("மன்த்லி.")
+        a_sal = s.ask("ஒரு டுவெண்ட்டி ஃபைவ் தவுசண்ட் வச்சுக்கோ.")
+        self.assertIn("25,000", a_sal)
+        a_cor = s.ask("இருபத்தஞ்சா இரண்டா?")
+        self.assertIn("25,000", a_cor)
+        a_chg = s.ask("dai mathu da")
+        self.assertIn("25000", a_chg)
+        a_sh = s.ask("same thaa")
+        self.assertNotIn("சரியா கேக்கல", a_sh)
+
 
 class TestScreenshotRouting(unittest.TestCase):
     """image_LNgm3D + image_f3LDN_: identity, talk-to-manager hand-overs, job post vs posts, help, "okk continue",

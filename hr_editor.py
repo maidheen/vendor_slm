@@ -30,6 +30,7 @@ import pymysql
 import config as C
 import step_interpreter
 import hr_jobpost
+import tanglish_normalizer
 import language as L
 
 EN, TA, TG = L.EN, L.TA, L.TANGLISH
@@ -75,7 +76,7 @@ HIRE = re.compile(r"\b(hire|hiring|select|eduk\w*|edu|appoint\w*)\b|வேலை
 ADD = re.compile(r"\b(add|seru|serungal?|serkk?\w*|serthu\w*|sethudu|sethunga|sethuvidu|sethuru|join\s+pann\w*)\b|சேர்", re.I)
 LAYOFF = re.compile(r"\b(lay\s*of+\w*|laof+\w*|leyoff\w*|fire|thookk?\w*|velaiya\s+vittu\w*|anupp\w*)\b|நீக்கு", re.I)
 JOB = re.compile(r"\b(job\w*|vacanc\w*|post\w*|velai)\b|வேலை", re.I)
-JOB_NEW = re.compile(r"\b(new|pudhu|puthu|puthiya|pudhiya|create\w*|podu|poda\w*|podu\w*|potu\w*|podunga|add|venum|vendum|ready)\b|"
+JOB_NEW = re.compile(r"\b(new|pudhu|puthu|puthiya|pudhiya|create\w*|podu|poda\w*|podu\w*|potu\w*|podunga|add|venum|vendum|ready|polaa?m\w*)\b|"
                      r"புதிய|வேணும்|வேண்டும்|போடு\S*|போஸ்ட்\s*பண்ணு", re.I)
 JOB_STOP = {"enakku", "enaku", "oru", "a", "an", "the", "new", "pudhu", "puthu", "puthiya", "pudhiya", "create", "podanum", "podu",
             "please", "pls", "job", "jobs", "post", "posts", "vacancy", "velai", "ku", "kku", "ah", "la", "add", "pannu", "pannanum",
@@ -233,6 +234,22 @@ def bare_hour(text: str) -> tuple[int, int] | None:
 
 _SPOKEN_SALARY_WORDS = [
     (r"\b(?:only|mattum)\b|ஒன்லி|மட்டும்", " "),
+    # spoken thousands ("pathinanjaayiram", "பதினஞ்சாயிரம்", "irubathu aayiram"): longest stems first
+    (r"\bpath(?:u\s+)?aay?iram\w*|\bpathayiram\w*", "10000"), (r"\bett(?:u\s+)?aay?iram\w*", "8000"),
+    (r"\banj(?:u\s+)?aay?iram\w*|\baiyaayiram\w*", "5000"),
+    (r"(?:muppath?anj\w*|muppathainth\w*|முப்பத்தஞ்ச|முப்பத்தைந்த)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "35000"),
+    (r"(?:irup?b?v?ath?anj\w*|irupathainth\w*|இருபத்தஞ்ச|இருபத்தைந்த)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "25000"),
+    (r"(?:pathinett\w*|padhinett\w*|பதினெட்ட)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "18000"),
+    (r"(?:path?inanj\w*|padh?inanj\w*|pathinainth\w*|padhinainth\w*|பதினஞ்ச)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "15000"),
+    (r"(?:panniran?d\w*|pannend\w*|பன்னெண்ட|பன்னிரெண்ட)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "12000"),
+    (r"(?:aimbath\w*|aimpath\w*|ஐம்பத)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "50000"),
+    (r"(?:naarpath\w*|naapath\w*|nalpath\w*|நாப்பத|நாற்பத)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "40000"),
+    (r"(?:muppath\w*|முப்பத)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "30000"),
+    (r"(?:irub?p?v?ath\w*|irupath\w*|iruvath\w*|இருவத)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "20000"),
+    (r"(?:pathaay\w*|patha\s+aay\w*|pathu\s+aay\w*|பத்தா|பத்து\s*ஆ)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "10000"),
+    (r"(?:ettaay\w*|ettu\s+aay\w*|எட்டாயிரம்)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "8000"),
+    (r"(?:anjaay\w*|anju\s+aay\w*|அஞ்சாயிரம்|அஞ்சு\s*ஆயிரம்)\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)?(?=\s*(?:aay?iram|ayiram|aairam|ஆயிரம்|ாயிரம்)|\S*(?:aay?iram|ayiram|aairam|யிரம்))\S*(?:\s*(?:aay?iram|ayiram|aairam|ஆயிரம்))?", "5000"),
+
     (r"இருபதாயிரம்|இருபது\s*ஆயிரம்", "20000"),
     (r"பதினைந்தாயிரம்|பதினைந்து\s*ஆயிரம்", "15000"),
     (r"பத்தாயிரம்|பத்து\s*ஆயிரம்", "10000"),
@@ -241,6 +258,13 @@ _SPOKEN_SALARY_WORDS = [
     (r"நாற்பதாயிரம்|நாற்பது\s*ஆயிரம்", "40000"),
     (r"ஐம்பதாயிரம்|ஐம்பது\s*ஆயிரம்", "50000"),
     (r"ஐயாயிரம்|ஐந்து\s*ஆயிரம்", "5000"),
+    (r"(?:twenty|டுவெண்ட்டி|டுவெண்டி|ட்வெண்டி|ட்வென்டி|டுவென்டி)[,\s]+(?:five|ஃபைவ்|பைவ்|5000|5)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)?", "25000"),
+    (r"(?:thirty|தேர்ட்டி|தர்ட்டி|தேர்டி)[,\s]+(?:five|ஃபைவ்|பைவ்|5000|5)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)?", "35000"),
+    (r"(?:forty|ஃபோர்ட்டி|போர்ட்டி)[,\s]+(?:five|ஃபைவ்|பைவ்|5000|5)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)?", "45000"),
+    (r"(?:இருபத்தி|இருபத்து|இருபதி)[,\s]+(?:5000|ஐந்தாயிரம்|அஞ்சாயிரம்|ஐயாயிரம்)", "25000"),
+    (r"(?:முப்பத்தி|முப்பது)[,\s]+(?:5000|ஐந்தாயிரம்|அஞ்சாயிரம்|ஐயாயிரம்)", "35000"),
+    (r"(?:நாற்பத்தி|நாற்பது)[,\s]+(?:5000|ஐந்தாயிரம்|அஞ்சாயிரம்|ஐயாயிரம்)", "45000"),
+    (r"இருபத்தஞ்\S*(?:\s*(?:ஆயிரம்\S*|இரண்டா))?", "25000"),
     (r"(?:twenty|டுவெண்ட்டி|டுவெண்டி|ட்வெண்டி|ட்வென்டி|டுவென்டி)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)", "20000"),
     (r"(?:fifteen|ஃபிஃப்டீன்|ஃபிப்டீன்|பிப்டீன்)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)", "15000"),
     (r"(?:twelve|ட்வெல்வ்)\s*(?:thousand|தவுசண்ட்|தவுசன்ட்|தௌசண்ட்)", "12000"),
@@ -253,7 +277,7 @@ _SPOKEN_SALARY_WORDS = [
 ]
 
 _ROLE_VOICE_MAP = [
-    (re.compile(r"ட்வீட்ட\S*|வெட்ட\S*|வெயிட்ட\S*|வெய்ட்ட\S*|\b(?:waiter\w*|weter|vetter)\b", re.I), "Waiter"),
+    (re.compile(r"ட்வீட்ட\S*|வெட்ட\S*|வெயிட்ட\S*|வெய்ட்ட\S*|சர்வர்\S*|சப்ளையர்\S*|\b(?:waiter\w*|waitress\w*|weter|vetter|veyitt?ar\w*|veitt?ar\w*|waitt?ar\w*|supplier\w*|server\w*)\b", re.I), "Waiter"),
     (re.compile(r"குக்\S*|சமையல்\S*|\b(?:cook\w*|chef|master)\b", re.I), "Cook"),
     (re.compile(r"கேஷியர்\S*|காஷியர்\S*|\bcashier\w*\b", re.I), "Cashier"),
     (re.compile(r"மேனேஜர்\S*|மெனேஜர்\S*|\bmanager\w*\b", re.I), "Manager"),
@@ -263,7 +287,74 @@ _ROLE_VOICE_MAP = [
 ]
 
 
+# how many people: digits, Tanglish / English / Tamil number words, STT spellings ("irandu", "rende", "renduper")
+_COUNT_WORDS = [
+    (1, r"one|onnu|onnu\s*per|oruthar\w*|oruvar\w*|oruthan|just\s+one|single|ஒருத்தர்\S*|ஒருவர்\S*|ஒன்னு|ஒண்ணு|ஒன்று"),
+    (2, r"two|rendu|rende|randu|irandu|iranndu|irendu|renduper|couple|a\s+couple|ரெண்டு\S*|ரண்டு\S*|ரண்டி|இரண்டு\S*|இருவர்\S*|ரெண்டுபேர்\S*"),
+    (3, r"three|moonu|moonuper|munu|moondru|மூணு\S*|மூன்று\S*|மூவர்\S*"),
+    (4, r"four|naalu|nalu|naangu|நாலு\S*|நான்கு\S*"),
+    (5, r"five|anju|ainthu|aindhu|அஞ்சு\S*|ஐந்து\S*"),
+    (6, r"six|aaru|ஆறு"), (7, r"seven|ezhu|yezhu|ஏழு"), (8, r"eight|ettu|எட்டு"), (9, r"nine|onbadhu|onbathu|ஒன்பது"),
+    (10, r"ten|pathu|paththu|பத்து"),
+]
+_PEOPLE_WORD = r"(?:per|peru|pear|perr|peruku|aal\w*|aalu|people|persons?|members?|staff|vacanc\w*|openings?|nabar\w*|ஆள்\S*|ஆளு|பேர்\S*|பேரு|நபர்\S*)"
+
+
+def people_count(text: str, strict: bool = False) -> int | None:
+    """The number of people in an answer ("rendu peru venum", "ரெண்டு ஆளு", "2 per podhum", "a couple").
+    strict (the first sentence): only with a people word or a plural role ("2 waiters"), so "oru cook venum" is no count.
+    A range ("2-3 per", "rendu moonu") is not a number: None, and the question is asked again."""
+    t = (text or "").strip()
+    if re.search(r"\b\d{1,2}\s*(?:-|to|or|illa|/)\s*\d{1,2}\s*" + _PEOPLE_WORD, t, re.I) or re.search(
+            r"\b(?:rendu|two)\s+(?:moonu|three)\b|ரெண்டு\s*மூணு", t, re.I):
+        return None
+    t2 = re.sub(r"\b(?:rs\.?|₹)\s*\d[\d,]*|\b\d[\d,]{2,}\b", " ", t, flags=re.I)        # salaries are never a count
+    if strict:
+        m = re.search(r"\b(\d{1,2})\s*" + _PEOPLE_WORD + r"(?!\w)", t2, re.I) or \
+            re.search(r"\b(\d{1,2})\s+(?!(?:years?|yrs|months?|days?|hours?|hrs|weeks?|times?|shifts?)\b)"
+                      r"(?:[a-z]+\s+)?(?!(?:years?|yrs|months?|days?|hours?|hrs|weeks?)\b)[a-z]+(?:s|ers)\b", t2, re.I)
+        if m and 1 <= int(m.group(1)) <= 50:
+            return int(m.group(1))
+        # "3 cook venum" / "ரெண்டு வெயிட்டர் வேணும்": a number, one role word, then "venum" - the count of that role
+        _units = r"(?:years?|yrs|months?|days?|hours?|hrs|weeks?|varusham|maasam|naal|மணி|வருஷம்|மாசம்|நாள்)"
+        _need = r"\s+(?:venum|venam|vennum|veanum|needed|required|wanted|வேணும்|வேண்டும்)(?![\w\u0B80-\u0BFF])"
+        m = re.search(rf"\b(\d{{1,2}})\s+(?!{_units})([^\W\d_][^\s\d]*){_need}", t2, re.I)
+        if m and 1 <= int(m.group(1)) <= 50:
+            return int(m.group(1))
+        for n, w in _COUNT_WORDS:
+            if n > 1 and re.search(rf"(?<![\w\u0B80-\u0BFF])(?:{w})\s+(?!{_units})[^\W\d_][^\s\d]*{_need}", t2, re.I):
+                return n
+        for n, w in _COUNT_WORDS:
+            if n == 1:
+                continue                             # "oru" / "one waiter" in a request is an article, not a count
+            if re.search(rf"(?<![\w\u0B80-\u0BFF])(?:{w})\s*{_PEOPLE_WORD}?(?:\s|$|[.,!?])", t2, re.I) and \
+                    re.search(rf"(?:{w})\s*{_PEOPLE_WORD}", t2, re.I):
+                return n
+        return None
+    m = re.search(r"\b(\d{1,3})\b", t2)
+    if m:
+        n = int(m.group(1))
+        return n if 1 <= n <= 500 else None
+    for n, w in _COUNT_WORDS:
+        if re.search(rf"(?<![\w\u0B80-\u0BFF])(?:{w})(?![a-z])", t2, re.I):
+            return n
+    return None
+
+
+# a two-word role is one role: "delivery boy", "kitchen helper", "tea master", "biryani master" (never cut to one word)
+_COMPOUND_ROLE = re.compile(
+    r"\b(biryani|biriyani|tea|parotta|porotta|barotta|tandoor|tandoori|juice|shawarma|grill|chinese|dosa|south\s+indian|"
+    r"north\s+indian|head|kitchen|store|floor|shift|delivery|cleaning|house\s*keeping|room|counter|billing|service|security|"
+    r"office|bar|sweet|snacks?|bakery|pizza|burger|fry|fried\s+rice|noodles)\s+"
+    r"(master|boys?|helper|staff|cook|chef|manager|man|captain|supervisor|incharge|in-charge|executive|assistant|attender)\b", re.I)
+
+
 def _normalize_job_role(text: str) -> str | None:
+    m = _COMPOUND_ROLE.search(text or "")
+    if m:
+        head, kind = re.sub(r"\s+", " ", m.group(1)), m.group(2)
+        kind = "boy" if kind.lower() == "boys" else kind
+        return f"{head.title()} {kind.title()}"
     for rx, role in _ROLE_VOICE_MAP:
         if rx.search(text or ""):
             return role
@@ -416,6 +507,60 @@ def split_names(text: str, extra_stop: set | None = None) -> list[str]:
     return out
 
 
+# "oru cook venum da" / "enakku 2 waiter thevai" / "எனக்கு ஒரு குக் வேணும்": a person needed for a job role
+_NEED = re.compile(r"\b(?:venum|vennum|veenum|vendum|thevai|theva|need|want|required)\b|வேணும்|வேண்டும்|தேவை", re.I)
+_NOT_NEED = re.compile(r"\b(?:pes\w*|kitta|talk|speak|call|koop\w*|vara\s*soll\w*|details?|number|phone|salary|leave|"
+                       r"attendance|evlo|ethana|list|kaattu|show)\b|பேச|கூப்பிடு|லிஸ்ட்|எவ்வளவு|எத்தனை", re.I)
+
+
+# the shape of a hiring request: "<role> ku / velaikku [N] aal / per / job post <need>" - "delivery boy ku aal edukkanum",
+# "veyittar velaikku job post kudu", "waiter ku rendu per venum". The role is the 1-2 words before "ku / velaikku".
+_HIRE_SLOT = re.compile(
+    r"(?:^|\b(?:enakku|enaku|namakku|ippo|boss|oru|our|new|pudhu|puthu)\s+)?([^\W\d_]{3,}(?:\s+[^\W\d_]{3,})?)\s+"
+    r"(?:velaikku|velaiku|velaikk?u|velai\s*k?ku|post\s*k?ku|role\s*k?ku|k?ku|ukku)\s+"
+    r"(?:\w+\s+)?(?:aal\w*|aalu|per|peru|people|staff|job\s*post\w*|post\w*|vacanc\w*)\s*"
+    r"(?:\w+\s+)?(?:venum|vennum|veenum|vendum|thevai|theva|need\w*|edu\w*|edukk\w*|podu\w*|poda\w*|kudu\w*|kodu\w*|"
+    r"hire\w*|pannu\w*|venu)\b", re.I)
+
+
+# words of the request itself, never part of a role the vendor names in free text ("naan job podum sonnai" is no role)
+_NOT_ROLE_WORD = re.compile(r"(?:naan|nan|naa|nee|neenga|unakku|enakku|enaku|namakku|ippo|boss|sir|bro|da|daa|"
+                            r"seri|sari|sarri|ok|okay|okey|hmm|hm|aama|yes|enna|ennaa|new|vaa|va|jaa?k+\w*|jaa?[pb]\w*|pos[dt]\w*|"
+                            r"pod\w*|pot\w*|sonn\w*|soll\w*|solr\w*|kud\w*|kod\w*|pann\w*|ven\w*|vend\w*|edu\w*|ikk\w*|"
+                            r"job\w*|post\w*|velai\w*|vela|aal\w*|per|peru|puriy\w*|kett\w*|keta\w*|nu|unnu|ah|aa)", re.I)
+
+
+def hire_need(text: str, any_role: bool = False) -> str | None:
+    """The job role when the sentence asks for a new person for it (short, no talk / reading words), else None.
+    any_role (inside HR): "oru steward venum" - a role not in the known list still counts when said with oru / a number."""
+    t = tanglish_normalizer.from_tamil_script(text or "") if L.TAMIL_SCRIPT_RE.search(text or "") else (text or "")
+    slot = _HIRE_SLOT.search(t)
+    if slot and any_role and len(t.split()) <= 14 and not re.search(r"\b(?:evlo|evvalavu|ethana|ethanai|enna|yaar\w*|apply\w*|applied|"
+                                                                      r"list|kaattu|show|irukk\w*|vandh\w*)\b|எவ்வளவு|எத்தனை", t, re.I) and not re.search(r"\b(?:venam|vendaam|vendam|venaam)\b|வேண்டாம்|வேணாம்", text or "", re.I):
+        said = slot.group(1)
+        role = _normalize_job_role(said) or _normalize_job_role(t)
+        if not role and not re.search(r"\b(?:biriyani|biryani|chicken|mutton|offer|poster|video|dish|menu)\b", said, re.I):
+            role = " ".join(w.title() for w in said.split() if w.lower() not in JOB_STOP) or None
+        if role:
+            return role                              # "waiter ku rendu per venum 15000 salary": salary is a job detail here
+    if len(t.split()) > 8 or not _NEED.search(t) or _NOT_NEED.search(t) or _NOT_NEED.search(text or ""):
+        return None
+    if re.search(r"\b(?:venam|vendaam|vendam|venaam)\b|வேண்டாம்|வேணாம்", text or "", re.I):
+        return None                                  # "manager venam" = do not want
+    known = _normalize_job_role(t)
+    if known or not any_role:
+        return known
+    m = re.match(r"^\W*(?:(?:enakku|enaku|namakku|boss|ippo)\s+)*(?:oru|1|2|3|4|5|rendu|moonu|naalu|anju|\d{1,2})\s+"
+                 r"([^\W\d_]{3,}(?:\s+[^\W\d_]{3,})?)\s+(?:aal\w*\s+|per\s+)?(?:venum|vennum|veenum|vendum|thevai|need)\b", t, re.I)
+    if not m:
+        return None
+    if re.search(r"\b(?:biriyani|biryani|chicken|mutton|parotta|dosa|idli|tea|coffee|juice|meals|poster|video|offer|dish)\b",
+                 m.group(1), re.I):
+        return None                                  # food / marketing words are never a job role on their own
+    words = [w for w in m.group(1).split() if w.lower() not in JOB_STOP]
+    return " ".join(w.title() for w in words) or None
+
+
 @dataclass
 class Pending:
     action: str
@@ -540,6 +685,8 @@ class HrEditor:
                 and not _name_in(text, [a["name"] for a in self._applicants()]):
             return self.results_text(lang)
         if ASKING.search(text) and not re.search(r"\b(pannu|pannidu|pannunga|podu|vai|fix|set)\b", text, re.I) \
+                and not (JOB.search(text) and re.search(r"\b(?:podalaa?m\w*|podala\w*|polaa?m\w*|poduvo\w*|podanum|pannalaa?m\w*)\b|போடலாம\S*", text, re.I)
+                         and not re.search(r"\b(?:yaar\w*|evlo|ethana|enna|list|eppo)\b", text, re.I)) \
                 or INTERVIEW_READ.match(text) and not re.fullmatch(r"\s*interview\s*[?.!]*\s*", text, re.I):
             return None
         if EDIT.search(text) and (F_NAME.search(text) or F_ROLE.search(text) or F_PHONE.search(text)) and not HOWTO.search(text):
@@ -607,7 +754,10 @@ class HrEditor:
                       "\"9876543210 ah cook ah add pannu salary 12000 maasam\". Pudhu candidate na: \"candidate add pannu\". "
                       "Dish add panna Personal Secretary tab ku poonga.")
         reading = bool(SHOW.search(text)) and not DO.search(text)
-        if JOB.search(text) and JOB_NEW.search(text) and not CLOSE.search(text) and not PHONE.search(text) and not reading \
+        if hire_need(text, any_role=True) and not reading:   # "oru cook venum da": a new job post for that role
+            return self._start_job_create(text, lang)
+        if JOB.search(text) and (JOB_NEW.search(text) or re.search(r"\bjob\s*post\s+for\s+(?:a\s+|an\s+)?[a-z]", text, re.I)) \
+                and not CLOSE.search(text) and not PHONE.search(text) and not reading \
                 and not any(rx.search(text) for rx in (INTERVIEW, HIRE, LAYOFF, SHORTLIST, REJECT, CANDIDATE)):
             return self._start_job_create(text, lang)
         if JOB.search(text) and (CLOSE.search(text) or OPEN.search(text)) and not INTERVIEW.search(text) and not reading \
@@ -681,6 +831,10 @@ class HrEditor:
             self.pending = Pending(action="interview", data={"text": text}, waiting="who")
             return _t(lang, "Interview with whom? Please say the candidate's name.", "யாருக்கு நேர்காணல்? விண்ணப்பதாரர் பெயரைச் சொல்லுங்கள்.",
                       "Interview yaaruku? Candidate peru sollunga.")
+        if not name and action in ("shortlist", "reject") and re.search(
+                r"pann?in?a?vang\w*|aana?vang\w*|aayirukk\w*|aagirukk\w*|panniruk\w*|ponavang\w*|\b(?:list|kaattu|show|"
+                r"yaar\w*|yaru|evlo|ethana|who)\b|காட்டு|லிஸ்ட்|யார்", text or "", re.I):
+            return None                              # "shortlist pannavangala kaattu": the shortlist, not a new shortlist
         if not name:
             guess = guess_name(text)
             if guess:
@@ -689,6 +843,8 @@ class HrEditor:
                 return _t(lang, f"{guess} is not one of your applicants." + (f" Your applicants: {names}." if names else " Nobody has applied yet."),
                           f"{guess} உங்கள் விண்ணப்பதாரர்களில் இல்லை." + (f" உங்கள் விண்ணப்பதாரர்கள்: {names}." if names else ""),
                           f"{guess} unga applicants la illa." + (f" Unga applicants: {names}." if names else " Innum yaarum apply pannala."))
+            if action == "hire" and _normalize_job_role(text):
+                return self._start_job_create(text, lang)   # "waiter ah hire pannanum": no applicant named - a new job post
             if action == "hire":
                 return _t(lang, "Whom should I hire? Say the applicant's name, for example \"hire Lucky\". For new people, say \"post a new job\".",
                           "யாரை வேலைக்கு எடுக்க வேண்டும்? விண்ணப்பதாரர் பெயரைச் சொல்லுங்கள். புதிய ஆட்களுக்கு \"job post\" என்று சொல்லுங்கள்.",
@@ -731,6 +887,7 @@ class HrEditor:
     def _advance_many(self, lang: str) -> str:
         p, d = self.pending, self.pending.data
         d["tries"] = 0                              # a step forward: the "could not follow" count starts again
+        d["misses"] = 0
         while d["i"] < len(d["queue"]):
             q = d["queue"][d["i"]]
             if "app" not in q:
@@ -1381,7 +1538,7 @@ class HrEditor:
         return None
 
     def _start_job_create(self, text: str, lang: str) -> str:
-        role = _normalize_job_role(text)
+        role = _normalize_job_role(text) or hire_need(text, any_role=True)
         if not role:
             words = re.findall(r"[^\W\d_]+", text)
             lead = []                               # "cook job post podanum": the words before "job" are the role
@@ -1389,12 +1546,12 @@ class HrEditor:
                 if JOB.fullmatch(w):
                     break
                 lead.append(w)
-            role = " ".join(w.title() for w in lead if w.lower() not in JOB_STOP and not JOB_NEW.fullmatch(w))[:150] or None
+            role = " ".join(w.title() for w in lead if w.lower() not in JOB_STOP and not JOB_NEW.fullmatch(w)
+                            and not _NOT_ROLE_WORD.fullmatch(w))[:150] or None
             if role and len(role.split()) > 3:
                 role = None
         amount, kind = parse_salary(text)
-        vac_m = re.search(r"\b(\d{1,2})\s*(?:per|peru|people|persons?|staff|members?|vacanc\w*|ஆள்|பேர்)\b", text, re.I)
-        vacancies = int(vac_m.group(1)) if vac_m else None
+        vacancies = people_count(text, strict=True)              # "need 2 waiters", "waiter post rendu per": never asked again
         jtype = ("part_time" if re.search(r"part|pagudhi|paguthi|பகுதி", text, re.I)
                  else "full_time" if re.search(r"full|muzhu|muzhu\s*neram|முழு", text, re.I) else None)
         hours = self._parse_shift_hours(text) if re.search(r"\d\s*(?:am|pm)\b|\d:\d\d|\bmani\b|மணி", text, re.I) else None   # "1 to 3 years" is no time
@@ -1425,7 +1582,77 @@ class HrEditor:
                 return ack + hr_jobpost.ask(step, d, lang)
         return None
 
+    _UPSET = re.compile(r"puriy\w*|puriyal\w*|purinj\w*|kekka\s+varal\w*|theriyal\w*|samajh|understand|புரிய\S*|புரிஞ்சு\S*|"
+                        r"கேட்க\s*வரல|தெரியல", re.I)
+
     def _reply_job_create(self, text: str, lang: str) -> str:
+        """One answer in the job post: the field it really belongs to, whatever step is being asked.
+        "Female venum" at the salary-type question is the gender: stored, and the salary type is asked again."""
+        p = self.pending
+        w = p.waiting
+        if w not in hr_jobpost.STEPS:
+            return self._reply_job_step(text, lang)
+        own = self._STEP_FIELD.get(w)
+        if self._UPSET.search(text) and not hr_jobpost.accepts(w, text) and not self._named_field(text) \
+                and not (w == "jrole" and _normalize_job_role(text)) and not self.answers_step(text):
+            # "puriyala", "இதுகூட புரிஞ்சுக்கமுல்ல": no value in it - the question again, simply (never read as a value)
+            if w in ("jrole", "jbenefits"):
+                return self._clarify(lang)
+            before = dict(p.data)
+            out = self._reply_job_step(text, lang)
+            return out if self.pending is not p or p.data != before and p.waiting != w else self._clarify(lang, first=out)
+        named = self._named_field(text)
+        if named and named != own and not (w == "jrole" and named == "jrole") and named != "jrole":
+            got = self._job_field_read(text, bare_count=False)   # "experience 3 years" at the gender question
+            if got and got[0] != own:
+                return self._store_other(*got, lang)
+        if w == "jrole" and not _normalize_job_role(tanglish_normalizer.from_tamil_script(text)
+                                                    if L.TAMIL_SCRIPT_RE.search(text) else text):
+            got = self._job_field_read(text, bare_count=False)
+            if got and got[0] != "jrole":
+                return self._store_other(*got, lang)            # "rendu per venum" before the role: kept
+            if self._UPSET.search(text) or not [x for x in re.findall(r"[^\W\d_]+", text.split(" | ")[-1])
+                                                 if x.lower() not in JOB_STOP and not _NOT_ROLE_WORD.fullmatch(x)]:
+                return self._clarify(lang)                       # "enna job nu kekka varala": the role question, simply
+        before = {k: p.data.get(k) for k in ("jrole", "vacancies", "kind", "amount", "shift", "start_time",
+                                             "experience", "gender", "age_range", "benefits")}
+        out = self._reply_job_step(text, lang)
+        if self.pending is p and p.waiting == w and before == {k: p.data.get(k) for k in before}:
+            got = self._job_field_read(text, bare_count=False)
+            if got and got[0] != own:
+                return self._store_other(*got, lang)            # the answer belonged to another field
+            if re.search(r"\b(?:mathu|maathu|maathunga|change|edit|wrong|thappu)\b|மாத்து|தப்பு", text, re.I):
+                return _t(lang, "What should I change boss — role, salary, or shift? (e.g. salary 25000)",
+                          "எதை மாத்தணும் பாஸ் — ரோல், சேலரி, இல்ல ஷிஃப்ட்? (உதா: salary 25000)",
+                          "Edha maathanum boss — role, salary, illa shift? (e.g. salary 25000)")
+            return self._clarify(lang, first=out)
+        return out
+
+    def _clarify(self, lang: str, first: str | None = None) -> str:
+        """The pending question once more, simply, with an example - never a loop of the same sentence."""
+        p = self.pending
+        w = p.waiting
+        p.data["misses"] = p.data.get("misses", 0) + 1
+        ex = {"jrole": ("cook, waiter, cashier", "குக், வெயிட்டர், கேஷியர்", "cook, waiter, cashier"),
+              "vacancies": ("a number - 2 people", "எண்ணா - 2 (ரெண்டு பேர்)", "number ah - 2 (rendu per)"), "jkind": ("monthly, daily or weekly", "மன்த்லி, டெய்லி, இல்ல வீக்லி", "monthly, daily illa weekly"),
+              "jsalary": ("15000", "15000", "15000"), "jshift": ("morning / evening / full day", "மார்னிங் / ஈவினிங் / ஃபுல் டே", "morning / evening / full day"),
+              "jtiming": ("ok, or 10 to 8", "சரி, இல்ல 10 to 8", "sari, illa 10 to 8"),
+              "jexp": ("fresher, or 2 years", "ஃப்ரெஷர், இல்ல 2 வருஷம்", "fresher, illa 2 years"),
+              "jgender": ("male / female / anyone", "மேல் / ஃபீமேல் / யார் வேணாலும்", "male / female / yaar venaalum"),
+              "jage": ("ok, or 20 to 40", "சரி, இல்ல 20 to 40", "sari, illa 20 to 40"),
+              "jbenefits": ("food / stay / none", "ஃபுட் / ஸ்டே / ஒண்ணும் இல்ல", "food / stay / onnum illa")}[w]
+        sorry = _t(lang, "Sorry boss, I didn't catch that. ", "சாரி பாஸ், சரியா கேக்கல. ", "Sorry boss, sariya kekkala. ")
+        if p.data["misses"] == 1:
+            if first:
+                return first                         # the step's own "please say ..." the first time
+            try:
+                return hr_jobpost.again(w, lang)
+            except KeyError:
+                return sorry + hr_jobpost.ask(w, p.data, lang)
+        return sorry + _t(lang, f"Just say, for example: {ex[0]}.", f"சுருக்கமா சொல்லுங்க, உதாரணம்: {ex[1]}.",
+                          f"Simple ah sollunga, udharanam: {ex[2]}.")
+
+    def _reply_job_step(self, text: str, lang: str) -> str:
         p, d = self.pending, self.pending.data
         w = p.waiting
         if w == "jkind":
@@ -1449,7 +1676,7 @@ class HrEditor:
             d["ack"] = hr_jobpost.salary_ack(d, lang)
             return self._advance(lang)
         if w == "jshift":
-            sh = hr_jobpost.shift(text)
+            sh = hr_jobpost.shift(text) or ("Full day" if hr_jobpost.same(text) else None)
             if not sh:
                 return hr_jobpost.again(w, lang)
             d["shift"] = sh
@@ -1479,7 +1706,7 @@ class HrEditor:
             d["gender"] = g
             return self._advance(lang)
         if w == "jage":
-            a = hr_jobpost.age_range(text) or ("18-35" if hr_jobpost.same(text) else None)
+            a = hr_jobpost.age_range(text) or ("18-35" if hr_jobpost.same(text) or hr_jobpost.NO_PREF.search(text) else None)
             if not a:
                 return hr_jobpost.again(w, lang)
             d["age_range"] = a
@@ -1493,7 +1720,10 @@ class HrEditor:
             d["benefits"] = b
             return self._advance(lang)
         if p.waiting == "jrole":
-            r = _normalize_job_role(text) or " ".join(w.title() for w in re.findall(r"[^\W\d_]+", text) if w.lower() not in JOB_STOP)[:150]
+            said = tanglish_normalizer.from_tamil_script(text) if L.TAMIL_SCRIPT_RE.search(text or "") else text
+            r = _normalize_job_role(said) or " ".join(
+                w.title() for w in re.findall(r"[^\W\d_]+", said)
+                if w.lower() not in JOB_STOP and not _NOT_ROLE_WORD.fullmatch(w))[:150]
             if not r:
                 return _t(lang, "Please say the role, for example Cook.", "வேலையின் பெயரைச் சொல்லுங்கள்.", "Role peru sollunga, udharanam Cook.")
             d["jrole"] = r
@@ -1510,13 +1740,9 @@ class HrEditor:
             d["amount"], d["kind"] = parse_salary(text)           # "20000 maasam" at "how many": the salary, said early
             d["ack"] = hr_jobpost.salary_ack(d, lang)
         elif p.waiting == "vacancies":
-            words = {"one": 1, "onnu": 1, "oru": 1, "oruthar": 1, "two": 2, "rendu": 2, "renduper": 2, "three": 3, "moonu": 3, "four": 4,
-                     "naalu": 4, "five": 5, "anju": 5, "six": 6, "aaru": 6, "ten": 10, "pathu": 10}
-            ta_words = {"ஒருத்தர்": 1, "ஒன்னு": 1, "ஒண்ணு": 1, "ஒரு": 1, "ரெண்டு": 2, "இரண்டு": 2, "மூணு": 3, "மூன்று": 3,
-                        "நாலு": 4, "நான்கு": 4, "அஞ்சு": 5, "ஐந்து": 5, "ஆறு": 6, "ஏழு": 7, "எட்டு": 8, "பத்து": 10}
-            m = re.search(r"\b(\d{1,3})\b", text)
-            n = int(m.group(1)) if m else next((v for w, v in words.items() if re.search(rf"\b{w}\b", text, re.I)), None)
-            n = n or next((v for w, v in ta_words.items() if w in text), None)
+            n = people_count(text)
+            if n is None and re.fullmatch(r"\W*(?:oru|ஒரு)\s*(?:" + _PEOPLE_WORD + r")?\W*(?:podhum|pothum|venum|போதும்|வேணும்)?\W*", text or "", re.I):
+                n = 1                                # "oru aal podhum" / "ஒரு ஆள்": one person
             if not n or not 1 <= n <= 500:
                 return _t(lang, "Please give the number of people, for example 2.", "எத்தனை பேர் என்று எண்ணாகச் சொல்லுங்கள்.",
                           "Evlo per nu number ah sollunga, udharanam 2.")
@@ -1557,6 +1783,214 @@ class HrEditor:
             or bool(JOB.search(text) and (CLOSE.search(text) or OPEN.search(text) or JOB_NEW.search(text))
                     and self.pending.action != "job_create")
 
+    # "Manager வேண்டாம், Cook-ஆ மாற்று" / "manager vendaam cook ah maathu": the new job post's role is swapped
+    _ROLE_SWAP = re.compile(
+        r"(?:vendaam|vendam|venaam|venam|venda|வேண்டாம்|வேணாம்)\W+(?:(?:adhu|athu|அது|இல்ல|illa)\W+)?"
+        r"(.+?)\s*-?\s*(?:ah|aa|a|ஆ|ஆக|ஆவே)?\s*"
+        r"(?:maath\w*|maatt?ru\w*|maaththu\w*|podu\w*|vei\b|venum|வேணும்|வேண்டும்|மாற்று\S*|மாத்து\S*|போடு\S*|வை\S*)\W*$", re.I)
+
+    # "Salary 25000 venam, 20000 podu" / "Openings 5 illa, 3 podu" / "salary ah 20000 ah maathu" / "3 per podhum"
+    _NO_WORD = r"(?:venam|vendaam|vendam|venaam|venda|illa|ille|illai|no|not|வேண்டாம்|வேணாம்|இல்ல|இல்லை)"
+    _SET_WORD = r"(?:podu\w*|vei\b|vaiyu\w*|maath\w*|maatt?ru\w*|venum|podhum|pothum|set|make|change|போடு\S*|வை\S*|மாத்து\S*|மாற்று\S*|வேணும்|போதும்)"
+    _SALARY_W = r"(?:salary|salari|selary|sambalam|sampalam|சம்பளம்|சேலரி|pay)"
+    _OPEN_W = r"(?<![a-z])(?:openings?|vacanc\w*|posts?|per|peru|aal|aalu|people|persons?|ஆள்|பேர்|ஓப்பனிங்\S*)(?![a-z])"
+
+    def _job_number_fix(self, text: str, lang: str) -> str | None:
+        p = self.pending
+        if not p or p.action != "job_create" or p.data.get("jrole") is None:
+            return None
+        t = text or ""
+        if p.waiting in hr_jobpost.STEPS and hr_jobpost.accepts(p.waiting, t):
+            return None                              # "1 irundhaa podhum" at the experience is the experience
+        nums = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", t)]
+        if not nums or not re.search(self._NO_WORD + "|" + self._SET_WORD, t, re.I):
+            return None
+        new = nums[-1]                               # "X venam, Y podu": the last number is the one wanted
+        if len(nums) == 1 and not re.search(self._SET_WORD + r"\W*$", t, re.I):
+            return None                              # one number and no "podu / maathu": an answer, not a fix
+        d = p.data
+        if re.search(self._SALARY_W, t, re.I) or (new >= 1000 and not re.search(self._OPEN_W, t, re.I)):
+            if not 500 <= new <= 1000000 or p.waiting == "jsalary" or d.get("amount") is None:
+                return None                          # the salary being asked now is an answer, not a correction
+            d["amount"] = new
+            nxt = self._advance(lang)
+            return _t(lang, f"Okay boss, salary changed to Rs.{_money(new)}.", f"சரி பாஸ், சம்பளத்தை ரூ.{_money(new)}-ஆ மாத்திட்டேன்.",
+                      f"Sari boss, salary ah Rs.{_money(new)} nu maathitten.") + "\n" + nxt
+        if re.search(self._OPEN_W, t, re.I) and 1 <= new <= 50 and p.waiting != "vacancies" and d.get("vacancies") is not None:
+            d["vacancies"] = new
+            nxt = self._advance(lang)
+            return _t(lang, f"Okay boss, openings changed to {new}.", f"சரி பாஸ், ஆட்கள் எண்ணிக்கையை {new}-ஆ மாத்திட்டேன்.",
+                      f"Sari boss, openings ah {new} nu maathitten.") + "\n" + nxt
+        return None
+
+    # a job-post field named in a correction: "salary 18000", "count 3 aakku", "role cook ah maathu", "illa weekly"
+    _FIELD_W = {"amount": _SALARY_W, "vacancies": r"(?:count|openings?|vacanc\w*|ethana\s+per|எண்ணிக்கை)",
+                "jrole": r"(?:role|rol|post|velai|ரோல்|வேலை)", "shift": r"(?:shift|ஷிஃப்ட்)",
+                "experience": r"(?:experience|exp|anubava\w*|எக்ஸ்பீரியன்ஸ்|அனுபவ\S*)",
+                "gender": r"(?:gender|ஜெண்டர்)", "age_range": r"(?:age|vayas\w*|vayadh\w*|ஏஜ்|வயசு|வயது)",
+                "benefits": r"(?:benefits?|பெனிஃபிட்\S*)"}
+    _FIX_VERB = r"(?:maath\w*|maatt?ru\w*|aakk?u\w*|aakki\w*|pannu\w*|vei\b|vaiyu\w*|podu\w*|change|make|set|மாத்து\S*|மாற்று\S*|ஆக்கு\S*|வை\S*|போடு\S*)"
+    _STEP_FIELD = {"jrole": "jrole", "vacancies": "vacancies", "jkind": "kind", "jsalary": "amount", "jshift": "shift",
+                   "jexp": "experience", "jgender": "gender", "jage": "age_range", "jbenefits": "benefits"}
+
+    def _named_field(self, text: str) -> str | None:
+        return next((f for f, rx in self._FIELD_W.items() if re.search(rf"(?<![\w\u0B80-\u0BFF]){rx}(?![a-z])", text or "", re.I)), None)
+
+    def _job_field_read(self, rest: str, bare_count: bool = True, free_role: bool = False) -> tuple[str, object] | None:
+        """Which job-post field a phrase gives, and its value - read by the same parsers every step uses.
+        A field said by name wins ("experience 3 years", "age 18 to 35", "gender female podu"); otherwise the value
+        itself tells ("female venum" = gender, "evening" = shift, "food and stay" = benefits)."""
+        named = self._named_field(rest)
+        amount, kind = parse_salary(rest)
+        if amount is None:
+            m = re.search(r"\b(\d{3,7})\b", rest.replace(",", ""))
+            amount = float(m.group(1)) if m and int(m.group(1)) >= 500 else None
+        count = people_count(rest)
+        said = tanglish_normalizer.from_tamil_script(rest) if L.TAMIL_SCRIPT_RE.search(rest) else rest
+        role = _normalize_job_role(said)
+        if named == "experience":
+            v = hr_jobpost.experience(re.sub(self._FIELD_W["experience"], " ", rest, flags=re.I)) or hr_jobpost.experience(rest)
+            return ("experience", v) if v else None
+        if named == "age_range" or (named is None and re.search(r"\b(1[4-9]|[2-6]\d)\s*(?:to|-|muthal|முதல்)\s*([2-7]\d)\s*(?:age|vayas\w*|years?\s+age)", rest, re.I)):
+            v = hr_jobpost.age_range(re.sub(self._FIELD_W["age_range"], " ", rest, flags=re.I).strip())
+            return ("age_range", v) if v else None
+        if named == "gender":
+            v = hr_jobpost.gender(rest)
+            return ("gender", v) if v else None
+        b = [name for name, rx in hr_jobpost.BENEFITS if re.search(rx, rest, re.I)]
+        if named == "benefits" or (named is None and b):
+            return ("benefits", b) if b else None
+        if named == "amount" or (named is None and amount and amount >= 500):
+            return ("amount", amount) if amount and amount >= 500 else None
+        if named == "vacancies" or (named is None and count and re.search(_PEOPLE_WORD, rest, re.I)):
+            return ("vacancies", count) if count and 1 <= count <= 50 else None
+        if (named == "jrole" and (role or free_role)) or (named is None and role):
+            r = role or " ".join(w.title() for w in re.findall(r"[^\W\d_]+", said)
+                                 if w.lower() not in JOB_STOP and not _NOT_ROLE_WORD.fullmatch(w)
+                                 and not re.fullmatch(self._FIX_VERB + "|" + self._FIELD_W["jrole"] + r"|ah|aa|a|ku", w, re.I))[:150]
+            return ("jrole", r) if r else None
+        for f, fn in (("kind", hr_jobpost.salary_kind), ("shift", hr_jobpost.shift), ("gender", hr_jobpost.gender),
+                      ("experience", hr_jobpost.experience)):
+            v = fn(rest)
+            if v and (named is None or named == f) and not (f == "experience" and (v in ("Any", "Fresher / Any") or not re.search(
+                    r"years?|yrs?|varush\w*|experience|exp\b|fresher|anubava\w*|இயர்|வருஷ|அனுபவ|ஃப்ரெஷர்", rest, re.I))):
+                return f, v
+        if bare_count and count and 1 <= count <= 50 and len(rest.split()) <= 3:
+            return "vacancies", count                 # "illa moonu": a bare count word after a "no"
+        return None
+
+    def _store_other(self, field: str, value, lang: str) -> str:
+        """Store a field said out of order and ask the pending question again (nothing else is touched)."""
+        d = self.pending.data
+        d[field] = value
+        if field == "shift":
+            d["start_time"] = d["end_time"] = None    # the timing belongs to the shift: asked again
+        word = {"amount": f"salary Rs.{_money(value)}" if field == "amount" else "", "vacancies": f"{value} per",
+                "jrole": f"role {value}", "kind": f"salary {value}", "shift": f"shift {value}",
+                "experience": f"experience {value}", "gender": f"gender {value}", "age_range": f"age {value}",
+                "benefits": ", ".join(value) if isinstance(value, list) else str(value)}[field]
+        return _t(lang, f"Okay boss, noted {word}.", f"சரி பாஸ், {word} நோட் பண்ணிட்டேன்.",
+                  f"Sari boss, {word} note pannitten.") + "\n" + self._advance(lang)
+
+    def restates(self, text: str) -> str | None:
+        """The job-post field the vendor repeats with the value already stored ("நான் கேட்டதே வெயிட்டர்", "waiter nu
+        sonnen" while the count is asked) - or None. Upset or not, it is a reminder, never a new topic."""
+        p = self.pending
+        if not p or p.action != "job_create" or p.waiting not in hr_jobpost.STEPS:
+            return None
+        t = re.sub(r"[?!.,]", " ", text or "")
+        said = tanglish_normalizer.from_tamil_script(t) if L.TAMIL_SCRIPT_RE.search(t) else t
+        role, stored = _normalize_job_role(said), p.data.get("jrole")
+        if role and stored and role.lower() == str(stored).lower() and self._STEP_FIELD.get(p.waiting) != "jrole":
+            return "jrole"
+        return None
+
+    def holds(self, text: str) -> bool:
+        """The sentence belongs to the open job post: an answer, a field said out of order, the role repeated, or a
+        complaint about it ("enna job nu kekka varala", "puriyala") - never a reason to drop the post."""
+        p = self.pending
+        if not p or p.action != "job_create" or p.waiting not in hr_jobpost.STEPS:
+            return False
+        h = hr_jobpost.heard(text or "")
+        if re.search(r"\b(?:attendance|leave|layoff|interview|applicant\w*|resume|shortlist|reject|sales|bill\w*|offer|poster|video)\b|"
+                     r"அட்டென்டன்ஸ்|லீவ்|ஆஃபர்|போஸ்டர்", h, re.I):
+            return False                             # another topic, said by name
+        return bool(self.restates(text) or self.answers_step(text) or self._job_field_read(h, bare_count=False)
+                    or self._UPSET.search(h) or JOB.search(h) or len(re.findall(r"[\w\u0B80-\u0BFF]+", text or "")) <= 2)
+
+    def answers_step(self, text: str) -> bool:
+        """The sentence gives a value for the job-post step being asked (or names a job-post field to change) -
+        so a question mark or a "?" word from speech-to-text ("Or twenty thousand dollar?") is not a new topic."""
+        p = self.pending
+        if not p or p.action != "job_create" or p.waiting not in hr_jobpost.STEPS:
+            return False
+        w, t = p.waiting, hr_jobpost.heard(text or "")
+        if hr_jobpost.accepts(w, t) or (self._named_field(t) and self._job_field_read(t, bare_count=False)):
+            return True
+        if w == "jsalary":
+            return bool(parse_salary(t)[0])
+        if w == "vacancies":
+            return bool(people_count(t))
+        if w == "jrole":
+            return bool(_normalize_job_role(tanglish_normalizer.from_tamil_script(t) if L.TAMIL_SCRIPT_RE.search(t) else t))
+        return False
+
+    def _job_field_fix(self, text: str, lang: str) -> str | None:
+        """A correction inside a job post, for any field, at any step - never a cancel:
+        "illa salary 18000", "illa weekly", "illa moonu per", "ரெண்டு இல்ல மூணு பேர்", "count 3 aakku", "role cook ah maathu".
+        A field named with a change word, or a "no" followed by a new value. The current step's own answer
+        ("இல்ல 10 to 8 வை" at the timing) is left to that step."""
+        p = self.pending
+        if not p or p.action != "job_create" or p.waiting not in hr_jobpost.STEPS or p.data.get("jrole") is None:
+            return None
+        t = (text or "").strip()
+        no = rf"(?<![\w\u0B80-\u0BFF]){self._NO_WORD}(?![\w\u0B80-\u0BFF])|இல்ல\S*|வேண்டாம்|வேணாம்"
+        parts = re.split(no, t, flags=re.I)
+        said_no = len(parts) > 1
+        rest = parts[-1].strip(" ,.!?-") if said_no else t
+        named = any(re.search(rf"(?<![\w\u0B80-\u0BFF]){rx}", t, re.I) for rx in self._FIELD_W.values())
+        if not rest or not (said_no or (named and re.search(self._FIX_VERB, t, re.I))):
+            return None
+        if said_no and p.waiting == "jbenefits":
+            return None                              # "no food" / "illa" at the benefits is an answer
+        if hr_jobpost.accepts(p.waiting, rest) and p.waiting not in ("jtiming", "jage") and not named:
+            return self._reply_job_create(rest, lang)  # "illa weekly" at the salary-type question: just the answer
+        got = self._job_field_read(rest, free_role=bool(re.search(self._FIX_VERB, t, re.I)))
+        if not got:
+            return None
+        field, value = got
+        if self._STEP_FIELD.get(p.waiting) == field:
+            return self._reply_job_create(rest, lang)
+        d = p.data
+        d[field] = value
+        if field == "shift":
+            d["start_time"] = d["end_time"] = None    # the timing belongs to the shift: asked again
+        if field == "amount":
+            d["kind"] = parse_salary(rest)[1] or d.get("kind")
+        label = {"amount": f"salary Rs.{_money(value)}" if field == "amount" else "", "vacancies": f"openings {value}",
+                 "jrole": f"role {value}", "kind": f"salary {value}", "shift": f"shift {value}",
+                 "experience": f"experience {value}", "gender": f"gender {value}", "age_range": f"age {value}",
+                 "benefits": ", ".join(value) if isinstance(value, list) else str(value)}[field]
+        return _t(lang, f"Okay boss, changed the {label}.", f"சரி பாஸ், {label} -ஆ மாத்திட்டேன்.",
+                  f"Sari boss, {label} nu maathitten.") + "\n" + self._advance(lang)
+
+    def _job_role_swap(self, text: str, lang: str) -> str | None:
+        p = self.pending
+        if not p or p.action != "job_create" or p.data.get("jrole") is None:
+            return None
+        m = self._ROLE_SWAP.search(text or "")
+        if not m:
+            return None
+        said = tanglish_normalizer.from_tamil_script(m.group(1)) if L.TAMIL_SCRIPT_RE.search(m.group(1)) else m.group(1)
+        role = _normalize_job_role(said) or " ".join(
+            w.title() for w in re.findall(r"[^\W\d_]+", said) if w.lower() not in JOB_STOP)[:150]
+        if not role:
+            return None
+        p.data["jrole"] = role                       # only the role changes; every other answer stays
+        nxt = self._advance(lang)
+        return _t(lang, f"Okay boss, changed the role to {role}.", f"சரி பாஸ், ரோலை {role}-ஆ மாத்திட்டேன்.",
+                  f"Sari boss, role ah {role} nu maathitten.") + "\n" + nxt
+
     def reply(self, text: str, lang: str) -> str:
         p = self.pending
         if p is None:
@@ -1572,12 +2006,19 @@ class HrEditor:
             fixed = self._apply_correction(text, lang)
             if fixed:
                 return fixed
+        fixed = self._job_number_fix(text, lang) or self._job_role_swap(text, lang) or self._job_field_fix(text, lang)
+        if fixed:
+            return fixed
+        if self.restates(text) and not people_count(text) and not parse_salary(text)[0]:
+            role = p.data["jrole"]
+            return _t(lang, f"Yes boss, {role} is noted.", f"ஆமா பாஸ், {role} தான் நோட் பண்ணிருக்கேன்.",
+                      f"Aamaa boss, {role} dhaan note pannirukken.") + "\n" + self._advance(lang)
         if self.is_new_command(text):
             self.pending = None
             return self.start(text, lang) or _t(lang, "Okay, I stopped the earlier change.", "சரி, முந்தைய மாற்றத்தை நிறுத்தினேன்.",
                                                   "Sari, munnadi sonna change ah niruthitten.")
         p.data["tries"] = p.data.get("tries", 0) + 1
-        if p.data["tries"] > 4:                    # four answers that did not fit: drop it rather than loop
+        if p.data["tries"] > 4 and p.action != "job_create":   # a job post keeps its answers: it asks simply instead                    # four answers that did not fit: drop it rather than loop
             self.pending = None
             return _t(lang, "I could not follow that, so nothing was changed. Please say the whole command again.",
                       "புரியவில்லை, அதனால் எதுவும் மாற்றப்படவில்லை. முழு கட்டளையை மீண்டும் சொல்லுங்கள்.",
@@ -1592,10 +2033,12 @@ class HrEditor:
             nxt = self._advance_many(lang) if p.action == "interview_many" else self._advance_cmany(lang)
             return _t(lang, f"Okay, leaving out {gone}.", f"சரி, {gone} தவிர்க்கப்பட்டார்.", f"Sari, {gone} ah vittudren.") + "\n" + nxt
         if L.NO_RE.match(text) and p.waiting != "reason" \
-                and not (p.waiting in ("jbenefits", "jexp", "jtiming") and hr_jobpost.accepts(p.waiting, text)):   # "illa" = no benefits
+                and not (p.waiting in ("jbenefits", "jexp", "jtiming") and hr_jobpost.accepts(p.waiting, hr_jobpost.heard(text))):   # "illa" = no benefits
             self.pending = None
             return _t(lang, "Okay, nothing was changed.", "சரி பாஸ், எதுவும் மாத்தல.", "Sari, edhuvum maaththala.")
         if p.waiting in ("jrole", "jsalary", "vacancies", "jtype", "jcity") or p.waiting in hr_jobpost.STEPS:
+            if p.action == "job_create" and p.waiting in hr_jobpost.STEPS:
+                text = hr_jobpost.heard(text)        # "தவுசண்ட் ருபீஸ்" -> also "1000 rupees": the parsers read both
             return self._reply_job_create(text, lang)
         if p.waiting in ("pick_many", "when_many"):
             return self._reply_many(text, lang)

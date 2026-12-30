@@ -25,8 +25,57 @@ BENEFITS = [("Food", r"food|saapadu|saappadu|meals?|ஃபுட்|சாப்
 _NONE = re.compile(r"\b(no|none|illa|ille|edhuvum\s+illa|ethuvum\s+illa|onnum\s+illa|nothing|venam|vendaam)\b|"
                    r"எதுவும்\S*\s*இல்ல|எதுவுமே|ஒண்ணும்\s*இல்ல|இல்ல|வேண்டாம்|(?:தர|குடுக்க|கொடுக்க)\s*மாட்ட\S*|\bthara\s+maatt\w*", re.I)
 _SAME = re.compile(r"\b(yes|ok+|okay|okey|okie|continue|continu\w*|proceed|go\s+ahead|next|sari|seri|aama|aamam|same|adhe|athe|athay|athae|athaye|adhaye|adhey|"
-                   r"idhe|ithe|podhum|pothum|confirm|vechukalaam|vaikkalaam|fix\s+pannu\w*|set\s+pannu\w*|vai|vachudu|vechudu)\b|"
+                   r"idhe|ithe|podhum|pothum|confirm|vechukalaam|vaikkalaam|fix\s+pannu\w*|set\s+pannu\w*|vai|vachudu|vechudu|"
+                   r"vach+uk\w*|vech+uk\w*|vass?uk\w*|vachchuk\w*)\b|வச்சு\S*|வெச்சு\S*|வைச்சு\S*|"
                    r"சரி|ஆமா|இதே|அதே|வைக்கலாம்|போதும்|ஓகே|செட்\s*பண்ணு\S*|ஃபிக்ஸ்\s*பண்ணு\S*", re.I)
+
+
+# "no preference" said any way: "parava ila", "prechana illa", "yaara irunthalum ok", "ethuva irunthalum paravala"
+NO_PREF = re.compile(r"\b(?:parava\w*|paravaa\w*|prechan\w*|prachan\w*|prachn\w*|problem)\s+(?:onnum\s+)?(?:ila|illa|illai|illa\w*|ille)\b|"
+                     r"\b(?:yaara|yaaru|evara|ethuva|edhuva|ethuvaa|edhuvaa|yethuva)\s+(?:\w+\s+)?(?:irunth\w*|irundh\w*)\b|"
+                     r"\b(?:paravala\w*|paravaala\w*|doesn'?t\s+matter|no\s+preference)\b|பிரச்சன\S*\s*இல்ல|பரவா\S*|எதுவா\s*இருந்தா\S*|யாரா\s*இருந்தா\S*",
+                     re.I)
+
+
+# English said inside Tamil speech, as speech-to-text writes it ("த்ரீ இயர்ஸ்" -> "three iyars", "தவுசண்ட்" -> "thavusand",
+# "ஒன் இயர்" -> "on year"): the sound-alike -> the English word. Numbers become digits so every parser reads them.
+_SOUND = [(r"thavu?sa?nd|thousan[dt]?|tausand|thausand|thavsand|aayiram|ayiram", "thousand"),
+          (r"handra[dt]|hundre[dt]|nooru", "hundred"),
+          (r"iyars?|yeers?|yiars?|yearsu|varusham|varudam|varsham", "years"),
+          (r"ekspeeriyans\w*|ekspiriyan\w*|experiyan\w*|experi[cs]e\w*|expiriance\w*|eksperi\w*", "experience"),
+          (r"feemel\w*|fimel\w*|female\w*|pombal\w*", "female"), (r"meil|mel|maale|aambal\w*", "male"),
+          (r"jaa?[pb]\w*|jaa?k+", "job"), (r"post+[du]?u?|posd\w*|posttu", "post"),
+          (r"eevining|eveni?ng|iivining", "evening"), (r"maarning|morni?ng|maaning", "morning"),
+          (r"vass?uk+o\w*|vach+uk+o\w*|vech+uk+o\w*|vaccu\w*|vachchu\w*", "vai"), (r"fud|fuud", "food"), (r"sde|stei|sday", "stay")]
+_NUM = [(r"on|won|van|one|wan", 1), (r"doo|too|tu|two|du", 2), (r"three|thri|tree|dhree|thiri|dhri", 3), (r"foor|four|faur", 4),
+        (r"faiv|five|baiv", 5), (r"siks|six", 6), (r"seven|sevan|sevvan", 7), (r"eit|eight|yeit", 8), (r"nain|nine", 9),
+        (r"den|ten|then", 10), (r"dvelv|twelve|tvelv", 12), (r"fifdeen|fifteen|fiftin", 15), (r"dvendi|twenty|tvendi|twendy", 20),
+        (r"dharti|thirty|thardi|therti", 30), (r"fordi|forty|fourty", 40), (r"fifdi|fifty", 50)]
+
+
+def heard(text: str) -> str:
+    """A job-post answer read as it was SAID: the original plus a reading with Tamil-script words romanised and the
+    spoken English numbers / words fixed. "தவுசண்ட் ருபீஸ் தர" -> "... 1000 rupees thara"; "உன் இருந்தால் போதும்"
+    (at the experience) -> "... 1 irunthaal pothum". The original stays first, so nothing it said is lost."""
+    import tanglish_normalizer as T
+    t = text or ""
+    out = " ".join(T._romanize(w) if L.TAMIL_SCRIPT_RE.search(w) else w for w in re.split(r"\s+", t.strip()))
+    out = re.sub(r"[.,!?]+", " ", out)
+    for rx, word in _SOUND:
+        out = re.sub(rf"\b(?:{rx})\b", word, out, flags=re.I)
+    num = "|".join(rx for rx, _ in _NUM)
+    def _n(w):
+        return next(n for rx, n in _NUM if re.fullmatch(rx, w, re.I))
+    out = re.sub(rf"\b({num})\s+thousand\b", lambda m: str(_n(m.group(1)) * 1000), out, flags=re.I)
+    out = re.sub(rf"\b({num})\s+hundred\b", lambda m: str(_n(m.group(1)) * 100), out, flags=re.I)
+    out = re.sub(r"(?<!\d\s)\bthousand\b", "1000", out, flags=re.I)
+    out = re.sub(r"\b(\d+)\s+thousand\b", lambda m: str(int(m.group(1)) * 1000), out, flags=re.I)
+    out = re.sub(rf"\b({num})\b(?=\s+(?:years?|experience|per|peru|aal\w*|irun\w*|irund\w*|pod\w*|poth\w*|venum|staff|people))",
+                 lambda m: str(_n(m.group(1))), out, flags=re.I)
+    out = re.sub(r"\bun\b(?=\s+(?:years?|irun\w*|irund\w*))", "1", out, flags=re.I)     # "உன் இருந்தா போதும்" = "one"
+    out = re.sub(r"\s+", " ", out).strip()
+    plain = re.sub(r"\s+", " ", re.sub(r"[.,!?]+", " ", t)).strip()
+    return t if out.lower() == plain.lower() else f"{t} | {out}"
 
 
 def _t(lang, en, ta, tg):
@@ -53,7 +102,7 @@ def shift(text: str) -> str | None:
         return "Full day"
     if re.search(r"morning|kaalai|kaalaila|மார்னிங்|காலை", t, re.I):
         return "Morning"
-    if re.search(r"evening|night|saayangaalam|maalai|raathri|ஈவினிங்|மாலை|நைட்|இரவு", t, re.I):
+    if re.search(r"evening|night|saaya?ng\w*|sayang\w*|maalai|raathri|ஈவினிங்|மாலை|நைட்|இரவு", t, re.I):
         return "Evening"
     return None
 
@@ -71,7 +120,8 @@ def experience(text: str) -> str | None:
     m = re.search(r"(\d{1,2})\s*(?:to|-|–|முதல்)\s*(\d{1,2})\s*(?:years?|yrs?|varusham|varudam|இயர்ஸ்|வருஷம்|வருடம்)?", t, re.I)
     if m and int(m.group(1)) < int(m.group(2)) <= 30:
         return f"{m.group(1)}-{m.group(2)} years"
-    m = re.search(r"(\d{1,2})\s*\+?\s*(?:years?|yrs?|varusham|varudam|இயர்ஸ்|வருஷம்|வருடம்)", t, re.I)
+    m = re.search(r"(\d{1,2})\s*\+?\s*(?:years?|yrs?|varusham|varudam|இயர்ஸ்|வருஷம்|வருடம்)", t, re.I) or \
+        re.search(r"\b(\d{1,2})\s+(?:years?\s+)?(?:irun\w*|irund\w*)\s+(?:pod\w*|poth\w*|ok|venum)", t, re.I)
     if m and 0 < int(m.group(1)) <= 30:
         return f"{m.group(1)}+ years"
     if re.search(r"\b(any|yaar\s*venaalum|ethuvum|edhuvum|paravala\w*)\b|யார்\s*வேணாலும்|பரவால்ல", t, re.I):
@@ -81,6 +131,8 @@ def experience(text: str) -> str | None:
 
 def gender(text: str) -> str | None:
     t = text or ""
+    if NO_PREF.search(t):
+        return "any"
     if re.search(r"\b(any|anyone|anybody|both|yaar\s*venaalum|yaarum|rendum|ellarum|yaara\s*irundh\w*|paravaala\w*|paravala\w*)\b|"
                  r"யார்\s*வேணாலும்|யாரா\s*இருந்தா\S*|ரெண்டும்|எல்லாரும்|பரவால்ல|பரவாயில்ல", t, re.I):
         return "any"
@@ -117,7 +169,7 @@ def accepts(step: str, text: str) -> bool:
         return True
     if step == "jtiming" and re.search(r"\d{1,2}(?::\d\d)?\s*(?:am|pm)?\s*(?:to|-|–|முதல்|la\s*irundhu)\s*\d", text or "", re.I):
         return True                              # "இல்ல 10 to 8 வை": a custom time, not a "no"
-    return step in ("jtiming", "jage") and same(text)
+    return step in ("jshift", "jtiming", "jage") and (same(text) or bool(NO_PREF.search(text or "")))
 
 
 def same(text: str) -> bool:

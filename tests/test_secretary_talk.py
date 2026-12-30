@@ -18,7 +18,20 @@ def _fake(*a, **k):
     return {"ok": True, "text": "MADE-IN-TEST"}
 
 
-M.MediaBridge.create_offer_poster = M.MediaBridge.create_offer_video = _fake
+from unittest import mock  # noqa: E402
+
+_patches = [mock.patch.object(M.MediaBridge, "create_offer_poster", _fake),
+            mock.patch.object(M.MediaBridge, "create_offer_video", _fake)]
+
+
+def setUpModule():                 # the fake services for this module's tests only, restored afterwards
+    for p in _patches:
+        p.start()
+
+
+def tearDownModule():
+    for p in _patches:
+        p.stop()
 
 
 class TestWords(unittest.TestCase):
@@ -39,7 +52,6 @@ class TestWords(unittest.TestCase):
 class TestSecretary(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        M.MediaBridge.create_offer_poster = M.MediaBridge.create_offer_video = _fake   # other test files patch it too
         try:
             from secretary import Secretary
             Secretary(2, "secretary")
@@ -91,7 +103,7 @@ class TestSecretary(unittest.TestCase):
 
     def test_i_said_no(self):
         _, (a,) = self.talk("வேணாம் சொன்னேன்.")
-        self.assertIn("மன்னிக்கவும்", a)
+        self.assertIn("சாரி பாஸ்", a)   # spoken Tamil since ca7a7fe
         self.assertNotIn("உதவ முடியும்", a)
         _, (b,) = self.talk("cancel")
         self.assertIn("no problem", b)

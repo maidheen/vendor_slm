@@ -2,6 +2,7 @@
 Read-only: nothing here says yes to a change."""
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -993,7 +994,7 @@ class TestScreensFake(unittest.TestCase):
     def test_call(self):
         reply, ui = HS.call(_FakeCur(), 2, "Kala ku call pannu", L.TANGLISH)
         self.assertEqual(ui, {"action": "call_candidate", "candidate_name": "Kala", "applicant_id": 32, "phone": None,
-                              "screen": "call_dialer"})
+                              "phone_source": None, "needs_phone": True, "screen": "call_dialer"})
         self.assertIn("Phone number Ziddu data la illa", reply)
         _, ui = HS.call(_FakeCur(), 2, "ஷார்ட்லிஸ்ட் ஆனவருக்கு கால் பண்ணு", L.TA)
         self.assertEqual(ui["candidate_name"], "Ramesh")
@@ -1059,7 +1060,8 @@ class TestJobPostFlowLive(unittest.TestCase):
 
     def post(self, s, yes):
         log = []
-        with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)):
+        with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)), \
+                mock.patch("hr_editor.writes_allowed", lambda: True):     # the recording connection: no real write
             a = s.ask(yes)
         return a, dict(s.ui), [x for x in log if "INSERT INTO hiring_posts" in x[0]]
 
@@ -1228,7 +1230,8 @@ class TestSpokenTamilJobPost(unittest.TestCase):
         self.assertIn("இதை அப்படியே போஸ்ட் பண்ணிடவா?", out[-1])
         self.assertTrue(s.awaiting_confirm)
         log = []
-        with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)):
+        with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)), \
+                mock.patch("hr_editor.writes_allowed", lambda: True):     # the recording connection: no real write
             a = s.ask("ஆம் பண்ணிடு")
         self.assertTrue(a.startswith("வேலை அறிவிப்பு போட்டாச்சு!"), a)
         self.assertEqual(len([x for x in log if "INSERT INTO hiring_posts" in x[0]]), 1)
@@ -1353,7 +1356,8 @@ class TestShiftTimingLive(unittest.TestCase):
             self.assertIsNone(s.ui.get("screen"), q)
         self.assertTrue(s.awaiting_confirm)
         log = []
-        with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)):
+        with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)), \
+                mock.patch("hr_editor.writes_allowed", lambda: True):     # the recording connection: no real write
             a = s.ask("ஆம் பண்ணிடு")
         self.assertTrue(a.startswith("வேலை அறிவிப்பு போட்டாச்சு!"), a)
         self.assertEqual(s.ui.get("screen"), "job_post_list")
@@ -1593,6 +1597,10 @@ class TestScreenshotRouting(unittest.TestCase):
             s.ask("no")
 
     def test_identity_in_every_tab(self):
+        with mock.patch("nicknames.get", lambda *a, **k: None):    # no saved assistant nickname (data file state)
+            self._identity_in_every_tab()
+
+    def _identity_in_every_tab(self):
         want = {"secretary": "Personal Secretary", "hr": "HR மேனேஜர்", "admin": "அட்மின் மேனேஜர்",
                 "marketing": "மார்க்கெட்டிங் மேனேஜர்", "accounting": "அக்கவுண்ட்ஸ் மேனேஜர்"}
         for role in self.ROLES:
@@ -1680,6 +1688,284 @@ class TestScreenshotRouting(unittest.TestCase):
             a = self.S(2, "accounting").ask(q)
             self.assertTrue(a.startswith("Salary kudukka vendiyavanga:\n1. "), a[:80])
             self.assertNotIn("staff irukkaanga", a)
+
+
+class TestAuditFixes(unittest.TestCase):
+    """2026-12-29 audit: B1 HR read-only by default, B2-B4 phrases, S1 vendor tokens, S4 shared people.
+    ziddu_db is only read; no real connection is ever opened for a write."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from secretary import Secretary
+            cls.S = Secretary
+            Secretary(2, "hr")
+        except Exception as e:                    # pragma: no cover
+            raise unittest.SkipTest(f"database not reachable: {e}")
+
+    def test_b1_live_writes_off_by_default(self):
+        import config as C
+        import hr_editor
+        self.assertFalse(C.HR_LIVE_WRITES)
+        self.assertEqual(C.HR_EDIT_DB, "ziddu_db")
+        self.assertTrue(hr_editor.enabled())                 # the HR conversation still runs
+        self.assertFalse(hr_editor.writes_allowed())          # ... but the Yes is not saved on live data
+        s = self.S(2, "hr")
+        for q in ["cook ku job post podu", "1", "monthly", "20000", "full day", "sari", "fresher", "yaar venaalum",
+                  "sari", "illa"]:
+            s.ask(q)
+        self.assertTrue(s.awaiting_confirm)
+        log = []
+        with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)), \
+                mock.patch("hr_editor.LOG_FILE", os.path.join(tempfile.gettempdir(), "slm_audit_hr.log")):
+            a = s.ask("yes")
+        self.assertIn("read-only", a)
+        self.assertFalse([x for x in log if x[0].lstrip().split()[0].upper() in ("INSERT", "UPDATE", "DELETE")], log)
+        self.assertIsNone(s.hr.pending)
+        with mock.patch.object(C, "HR_LIVE_WRITES", True):
+            self.assertTrue(hr_editor.writes_allowed())
+        with mock.patch.object(C, "HR_EDIT_DB", C.TEST_DB):
+            self.assertTrue(hr_editor.writes_allowed())
+
+    def test_b2_en_means_my(self):
+        for q in ("en kadai sales evlo nu sollura", "en salary evlo nu solra"):
+            a = self.S(2, "hr").ask(q)
+            self.assertNotIn("kuzhambiduchu", a, q)
+        self.assertIn("kuzhambiduchu", self.S(2, "hr").ask("en staff listya kamikara"))
+
+    def test_b3_dish_post_is_not_a_job_post(self):
+        import talk_route
+        self.assertIsNone(talk_route.route("hr", "biryani post podanum", L.TA))
+        self.assertEqual(talk_route.route("hr", "post podanum", L.TA), ("REWRITE", None, "job post podu"))
+        s = self.S(2, "hr")
+        s.ask("biryani post podanum")
+        self.assertNotEqual(s._waiting_for(), "jrole")
+
+    def test_b4_phrases(self):
+        import hr_quick
+        import talk_route
+        for q in ("hr ku pesanum", "HR-a vara sollu"):
+            self.assertEqual(talk_route.wanted_manager(q), "hr", q)
+            s = self.S(2, "secretary")
+            s.ask(q)
+            self.assertEqual(s.switch_to, "hr", q)
+        self.assertFalse(hr_quick.SELF_LEAVE_RE.search("na leave"))
+        self.assertTrue(hr_quick.SELF_LEAVE_RE.search("naan leave-ah"))
+
+    def test_s1_vendor_token(self):
+        import vendor_auth
+        sec = "s" * 40
+        t = vendor_auth.mint(2, 60, secret=sec, now=1000)
+        self.assertEqual(vendor_auth.verify(t, secret=sec, now=1001), 2)
+        self.assertIsNone(vendor_auth.verify(t, secret=sec, now=2000))                 # expired
+        self.assertIsNone(vendor_auth.verify(t[:-1] + ("0" if t[-1] != "0" else "1"), secret=sec, now=1001))
+        self.assertIsNone(vendor_auth.verify(t, secret="x" * 40, now=1001))            # other secret
+        self.assertIsNone(vendor_auth.verify("2.99999999999.abc", secret=""))           # no secret: never valid
+        with self.assertRaises(ValueError):
+            vendor_auth.mint(2, secret="short")
+        with mock.patch.object(vendor_auth.C, "VENDOR_TOKEN_SECRET", sec):
+            good = vendor_auth.mint(2, 600)
+            self.assertIsNone(vendor_auth.check(None, 2, "legacy"))                     # old Vendor App still works
+            self.assertIsNotNone(vendor_auth.check(None, 2, "required"))
+            self.assertIsNone(vendor_auth.check(good, 2, "required"))
+            self.assertIsNotNone(vendor_auth.check(good, 13, "legacy"))                 # a sent token is always checked
+            self.assertIsNotNone(vendor_auth.check("junk", 2, "legacy"))
+
+    def test_s2_default_secrets_listed(self):
+        import config as C
+        with mock.patch.object(C, "SLM_API_KEY", "ziddu_slm_secret_key"):
+            self.assertIn("SLM_API_KEY", C.insecure_settings())
+        with mock.patch.multiple(C, SLM_API_KEY="k" * 40, DB_PASSWORD="a1", WRITER_DB_PASSWORD="b2", HR_DB_PASSWORD="c3",
+                                 VENDOR_AUTH="legacy"):
+            self.assertEqual(C.insecure_settings(), [])
+        with mock.patch.multiple(C, SLM_API_KEY="k" * 40, DB_PASSWORD="a1", WRITER_DB_PASSWORD="b2", HR_DB_PASSWORD="c3",
+                                 VENDOR_AUTH="required", VENDOR_TOKEN_SECRET=""):
+            self.assertTrue(any("SLM_VENDOR_TOKEN_SECRET" in b for b in C.insecure_settings()))
+
+    def test_s4_shared_person_not_changed(self):
+        import hr_editor
+        hr = hr_editor.HrEditor(2)
+        hr.pending = hr_editor.Pending(action="edit_name", data={"emp_id": 1, "old": "Ravi", "new": "Ravi K"})
+        opened = []
+        with mock.patch("hr_editor.writes_allowed", lambda: True), \
+                mock.patch.object(hr_editor.HrEditor, "_own_only", lambda self_, e: False), \
+                mock.patch.object(hr_editor.HrEditor, "_conn", lambda self_: opened.append(1) or _RecConn([])):
+            a = hr._execute(L.TANGLISH)
+        self.assertIn("matha kadaigalilum", a)
+        self.assertEqual(opened, [])
+        self.assertIn("NOT EXISTS", hr_editor._NOT_SHARED)           # the UPDATE refuses it as well
+
+
+class TestHrCompletion(unittest.TestCase):
+    """HR completion: resume by name, screening, job_post_id, role-wise count, call phone, shortlist applicant_id,
+    salary-cycle alerts, resume_data contract. ziddu_db is only read; the one save uses the recording connection."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from secretary import Secretary
+            cls.S = Secretary
+            Secretary(2, "hr")
+        except Exception as e:                    # pragma: no cover
+            raise unittest.SkipTest(f"database not reachable: {e}")
+
+    @staticmethod
+    def rows():
+        return [{"id": 5, "employee_id": 50, "name": "Mani", "role": "Manager", "status": "applied", "created_at": None,
+                 "interview_at": None, "experience": "1-3 years", "age_range": "20-35", "gender": "any"},
+                {"id": 7, "employee_id": 70, "name": "Anifa", "role": "Cook", "status": "shortlisted", "created_at": None,
+                 "interview_at": None, "experience": "Fresher", "age_range": "18-35", "gender": "female"},
+                {"id": 8, "employee_id": 70, "name": "Anifa", "role": "Waiter", "status": "rejected", "created_at": None,
+                 "interview_at": None, "experience": "Any", "age_range": "18-35", "gender": "any"}]
+
+    def named(self, text, resumes=None, pick=None):
+        with mock.patch.object(HS, "_rows", lambda *a, **k: self.rows()):
+            return HS.named(None, 2, text, L.TANGLISH, resumes, pick)
+
+    def test_resume_opens_the_named_applicant(self):
+        reply, ui, more = self.named("Mani resume open pannu")
+        self.assertEqual((ui["action"], ui["applicant_id"]), ("open_resume", 5))         # never the first row by default
+        self.assertIsNone(more)
+
+    def test_duplicate_name_asks_then_number_picks(self):
+        reply, ui, more = self.named("Anifa resume open pannu")
+        self.assertIn("Endha job", reply)
+        self.assertIsNone(ui["applicant_id"])
+        self.assertEqual([r["id"] for r in more], [7, 8])
+        reply, ui, more = self.named("2", pick=more)
+        self.assertEqual((ui["action"], ui["applicant_id"]), ("open_resume", 8))
+        reply, ui, _ = self.named("Anifa cook resume")                                    # the role picks it at once
+        self.assertEqual(ui["applicant_id"], 7)
+
+    def test_screening_with_and_without_resume_data(self):
+        reply, ui, _ = self.named("Mani suit aaguvaangalaa")
+        self.assertEqual(ui["screening"]["verdict"], "needs_details")                     # nothing invented
+        good = {5: {"age": 25, "experience_years": 2}}
+        reply, ui, _ = self.named("Mani suit aaguvaangalaa", good)
+        self.assertEqual(ui["screening"]["verdict"], "suitable")
+        self.assertEqual(ui["applicants"][0]["years_experience"], 2)
+        bad = {5: {"age": 50, "experience_years": 0.5}}
+        reply, ui, _ = self.named("Mani suit aaguvaangalaa", bad)
+        self.assertEqual(ui["screening"]["verdict"], "not_suitable")
+        self.assertIn("✗", reply)
+        reply, ui, _ = self.named("Mani age enna")
+        self.assertIn("kidaikkala", reply)
+        hired = [dict(self.rows()[0], status="hired")]
+        with mock.patch.object(HS, "_rows", lambda *a, **k: hired):
+            self.assertIsNone(HS.named(None, 2, "Mani phone number enna", L.TANGLISH))   # staff: the privacy answer stays
+
+    def test_resume_data_contract(self):
+        import resume_data
+        got = resume_data.clean([{"applicant_id": "5", "age": "27", "experience_years": 2.5, "skills": "biryani, tandoor",
+                                  "phone": "+91 98765 43210", "resume_url": "https://x.example/a.pdf", "gender": "Female"},
+                                 {"applicant_id": "x"}, {"applicant_id": 6, "age": 300, "phone": "12", "resume_url": "javascript:1"}])
+        self.assertEqual(got[5], {"age": 27, "gender": "female", "experience_years": 2.5, "skills": ["biryani", "tandoor"],
+                                  "phone": "+919876543210", "resume_url": "https://x.example/a.pdf"})
+        self.assertEqual(got[6], {})                                                       # bad values dropped, not guessed
+        self.assertNotIn("x", got)
+        import web
+        self.assertIsNone(web.resume_data_of({}))
+        self.assertEqual(web.resume_data_of({"resume_data": {"applicant_id": 5, "age": 30}}), {5: {"age": 30}})
+
+    def test_call_uses_the_app_phone_or_asks_for_it(self):
+        with mock.patch.object(HS, "_rows", lambda *a, **k: self.rows()):
+            _, ui = HS.call(None, 2, "Mani ku call pannu", L.TANGLISH, {5: {"phone": "9876543210"}})
+            self.assertEqual((ui["action"], ui["applicant_id"], ui["phone"], ui["needs_phone"]), ("call_candidate", 5, "9876543210", False))
+            _, ui = HS.call(None, 2, "Anifa ku call pannu", L.TANGLISH)
+            self.assertEqual((ui["applicant_id"], ui["phone"], ui["needs_phone"]), (7, None, True))   # the active application
+
+    def test_role_wise_count(self):
+        import hr_quick
+        cur = mock.Mock()
+        cur.fetchall.return_value = [("Biryani Master", 3), ("Manager", 2), ("Cook", 1)]
+        self.assertEqual(hr_quick.role_count(cur, 2, "role wise staff count sollu", L.TANGLISH),
+                         "Motham 6 staff boss - Biryani Master 3, Manager 2, Cook 1.")
+        self.assertEqual(hr_quick.role_count(cur, 2, "Manager evlo peru?", L.TANGLISH), "Manager 2 per irukkaanga boss.")
+        self.assertEqual(hr_quick.role_count(cur, 2, "Biryani master ethana peru?", L.TANGLISH), "Biryani Master 3 per irukkaanga boss.")
+        self.assertIn("Waiter yaarum", hr_quick.role_count(cur, 2, "waiter evlo peru", L.TANGLISH))
+        self.assertIsNone(hr_quick.role_count(cur, 2, "manager salary evlo", L.TANGLISH))
+        self.assertIsNone(hr_quick.role_count(cur, 2, "staff evlo peru", L.TANGLISH))         # the old total answer stays
+        self.assertIn("%s", cur.execute.call_args[0][0])                                       # vendor-scoped query
+        self.assertEqual(cur.execute.call_args[0][1], (2,))
+        live = self.S(2, "hr").ask("role wise staff count sollu")
+        self.assertRegex(live, r"^Motham \d+ staff boss - ")
+
+    def test_salary_alert_only_for_finished_cycles(self):
+        import datetime as dt
+        import hr_quick
+        cur = mock.Mock()
+        cur.fetchall.return_value = [("Arun", "daily", 500, 3), ("Rif", "monthly", 12000, 6), ("Raja", "weekly", 3000, 0)]
+        a = hr_quick.salary_alert(cur, 2, L.TANGLISH, today=dt.date(2026, 12, 30))          # a Wednesday
+        sql, args = cur.execute.call_args[0]
+        self.assertEqual(args, (dt.date(2026, 12, 30), dt.date(2026, 12, 28), dt.date(2026, 12, 1), 2))
+        self.assertIn("staff_type = 'ziddu'", sql)                                            # own staff: never assumed
+        self.assertIn("is_vendor_paid = 0", sql)
+        self.assertIn("Arun 3 naal (Rs.1,500)", a)
+        self.assertIn("Rif 6 naal (monthly)", a)
+        self.assertNotIn("Raja", a)                                                            # nothing from a running cycle
+        cur.fetchall.return_value = []
+        self.assertIsNone(hr_quick.salary_alert(cur, 2, L.TANGLISH))
+        with mock.patch("hr_quick.salary_alert", lambda *a, **k: "PAY-LINE"):
+            self.assertIn("- PAY-LINE", self.S(2, "hr").briefing())
+            self.assertNotIn("PAY-LINE", self.S(2, "secretary").briefing())                     # HR home only
+        self.assertEqual(self.S(2, "hr").ask("salary baaki yaarukku") and None, None)
+        hr = self.S(2, "hr")
+        hr.ask("salary baaki yaarukku")
+        self.assertEqual(hr.switch_to, "accounting")                                           # Accounts routing intact
+
+    def test_job_post_id_and_navigation(self):
+        def to_confirm():
+            s = self.S(2, "hr")
+            for q in ["cook ku job post podu", "1", "monthly", "20000", "full day", "sari", "fresher", "yaar venaalum", "sari", "illa"]:
+                s.ask(q)
+                self.assertIsNone(s.ui.get("screen"))                                         # same screen during the questions
+            self.assertTrue(s.awaiting_confirm)
+            return s
+        s = to_confirm()
+        log = []
+        with mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)), mock.patch("hr_editor.writes_allowed", lambda: True):
+            s.ask("yes")
+        self.assertEqual((s.ui.get("screen"), s.ui.get("job_post_id")), ("job_post_list", 999))   # 999 = recording lastrowid
+        s = to_confirm()
+        s.ask("no")
+        self.assertNotIn("screen", s.ui)                                                       # cancelled: no navigation
+        s = to_confirm()
+        log = []
+        with mock.patch("hr_editor.LOG_FILE", os.path.join(tempfile.gettempdir(), "slm_hr_completion.log")), \
+                mock.patch.object(type(s.hr), "_conn", lambda self_: _RecConn(log)):
+            a = s.ask("yes")                                                                   # live data: read-only
+        self.assertFalse([x for x in log if x[0].lstrip()[:6].upper() in ("INSERT", "UPDATE", "DELETE")])
+        self.assertIn("read-only", a)
+        self.assertNotIn("job_post_id", s.ui)
+        self.assertNotEqual(s.ui.get("screen"), "job_post_list")
+
+    def test_shortlist_returns_the_applicant_id(self):
+        s = self.S(2, "hr")
+        s.ask("Mani reject pannu")
+        fd = s.form_data
+        self.assertEqual(fd["form_type"], "reject")
+        self.assertTrue(fd["fields"]["applicant_id"])
+        self.assertEqual(s.ui.get("applicant_id"), fd["fields"]["applicant_id"])
+        s.ask("no")
+        s = self.S(2, "hr")
+        s.ask("Anifa shortlist pannu")
+        opts = s.form_data["fields"]["options"]
+        self.assertTrue(opts and all(o["applicant_id"] for o in opts))                         # duplicate: ids to choose from
+        s.ask("no")
+
+    def test_edit_is_not_a_resume_lookup(self):
+        s = self.S(2, "hr")
+        a = s.ask("Anifa number maathu")
+        self.assertNotIn("open_resume", str(s.ui))
+        self.assertNotIn("kidaikkala", a)
+        if s.hr.pending:
+            s.ask("no")
+
+    def test_friendlier_empty_replies(self):
+        import intents
+        msgs = dict(intents.EMPTY_MESSAGES) if hasattr(intents, "EMPTY_MESSAGES") else None
+        src = open(intents.__file__, encoding="utf-8").read()
+        self.assertNotIn("Antha time la yaarum leave la illa", src)
+        self.assertIn("Andha samayathula yaarum leave la illa boss.", src)
+        del msgs
 
 
 if __name__ == "__main__":

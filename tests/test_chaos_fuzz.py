@@ -38,9 +38,12 @@ def _stub(kind):
     return make
 
 
-M.MediaBridge.create_offer_poster = _stub("poster")
-M.MediaBridge.create_offer_video = _stub("video")
-M.MediaBridge.refresh_poster = lambda self, *a, **k: {"ok": True, "url": "stub://refresh", "text": "STUB refresh"}
+def _block_media():
+    """Stub the poster / video services for this script's run only (never at import: other test modules use the real
+    MediaBridge in the same process)."""
+    M.MediaBridge.create_offer_poster = _stub("poster")
+    M.MediaBridge.create_offer_video = _stub("video")
+    M.MediaBridge.refresh_poster = lambda self, *a, **k: {"ok": True, "url": "stub://refresh", "text": "STUB refresh"}
 
 from secretary import Secretary  # noqa: E402
 
@@ -410,6 +413,7 @@ def jump_tests():
 
 # ---------------------------------------------------------------- run
 def main():
+    _block_media()
     t0 = time.time()
     before = checksum()
     same_tests()

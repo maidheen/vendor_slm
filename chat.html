@@ -472,17 +472,14 @@ async function sttReady() {
 }
 async function startVoice() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (SR && navigator.onLine && !srBroken) return startBrowserSR(SR);
-  const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
-  if (canRecord && !(await sttReady()))
-    toast('⏳ The offline speech engine is still loading - trying anyway');
-  startRec();
+  if (SR) return startBrowserSR(SR);             // Chrome / Edge: always the browser's own engine, starts at once
+  startRec();                                    // no SpeechRecognition in this browser: record for the server
 }
 function startBrowserSR(SR) {
   const role = active, lang = $('micLang').value.startsWith('ta') ? 'ta-IN' : 'en-IN';
   stopSpeaking();
   let r;
-  try { r = new SR(); } catch (e) { srBroken = true; return startRec(); }
+  try { r = new SR(); } catch (e) { return startRec(); }
   r.lang = lang; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;   // ta-IN: Tamil + Tanglish
   const s = sr = { r, role, lang, final: '', interim: '', failed: false, conf: 1 };
   $('mic').classList.add('rec'); $('mic').textContent = '⏹';
@@ -501,20 +498,22 @@ function startBrowserSR(SR) {
     const live = (s.final + ' ' + s.interim).trim();
     if (live) { micBanner('🎤 Listening: ' + live + '...', 'rec'); $('q').value = live; }
   };
-  r.onerror = e => {
-    if (SR_FALLBACK.has(e.error)) {             // online engine unusable: record with faster-whisper instead
-      s.failed = 'fallback'; srBroken = true;
-    } else if (e.error === 'no-speech') s.failed = 'quiet';
+  r.onerror = e => {                            // say what went wrong; the next 🎤 tap tries Chrome again
+    if (e.error === 'no-speech') s.failed = 'quiet';
     else if (e.error === 'aborted') s.failed = 'aborted';
-    else { s.failed = 'fallback'; srBroken = true; }   // any other error: faster-whisper takes over
+    else s.failed = e.error || 'error';
   };
   r.onend = async () => {
     if (sr === s) sr = null;
     $('mic').classList.remove('rec'); $('mic').textContent = '🎤';
-    if (s.failed === 'fallback') {
+    const why = { 'not-allowed': '🔒 Microphone blocked - allow it in Chrome (🔒 icon in the address bar) and tap 🎤 again.',
+                  'service-not-allowed': '🔒 Microphone blocked - allow it in Chrome (🔒 icon in the address bar) and tap 🎤 again.',
+                  'audio-capture': '🎙️ No microphone found - plug one in and tap 🎤 again.',
+                  'network': '📶 Chrome voice needs internet - check the connection and tap 🎤 again.',
+                  'language-not-supported': '🌐 This language is not supported here - pick another in the list.' }[s.failed];
+    if (why || (s.failed && !['quiet', 'aborted'].includes(s.failed))) {
       $('q').value = '';
-      if (sttDown) return micBanner('⚠️ Voice is not available right now - please type your question.', 'err');
-      toast('📴 Online voice unavailable - using offline speech engine'); return startRec();
+      return micBanner(why || ('⚠️ Voice error (' + s.failed + ') - tap 🎤 and try again.'), 'err');
     }
     const heard = (s.final || s.interim).trim();
     if (!heard) {
@@ -532,11 +531,11 @@ function startBrowserSR(SR) {
     } catch (e) { /* keep the browser's words */ }
     if (repaired && text !== heard) toast('🧹 Heard "' + heard + '" → understood "' + text + '"');
     lastVoice = { heard, cleaned: text, engine: 'browser', lang: s.lang, at: Date.now() };
-    if (s.conf < VOICE_SURE && !(repaired && text !== heard)) return reviewVoice(text, s.role);   // unsure: show it first
-    await sendVoiceText(text, s.role);
+    await sendVoiceText(text, s.role);           // the final words go straight to the agent
   };
   try { r.start(); }
-  catch (e) { sr = null; srBroken = true; $('mic').classList.remove('rec'); $('mic').textContent = '🎤'; startRec(); }
+  catch (e) { sr = null; $('mic').classList.remove('rec'); $('mic').textContent = '🎤';
+              micBanner('⚠️ Could not start the microphone - tap 🎤 again.', 'err'); }
 }
 async function startRec() {
   const lang = $('micLang').value.startsWith('ta') ? 'ta' : 'en', role = active;

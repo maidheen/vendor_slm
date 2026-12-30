@@ -239,7 +239,7 @@ PROFILE_KEYS = [
                     r"neram|thirakkum|moodum)\b|நேரம்")),
     ("name", _rx(r"\b(shop name|business name|store name|kadai peru|kadai peyar|my name)\b")),
     ("category", _rx(r"\b(category|business type|type of business)\b")),
-    ("status", _rx(r"\b(verified|verification|verify|verifi\w*|status|approved)\b")),
+    ("status", _rx(r"\b(verified|verification|verify|verifi\w*|status|approved|blue\s*tick)\b")),   # "blue tick" = the verified badge
     # "shop details" / "kadai vivaram": the whole shop card (last, so "kadai address details" stays the address)
     ("details", _rx(r"\b(shop|kadai|store|business|restaurant|hotel)\s+(details?|info|information|vivaram\w*)\b|"
                     r"\b(details?|info|information)\s+(of|about)\s+(my|our|the)\s+(shop|store|business|restaurant)\b|"
@@ -276,7 +276,7 @@ def profile_key(original: str, english: str) -> str | None:
         return day_asked(t)
     for key, rx in PROFILE_KEYS:
         if rx.search(t):
-            if key in ("category", "status") and not PROFILE_SUBJECT.search(t) and not re.search(r"\bverif\w*", t, re.I):
+            if key in ("category", "status") and not PROFILE_SUBJECT.search(t) and not re.search(r"\bverif\w*|\bblue\s*tick\b", t, re.I):
                 continue
             if key == "category" and MENU.search(t):     # "category wise dishes" is a menu question
                 continue
@@ -493,12 +493,12 @@ EMPTY_BY_ANY_COLUMN = [
                       "tanglish": "Interview edhuvum schedule aagala."}),
     ("joining_date", {"en": "No joining dates are set.", "ta": "சேரும் தேதிகள் எதுவும் இல்லை.",
                       "tanglish": "Joining date edhuvum set aagala."}),
-    ("leave_reason", {"en": "Nobody is on leave for that period.", "ta": "அந்தக் காலத்தில் யாரும் விடுப்பில் இல்லை.",
-                      "tanglish": "Antha time la yaarum leave la illa."}),
-    ("unpaid_days", {"en": "All attendance days have been paid.", "ta": "எல்லா வருகை நாட்களுக்கும் சம்பளம் கொடுக்கப்பட்டது.",
-                     "tanglish": "Ella attendance naal kum salary kuduthachu."}),
-    ("present_days", {"en": "No attendance records for that period.", "ta": "அந்தக் காலத்தில் வருகைப் பதிவுகள் இல்லை.",
-                      "tanglish": "Antha time la attendance record edhuvum illa."}),
+    ("leave_reason", {"en": "Nobody is on leave for that period.", "ta": "அந்த நேரத்துல யாரும் லீவ்ல இல்ல பாஸ்.",
+                      "tanglish": "Andha samayathula yaarum leave la illa boss."}),
+    ("unpaid_days", {"en": "All attendance days have been paid.", "ta": "வந்த எல்லா நாளுக்கும் சம்பளம் குடுத்தாச்சு பாஸ்.",
+                     "tanglish": "Vandha ella naalukkum salary kuduthaachu boss."}),
+    ("present_days", {"en": "No attendance records for that period.", "ta": "அந்த நேரத்துக்கு அட்டென்டன்ஸ் எதுவும் போடல பாஸ்.",
+                      "tanglish": "Andha samayathukku attendance edhuvum podala boss."}),
     ("selection_status", {"en": "No applicants with that status.", "ta": "அந்த நிலையில் விண்ணப்பதாரர்கள் இல்லை.",
                           "tanglish": "Antha status la applicants yaarum illa."}),
     ("post_no", {"en": "You have no posts yet.", "ta": "உங்களுக்கு இன்னும் போஸ்ட்கள் இல்லை.",

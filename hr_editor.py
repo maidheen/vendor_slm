@@ -2,10 +2,13 @@
 lay off Ziddu-hired staff, open / close job posts.
 
 Safety, the same way as the menu editor:
-- Only for the HR tab, and only when the server runs on the TEST copy (config.HR_EDIT_DB, default ziddu_test).
+- Only for the HR tab. The HR conversation runs when the server's database is config.HR_EDIT_DB (default ziddu_db).
 - Nothing is written until the vendor says Yes to a summary of the exact change.
-- Writes use their own DB account (vendor_slm_hr) that can touch only the HR tables of the test copy, and every
-  statement is limited to the logged-in vendor's rows (vendor_id = ...).
+- The Yes is SAVED only on the test copy (config.TEST_DB, ziddu_test), or on the live database when
+  SLM_HR_LIVE_WRITES=1. Default (0): on live data the whole HR flow is talked through, but nothing is written.
+- Writes use their own DB account (vendor_slm_hr) that can touch only the HR tables, and every statement is limited
+  to the logged-in vendor's rows (vendor_id = ...). A person (employees / users row) who is also linked to ANOTHER
+  vendor is never renamed or re-numbered from here: those rows are shared between shops.
 - Every change is appended to logs/hr_changes.log.
 Rows are written the way the Ziddu app writes them (worked out from the app's own rows):
 - hire: applicant -> hired (is_selected = 1, joining_date), a Ziddu staff row, an employment_progress row
@@ -34,7 +37,18 @@ LOG_FILE = os.getenv("SLM_HR_LOG") or os.path.join(os.path.dirname(os.path.abspa
 
 
 def enabled() -> bool:
+    """The HR conversation (job post, hire, leave ...) runs on this database."""
     return C.DB_NAME == C.HR_EDIT_DB
+
+
+# S4: an employees row linked to another vendor is shared - the UPDATE itself refuses it too (0 rows -> rolled back)
+_NOT_SHARED = (" AND NOT EXISTS (SELECT 1 FROM staff s WHERE s.employee_id = employees.id AND s.vendor_id <> %s)"
+               " AND NOT EXISTS (SELECT 1 FROM applicants a WHERE a.employee_id = employees.id AND a.vendor_id <> %s)")
+
+
+def writes_allowed() -> bool:
+    """The final Yes may be saved: the test copy, or live data only with SLM_HR_LIVE_WRITES=1."""
+    return C.HR_EDIT_DB == C.TEST_DB or C.HR_LIVE_WRITES
 
 
 def _t(lang: str, en: str, ta: str, tg: str) -> str:
@@ -415,6 +429,7 @@ class HrEditor:
         self.vendor_id = int(vendor_id)
         self.pending: Pending | None = None
         self.screen: str | None = None              # the app screen after a change ("job_post_list")
+        self.last_job_post_id: int | None = None    # hiring_posts.id of the post just saved
         self.last_messages: list[dict] = []         # ready WhatsApp messages to candidates, after a change
         self._nudged: set[int] = set()             # interviews already reminded about in this conversation
 
@@ -495,6 +510,11 @@ class HrEditor:
                              "interview_at": iso(q.get("when"))} for q in d.get("queue", [])]}
         elif p.action == "interview":
             f = {"applicant_id": a.get("id"), "name": a.get("name"), "job_role": a.get("job_role"), "interview_at": when}
+        elif p.action in ("shortlist", "reject"):
+            f = {"applicant_id": a.get("id"), "name": a.get("name"), "job_role": a.get("job_role"),
+                 "current_status": a.get("selection_status"),
+                 "options": [{"applicant_id": o.get("id"), "job_role": o.get("job_role"), "status": o.get("selection_status")}
+                             for o in ((p.options or []) if p.waiting == "pick" else [])] or None}
         elif p.action == "add":
             f = {"name": (d.get("emp") or {}).get("name"), "phone": d.get("phone"), "role": d.get("role"),
                  "salary": d.get("amount"), "salary_type": d.get("kind")}
@@ -1962,10 +1982,32 @@ class HrEditor:
                   f"Confirm pannunga: {j['job_role']} job post ah {'close' if p.action == 'job_close' else 'open'} pannanum.")
 
     # ------------------------------------------------------------ write
+    def _shared_reply(self, name: str, lang: str) -> str:
+        return _t(lang, f"{name} is also with other shops on Ziddu, so their profile can only be changed by them in the app.",
+                  f"{name} மற்ற கடைகளிலும் உள்ளார்; அவர்களே app-ல் மாற்ற வேண்டும்.",
+                  f"{name} matha kadaigalilum Ziddu la irukkaanga. Adhanaala avanga profile ah avangale app la maathanum.")
+
+    def _read_only_reply(self, p, lang: str) -> str:
+        try:
+            os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+            with open(LOG_FILE, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"time": dt.datetime.now().isoformat(timespec="seconds"), "db": C.HR_EDIT_DB,
+                                    "vendor": self.vendor_id, "action": p.action, "saved": False,
+                                    "why": "SLM_HR_LIVE_WRITES=0"}, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+        return _t(lang, "HR changes are read-only right now, boss - nothing was saved.",
+                  "HR மாற்றங்கள் இப்போ read-only-ல இருக்கு பாஸ் — எதுவும் சேவ் ஆகல.",
+                  "HR maatrangal ippo read-only la irukku boss — edhuvum save aagala.")
+
     def _execute(self, lang: str) -> str:
         p, v = self.pending, self.vendor_id
         self.pending = None
         d = p.data
+        if not writes_allowed():                 # B1: live data is never written unless SLM_HR_LIVE_WRITES=1
+            return self._read_only_reply(p, lang)
+        if p.action in ("edit_name", "edit_phone") and not self._own_only(d["emp_id"]):   # S4: checked again at the Yes
+            return self._shared_reply(d.get("old") or "", lang)
         conn = self._conn()
         try:
             with conn.cursor() as cur:
@@ -1980,11 +2022,11 @@ class HrEditor:
                     one("UPDATE applicants SET selection_status = 'interview', interview_at = %s WHERE id = %s AND vendor_id = %s",
                         (dt.datetime.combine(d["date"], dt.time(*d["time"])), d["app"]["id"], v))
                 elif p.action == "edit_name":
-                    one("UPDATE employees SET name = %s WHERE id = %s", (d["new"], d["emp_id"]))
+                    one("UPDATE employees SET name = %s WHERE id = %s" + _NOT_SHARED, (d["new"], d["emp_id"], v, v))
                 elif p.action == "edit_phone":
                     uid = (self._rows("SELECT user_id FROM employees WHERE id = %s", (d["emp_id"],)) or [{}])[0].get("user_id")
+                    one("UPDATE employees SET phone_number = %s WHERE id = %s" + _NOT_SHARED, (d["phone"], d["emp_id"], v, v))
                     one("UPDATE users SET phone_number = %s WHERE id = %s AND user_type = 'employee'", (d["phone"], uid))
-                    one("UPDATE employees SET phone_number = %s WHERE id = %s", (d["phone"], d["emp_id"]))
                 elif p.action == "edit_role":
                     one("UPDATE applicants SET hiring_post_id = %s WHERE id = %s AND vendor_id = %s AND selection_status <> 'hired'",
                         (d["job"]["id"], d["app"]["id"], v))
@@ -2075,6 +2117,7 @@ class HrEditor:
                       f"Mudinjuduchu. {d['staff']['name']} ku {d['date']:%d %b %Y} leave cancel panniyachu.")
         if p.action == "job_create":
             self.screen = "job_post_list"                  # the app opens the Job Post List as proof
+            self.last_job_post_id = d.get("new_id")        # ... and can highlight the new post
             return hr_jobpost.posted(d, lang)
         try:
             if p.action == "interview_many":

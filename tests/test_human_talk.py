@@ -11,7 +11,21 @@ import media_bridge as M          # noqa: E402
 import smalltalk                  # noqa: E402
 import tanglish_normalizer as T   # noqa: E402
 
-M.MediaBridge.create_offer_poster = M.MediaBridge.create_offer_video = lambda *a, **k: {"ok": False, "text": "BLOCKED"}
+from unittest import mock  # noqa: E402
+
+_BLOCK = lambda *a, **k: {"ok": False, "text": "BLOCKED"}   # noqa: E731
+_patches = [mock.patch.object(M.MediaBridge, "create_offer_poster", _BLOCK),
+            mock.patch.object(M.MediaBridge, "create_offer_video", _BLOCK)]
+
+
+def setUpModule():                 # posters / videos blocked for this module's tests only, restored afterwards
+    for p in _patches:
+        p.start()
+
+
+def tearDownModule():
+    for p in _patches:
+        p.stop()
 
 
 class TestWords(unittest.TestCase):
@@ -67,7 +81,7 @@ class TestTalk(unittest.TestCase):
 
     def test_screenshot_answers(self):
         _, (a,) = self.talk("hr", "நான் சொல்றதை நீ தப்பு தப்பா புரிஞ்சிக்கிறேன்.")
-        self.assertIn("மன்னிக்கவும்", a)
+        self.assertIn("சாரி பாஸ்", a)   # spoken Tamil since ca7a7fe: மன்னிக்கவும் -> சாரி பாஸ்
         self.assertNotIn("Rs.", a)
         _, (a,) = self.talk("sales", "நான் பேசுவதை நீ புரிஞ்சுக்க முடியுதா உன்னால?")
         self.assertIn("புரியுது", a)

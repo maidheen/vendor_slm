@@ -33,9 +33,11 @@ def _no_media(*a, **k):
     raise AssertionError("poster / video generation must not run in this test")
 
 
-for _name in ("create_offer_poster", "create_offer_video", "refresh_poster"):
-    if hasattr(media_bridge.MediaBridge, _name):
-        setattr(media_bridge.MediaBridge, _name, _no_media)
+def _block_media():
+    """Only when this script runs: never at import, so unittest discover's other modules keep the real class."""
+    for _name in ("create_offer_poster", "create_offer_video", "refresh_poster"):
+        if hasattr(media_bridge.MediaBridge, _name):
+            setattr(media_bridge.MediaBridge, _name, _no_media)
 
 root = pymysql.connect(host=C.DB_HOST, port=C.DB_PORT, user=C.ADMIN_USER, password=C.ADMIN_PASSWORD,
                        database=C.DB_NAME, autocommit=True)
@@ -258,6 +260,7 @@ def tamil_figure_or_none(a, s):
 
 
 def main():
+    _block_media()
     started = time.time()
     convs = conversations()
     total = sum(len(turns) for _, turns in convs)

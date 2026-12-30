@@ -310,6 +310,8 @@ def _greet_lang(question: str) -> str | None:
         return L.TA
     if re.match(r"(?:vanakk?am|vannakam|vanakam|hey+|vaanga|vanga|vaango)\b", q):
         return L.TANGLISH
+    if re.match(r"(?:hi+|hello+|helo|hlo|hai|hy)[\s,!.]+(?:da|di|dei|machan|machi|nga|anna|akka|pa|ma)\b", q):
+        return L.TANGLISH                    # "hi da", "hello nga": a Tanglish word with the hello -> Tanglish
     if re.match(r"(?:hi+|hello+|helo|hlo|hai|hy|good (?:morning|afternoon|evening)|gm)\b", q):
         return L.EN
     return None
@@ -888,6 +890,8 @@ class Secretary:
         menu_name = None
         if mf and not (mf.pending and mf.pending.get("added")) and not cmd.get("on_menu"):
             try:
+                # "Chicken Biryani Vassu" (voice talk stuck to the name): the menu dish inside it, not a new dish
+                cmd["dish"] = mf._menu_dish_in(cmd["dish"], cmd["dish"]) or cmd["dish"]
                 on_menu = mb.find_dish(self.vendor_id, cmd["dish"])
             except Exception:
                 on_menu = True                       # menu not readable here: the service checks the dish itself
@@ -2034,14 +2038,36 @@ class Secretary:
         """HR: resume screening and trial calls (with screen / action fields for the app); None = not one of those."""
         if self.role != "hr" or self.vendor_id is None or self._busy() or getattr(self, "_media_confirm", None):
             return None
-        if not (hr_screens.CALL_RE.search(question or "") or hr_screens.SCREEN_RE.search(question or "")
-                or hr_screens.SHORT_RE.search(question or "")):
+        q = question or ""
+        pick = getattr(self, "_applicant_pick", None)
+        self._applicant_pick = None                  # a "which job?" question is answered by the very next message only
+        editing = bool(self._HR_EDIT_WORDS.search(q))
+        named_ask = not editing and bool(hr_screens.OPEN_RE.search(q) or hr_screens.ASSESS_RE.search(q)
+                                         or hr_screens.DETAIL_RE.search(q))
+        if not (pick or named_ask or hr_screens.CALL_RE.search(q) or hr_screens.SCREEN_RE.search(q)
+                or hr_screens.SHORT_RE.search(q)):
+            return None
+        if pick and not named_ask and not re.fullmatch(r"\W*\d{1,2}\W*", q) and not any(
+                x["role"] and x["role"].lower() in q.lower() for x in pick) and not (
+                hr_screens.CALL_RE.search(q) or hr_screens.SCREEN_RE.search(q) or hr_screens.SHORT_RE.search(q)):
             return None
         lang = L.TA if L.TAMIL_SCRIPT_RE.search(question) else self._talk_lang(question)
+        if lang == L.EN and re.search(r"\b\w+(?:aangalaa|aangala|angalaa|aaguma|aagumaa|alaa|pannu\w*|kaattu|paaru)\b|"
+                                      r"\b(?:enna|evlo|ethana|ku|kku|indha)\b", q, re.I):
+            lang = L.TANGLISH                        # "Mani suit aaguvaangalaa" is Tanglish, not English
+        resumes = getattr(self, "resume_data", None) or {}
         try:
             with self.conn.cursor() as cur:
-                got = hr_screens.call(cur, self.vendor_id, question, lang) or \
-                    hr_screens.screening(cur, self.vendor_id, question, lang)
+                got = None
+                if pick or named_ask:                # one named applicant: resume / screening / details
+                    one = hr_screens.named(cur, self.vendor_id, q, lang, resumes, pick)
+                    if one:
+                        reply, ui, more = one
+                        self._applicant_pick = more
+                        got = (reply, ui)
+                if not got:
+                    got = hr_screens.call(cur, self.vendor_id, q, lang, resumes) or \
+                        (hr_screens.screening(cur, self.vendor_id, q, lang) if not named_ask or hr_screens.SCREEN_RE.search(q) else None)
         except Exception as e:
             self._log_error(question, e)
             return None
@@ -2051,11 +2077,21 @@ class Secretary:
         self.last_lang, self.last_sql, self.last_english = lang, "(hr: applicants / call)", None
         return reply
 
+    # "Anifa number maathu" / "Anifa peru change" is an HR edit (hr_editor), never a resume lookup
+    _HR_EDIT_WORDS = re.compile(r"\b(maath\w*|maatt\w*|change\w*|update\w*|correct\w*|edit\w*|add\w*|podu|pottu|sethu|"
+                                r"shortlist\w*|reject\w*|hire\w*|interview\s+(?:vai|vaiyu|fix|set)\w*)\b|மாத்து|மாற்று", re.I)
+
     def _set_screen(self, question: str) -> None:
         """screen for the answer just given: the job post form, the Job Post List after posting, attendance / pay."""
         hr = getattr(self, "hr", None)
         if hr and getattr(hr, "screen", None):
             self.ui["screen"] = hr.screen
+            if hr.screen == "job_post_list" and getattr(hr, "last_job_post_id", None):
+                self.ui["job_post_id"] = hr.last_job_post_id
+                hr.last_job_post_id = None
+        elif hr and hr.pending and hr.pending.action in ("shortlist", "reject", "interview", "hire") \
+                and (hr.pending.data or {}).get("app"):
+            self.ui.setdefault("applicant_id", hr.pending.data["app"].get("id"))
         elif hr and hr.pending and hr.pending.action == "job_create":
             self.ui["screen"] = None             # the 10 questions: the app stays on the mic screen (no page jump)
         elif "screen" not in self.ui and self.role in ("hr", "accounting") and not getattr(self, "switch_to", None) \
@@ -2096,7 +2132,9 @@ class Secretary:
             return None                      # multi-person HR queue: "venam" drops only the current person
         if self._waiting_for() in hr_jobpost.STEPS and hr_jobpost.accepts(self._waiting_for(), q):
             return None                      # "illa" at "food, stay, bonus tharuveengalaa?" = no benefits, not cancel
-        at_own_no = has_confirm or bool(mf and (mf.awaiting_yes_no or (mf.pending and mf.pending.get("waiting", "").startswith("add_"))))
+        at_own_no = has_confirm or bool(mf and (mf.awaiting_yes_no or (mf.pending and (
+            mf.pending.get("waiting", "").startswith("add_")
+            or mf.pending.get("suggest")))))   # "'Mutton Biryani' ku poster pannava, illa vera dish?" -> "no" = which dish
         if at_own_no and L.NO_RE.match(q):
             return None
         is_cancel = (not at_own_no and bool(BARE_NO_RE.fullmatch(q))) or (
@@ -3137,6 +3175,7 @@ class Secretary:
                 rev_cnt, avg_rat = H._rows(cur, "SELECT COUNT(*), ROUND(COALESCE(AVG(rating),0),2) FROM vendor_reviews WHERE is_hidden=0")[0]
                 top_row = H._rows(cur, "SELECT product_name FROM menu_items WHERE is_available=1 ORDER BY is_bestseller DESC, id ASC LIMIT 1")
                 dish = top_row[0][0] if top_row else "Chicken biriyani"
+                pay_alert = hr_quick.salary_alert(cur, self.vendor_id, lang) if self.role == "hr" else None
         except Exception:
             return L.msg(f"greeting_{self.role}", lang)
         cmd = f"{dish} ku 15% offer poster podu"
@@ -3146,7 +3185,7 @@ class Secretary:
         sales_txt_en = f"{int(b_cnt)} bills today (Rs.{H._money(b_tot)})" if int(b_cnt) else f"{int(tot_cnt)} total bills (Rs.{H._money(tot_amt)}), 0 today"
         sales_txt_ta = f"இன்று {int(b_cnt)} பில்கள் (ரூ.{H._money(b_tot)})" if int(b_cnt) else f"மொத்தம் {int(tot_cnt)} பில்கள் (ரூ.{H._money(tot_amt)}), இன்று 0"
         sales_txt_tg = f"inniku {int(b_cnt)} bills (Rs.{H._money(b_tot)})" if int(b_cnt) else f"motham {int(tot_cnt)} bills (Rs.{H._money(tot_amt)}), inniku 0"
-        return _t3(lang,
+        text = _t3(lang,
                    f"Welcome back! Live shop briefing for {self.vendor_name}:\n"
                    f"- Sales: {sales_txt_en} | Active offers: {int(act_offers)}\n"
                    f"- Staff: {int(staff_cnt)} total (today: {int(att_p)} present, {int(att_l)} leave)\n"
@@ -3162,6 +3201,10 @@ class Secretary:
                    f"- Staff: {int(staff_cnt)} peru (inniku: {int(att_p)} present, {int(att_l)} leave)\n"
                    f"- Pending bills: {int(pend_cnt)} (Rs.{H._money(pend_tot)}) | Reviews: {int(rev_cnt)} ({avg_rat}/5)\n"
                    f"Suggestion: {dish} ku 15% Off offer poster podalama? (Yes / No)")
+        if pay_alert:                    # HR home: salary days from a finished pay cycle still unpaid (hr_quick.salary_alert)
+            head, _, last = text.rpartition("\n")
+            text = f"{head}\n- {pay_alert}\n{last}"
+        return text
 
     def _smalltalk(self, question: str) -> str | None:
         """'how are you' / 'enna panra' / 'எப்படி இருக்க' -> a warm reply and this manager's help. Business advice

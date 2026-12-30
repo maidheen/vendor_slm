@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import media_bridge as M          # noqa: E402
@@ -45,8 +46,10 @@ class TestChooser(unittest.TestCase):
 class TestFlows(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        M.MediaBridge.create_offer_poster = _BLOCK
-        M.MediaBridge.create_offer_video = _BLOCK
+        for name in ("create_offer_poster", "create_offer_video"):    # scoped: undone in tearDownClass
+            p = mock.patch.object(M.MediaBridge, name, _BLOCK)
+            p.start()
+            cls.addClassCleanup(p.stop)
         try:
             from secretary import Secretary
             cls.S = Secretary

@@ -905,6 +905,11 @@ for _role in ROLE_NAMES:
     }
 
 
+# an app that still sends an old role name ("sales") gets the same refusal as the role it now means
+import config as _C
+for _old, _new in _C.ROLE_ALIASES.items():
+    if f"refusal_{_new}" in MSG:
+        MSG.setdefault(f"refusal_{_old}", MSG[f"refusal_{_new}"])
 _READ_ONLY_WHERE = {    # where the change IS made, so the vendor is never left with only a "no"
     "accounting": {EN: " Salary is changed in the Ziddu app -> Staff -> Salary.",
                    TA: " சம்பளத்தை Ziddu ஆப் -> Staff -> Salary-ல மாத்தலாம்.",

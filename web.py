@@ -106,6 +106,14 @@ def parse_request(req: dict):
     return vendor_id, role, question
 
 
+def resume_data_of(req: dict) -> dict | None:
+    """Optional "resume_data" (one object or a list) -> {applicant_id: fields}, types checked (resume_data.clean)."""
+    if not req.get("resume_data"):
+        return None
+    import resume_data
+    return resume_data.clean(req.get("resume_data")) or None
+
+
 def page_context_of(req: dict) -> str | None:
     """Optional page_context: the screen the app has open ("home", "job_post", "applicants", "shortlist", "staff",
     "attendance_pay", "reports"). Missing = keep the last one; anything else = no page."""
@@ -185,10 +193,13 @@ def refresh_poster(req: dict) -> dict:
     return {"ok": res["ok"], "text": res["text"], "media": res.get("media"), "reason": res.get("reason")}
 
 
-def answer(source: str, vendor_id: int, role: str, question: str, page_context: str | None = None) -> dict:
+def answer(source: str, vendor_id: int, role: str, question: str, page_context: str | None = None,
+           resume_data: dict | None = None) -> dict:
     role = C.ROLE_ALIASES.get(role, role)
     s = get_secretary(source, vendor_id, role)
     with s["lock"]:                              # one question at a time per conversation
+        if resume_data:                          # the app's resume details for this vendor's applicants (resume_data.py)
+            s["sec"].resume_data = {**(getattr(s["sec"], "resume_data", None) or {}), **resume_data}
         reply = s["sec"].ask(question, page_context=page_context)
         confirm = s["sec"].awaiting_confirm
         whatsapp = s["sec"].take_whatsapp_all()
@@ -264,7 +275,50 @@ def _speakable(out: dict) -> None:
                 out[key] = clean
 
 
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
+_legacy_warned = set()
+
+
+def _host_only(value: str) -> str:
+    v = (value or "").strip().lower()
+    if v.startswith("["):                                  # [::1]:8000
+        return v[: v.find("]") + 1] if "]" in v else v
+    return v.rsplit(":", 1)[0] if v.count(":") == 1 else v
+
+
 class Handler(BaseHTTPRequestHandler):
+    def _key_ok(self) -> bool:
+        return hmac.compare_digest(self.headers.get("X-API-Key", "").encode(), C.SLM_API_KEY.encode())
+
+    def _dev_local(self) -> bool:
+        """--dev's key-less pages: only this computer (loopback client) and a localhost Host / Origin (no DNS rebinding)."""
+        client = (self.client_address[0] if self.client_address else "") or ""
+        if not (client.startswith("127.") or client in ("::1", "::ffff:127.0.0.1")):
+            return False
+        if _host_only(self.headers.get("Host", "")) not in _LOCAL_HOSTS:
+            return False
+        origin = self.headers.get("Origin")
+        if origin and origin != "null":
+            from urllib.parse import urlparse
+            if (urlparse(origin).hostname or "").lower() not in {"localhost", "127.0.0.1", "::1"}:
+                return False
+        return True
+
+    def _dev_open(self) -> bool:
+        """A key-less dev request is allowed: --dev and from this computer."""
+        return DEV and self._dev_local()
+
+    def _vendor_denied(self, vendor_id) -> str | None:
+        """S1: the X-Vendor-Token must be for this vendor_id (SLM_VENDOR_AUTH=required); legacy = temporary, logged."""
+        import vendor_auth
+        token = self.headers.get("X-Vendor-Token")
+        why = vendor_auth.check(token, vendor_id)
+        if why is None and not token and vendor_id not in _legacy_warned:
+            _legacy_warned.add(vendor_id)
+            print(f"WARNING: legacy auth (TEMPORARY) - vendor {vendor_id} asked without X-Vendor-Token. "
+                  "Set SLM_VENDOR_AUTH=required once the Vendor App backend sends tokens.")
+        return why
+
     def _send(self, code, body, ctype="application/json"):
         data = (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)).encode("utf-8")
         self.send_response(code)
@@ -280,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
             raise ValueError("Content-Type must be application/json.")
         n = int(self.headers.get("Content-Length", 0) or 0)
-        if n > 10000:
+        if n > 65536:                            # resume_data for a page of applicants fits; anything bigger is refused
             raise ValueError("Request too large.")
         return json.loads(self.rfile.read(n) or b"{}")
 
@@ -311,6 +365,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------------------------------------------------------- GET
     def do_GET(self):
+        if DEV and (self.path == "/" or self.path.startswith("/dev/")) and not self._dev_local():
+            return self._send(403, {"error": "The test page is only for this computer (localhost)."})
         if self.path == "/":
             if not DEV:
                 return self._send(404, "The test page is only available with: python web.py --dev",
@@ -413,29 +469,42 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(401, {"error": "Invalid or missing X-API-Key."})
                 req = self._json()
                 vendor_id, role, question = parse_request(req)
-                return self._send(200, answer("api", vendor_id, role, question, page_context_of(req)))
+                denied = self._vendor_denied(vendor_id)
+                if denied:
+                    return self._send(403, {"error": denied})
+                return self._send(200, answer("api", vendor_id, role, question, page_context_of(req), resume_data_of(req)))
 
             if self.path in ("/dev/ask", "/dev/reset"):
                 if not DEV:
                     return self._send(404, {"error": "Not found"})
+                if not self._dev_local():
+                    return self._send(403, {"error": "The test page is only for this computer (localhost)."})
                 req = self._json()
                 if self.path == "/dev/reset":
                     reset_conversations("dev", int(req.get("vendor_id")))
                     return self._send(200, {"ok": True})
                 vendor_id, role, question = parse_request(req)
-                return self._send(200, answer("dev", vendor_id, role, question, page_context_of(req)))
+                return self._send(200, answer("dev", vendor_id, role, question, page_context_of(req), resume_data_of(req)))
 
             if self.path == "/api/poster/refresh":
                 # same dish + offer, a fresh Studio design. The API key, or the local dev chat page.
                 key = self.headers.get("X-API-Key", "")
-                if not (DEV or hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode())):
+                if not (self._dev_open() or self._key_ok()):
                     return self._send(401, {"error": "Invalid or missing X-API-Key."})
-                return self._send(200, refresh_poster(self._json()))
+                req = self._json()
+                if not self._dev_open():
+                    try:
+                        denied = self._vendor_denied(int(req.get("vendor_id")))
+                    except (TypeError, ValueError):
+                        denied = None                    # refresh_poster answers a bad vendor_id itself
+                    if denied:
+                        return self._send(403, {"error": denied})
+                return self._send(200, refresh_poster(req))
 
             if self.path == "/api/stt/normalize":
                 # text heard by the browser's own speech recognition -> the same cleanup as faster-whisper output
                 key = self.headers.get("X-API-Key", "")
-                if not (DEV or hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode())):
+                if not (self._dev_open() or self._key_ok()):
                     return self._send(401, {"error": "Invalid or missing X-API-Key."})
                 req = self._json()
                 text = str(req.get("text") or "")[:2000].strip()
@@ -453,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
                 # one voice message as text (never audio): heard -> cleaned -> what was finally sent. A vendor's
                 # corrections teach speech_learn.py the shop's recurring mishearings.
                 key = self.headers.get("X-API-Key", "")
-                if not (DEV or hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode())):
+                if not (self._dev_open() or self._key_ok()):
                     return self._send(401, {"error": "Invalid or missing X-API-Key."})
                 req = self._json()
                 if str(req.get("sent") or "").strip():
@@ -464,12 +533,16 @@ class Handler(BaseHTTPRequestHandler):
             if self.path.split("?")[0] == "/api/stt":
                 # recorded mic audio (webm / ogg / wav; raw body or multipart field "audio") -> {"text": ...}
                 key = self.headers.get("X-API-Key", "")
-                if not (DEV or hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode())):
+                if not (self._dev_open() or self._key_ok()):
                     return self._send(401, {"error": "Invalid or missing X-API-Key."})
                 audio, lang = self._audio_body()
                 from urllib.parse import parse_qs, urlparse
                 vid = (parse_qs(urlparse(self.path).query).get("vendor_id") or [self.headers.get("X-Vendor-Id", "")])[0]
                 vid = int(vid) if str(vid).isdigit() else None     # only used for that vendor's dish names
+                if vid is not None and not self._dev_open():
+                    denied = self._vendor_denied(vid)
+                    if denied:
+                        return self._send(403, {"error": denied})
                 try:
                     return self._send(200, voice_stt.transcribe(audio, lang, vid))
                 except RuntimeError:
@@ -479,7 +552,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/tts":
                 # a reply read aloud (MP3, neural voice). The API key, or the local dev chat page.
                 key = self.headers.get("X-API-Key", "")
-                if not (DEV or hmac.compare_digest(key.encode(), C.SLM_API_KEY.encode())):
+                if not (self._dev_open() or self._key_ok()):
                     return self._send(401, {"error": "Invalid or missing X-API-Key."})
                 req = self._json()
                 lang = req.get("lang") if req.get("lang") in (L.EN, L.TA, L.TANGLISH) else None
@@ -520,8 +593,16 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     DEV = "--dev" in sys.argv
-    if C.SLM_API_KEY == "ziddu_slm_secret_key":
-        print("WARNING: SLM_API_KEY is the default value. Set your own before going live.")
+    if DEV and _host_only(HOST) not in _LOCAL_HOSTS:
+        sys.exit(f"Refusing to start: --dev (no login) needs SLM_HOST=127.0.0.1, not {HOST}.")
+    if C.VENDOR_AUTH not in ("legacy", "required"):
+        sys.exit("Refusing to start: SLM_VENDOR_AUTH must be legacy or required.")
+    bad = C.insecure_settings()
+    if bad and not DEV and os.getenv("SLM_ALLOW_INSECURE", "0") != "1":
+        sys.exit("Refusing to start: these settings are still on a built-in default or empty - set them in .env:\n  - "
+                 + "\n  - ".join(bad) + "\n(Only for a local test run: SLM_ALLOW_INSECURE=1)")
+    for w in [f"{b} is a built-in default / empty" for b in bad] + C.insecure_warnings():
+        print(f"WARNING: {w}")
     if DEV:
         print("*** DEV MODE: test page with vendor ID + 5 manager tabs, no login. For local testing only. ***")
     import signal

@@ -13,10 +13,13 @@ import re
 import sys
 import tempfile
 
-os.environ["SLM_DB_NAME"] = os.environ["SLM_HR_EDIT_DB"] = os.environ["SLM_TEST_DB"] = "ziddu_test"
-os.environ["SLM_NAMES_FILE"] = os.path.join(tempfile.gettempdir(), "slm_hr_test_names.json")
-os.environ["SLM_UNRECOGNIZED_LOG"] = os.path.join(tempfile.gettempdir(), "slm_unrecognized_test.jsonl")   # never the real log
-os.environ["SLM_HR_LOG"] = os.path.join(tempfile.gettempdir(), "slm_hr_test_changes.log")
+if __name__ == "__main__":
+    # only when run as the script: importing this file (unittest discovery) must never switch the database settings
+    # of the whole test process to ziddu_test
+    os.environ["SLM_DB_NAME"] = os.environ["SLM_HR_EDIT_DB"] = os.environ["SLM_TEST_DB"] = "ziddu_test"
+    os.environ["SLM_NAMES_FILE"] = os.path.join(tempfile.gettempdir(), "slm_hr_test_names.json")
+    os.environ["SLM_UNRECOGNIZED_LOG"] = os.path.join(tempfile.gettempdir(), "slm_unrecognized_test.jsonl")   # never the real log
+    os.environ["SLM_HR_LOG"] = os.path.join(tempfile.gettempdir(), "slm_hr_test_changes.log")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pymysql  # noqa: E402
@@ -470,6 +473,15 @@ def main() -> None:
     check("app" in a.lower() and not f.awaiting_confirm, "a Ziddu user with other shops cannot be renamed here", a)
     a = chat(f, "Yamuna peru maathu", "yes")
     check(not f.awaiting_confirm and "peru" in a.lower(), "'yes' is not taken as the new name", a)
+    # S4 (audit 2026-12-29): even if the chat-level check were skipped, the UPDATE itself never renames a person who is
+    # also with another vendor (Anifa: vendors 2 and 23 in ziddu_test)
+    import hr_editor as _he
+    from unittest import mock as _mock
+    h4 = Secretary(2, "hr").hr
+    h4.pending = _he.Pending(action="edit_name", data={"emp_id": 15, "old": "Anifa", "new": "Anifa Zz"})
+    with _mock.patch.object(_he.HrEditor, "_own_only", lambda self_, e: True):
+        h4._execute("tanglish")
+    check(one("SELECT name FROM employees WHERE id=15")["name"] == "Anifa", "S4: the UPDATE refuses a person shared with another vendor")
 
     # staff leave (attendance) and a new job post, really saved on the test copy
     g = Secretary(2, "hr")

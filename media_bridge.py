@@ -1009,7 +1009,8 @@ class OfferMediaFlow:
     # -------------------------------------------------------- start / reply
     def start_choice(self, cmd: dict, lang: str) -> dict:
         """'<dish> ku <offer> offer podu' without poster/video -> ask 1. Poster / 2. Video / 3. App Offer."""
-        dish_in = cmd["dish"]
+        dish_in = self._menu_dish_in(cmd["dish"], cmd["dish"]) or cmd["dish"]   # "Chicken Biryani Vassu" -> the menu dish
+        cmd = dict(cmd, dish=dish_in)
         hits = []
         try:
             hits = self.mb.menu_matches(self.vendor_id, dish_in)

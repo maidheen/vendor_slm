@@ -85,5 +85,29 @@ def main() -> None:
         print(f"HR-change user '{C.HR_DB_USER}' ready on {C.DB_NAME}.")
 
 
+def new_passwords() -> None:
+    """--new-passwords: random passwords for the three app accounts (ALTER USER only - grants and data unchanged).
+    Prints the .env lines to paste; .env itself is not touched. Run it yourself, then restart web.py."""
+    import secrets
+    new = {"SLM_DB_PASSWORD": (C.DB_USER, secrets.token_urlsafe(24)),
+           "SLM_WRITER_DB_PASSWORD": (C.WRITER_DB_USER, secrets.token_urlsafe(24)),
+           "SLM_HR_DB_PASSWORD": (C.HR_DB_USER, secrets.token_urlsafe(24))}
+    conn = pymysql.connect(host=C.DB_HOST, port=C.DB_PORT, user=C.ADMIN_USER, password=C.ADMIN_PASSWORD, autocommit=True)
+    with conn.cursor() as cur:
+        for _env, (account, pw) in new.items():
+            for host in ("localhost", "127.0.0.1"):
+                cur.execute("SELECT COUNT(*) FROM mysql.user WHERE user = %s AND host = %s", (account, host))
+                if cur.fetchone()[0]:
+                    cur.execute(f"ALTER USER '{account}'@'{host}' IDENTIFIED BY %s", (pw,))
+        cur.execute("FLUSH PRIVILEGES")
+    print("Passwords changed. Put these lines in .env (replace the old ones), then restart web.py:\n")
+    for env, (_account, pw) in new.items():
+        print(f"{env}={pw}")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    if "--new-passwords" in sys.argv:
+        new_passwords()
+    else:
+        main()

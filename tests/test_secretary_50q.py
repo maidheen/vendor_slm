@@ -5,6 +5,7 @@ flow is cancelled."""
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import media_bridge as M          # noqa: E402
@@ -77,7 +78,10 @@ KNOWN_PARTIAL = set()             # every question fully answered (Q14 stock + p
 class TestVendor50(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        M.MediaBridge.create_offer_poster = M.MediaBridge.create_offer_video = _fake
+        for name in ("create_offer_poster", "create_offer_video"):    # scoped: undone after this class
+            p = mock.patch.object(M.MediaBridge, name, _fake)
+            p.start()
+            cls.addClassCleanup(p.stop)
         from secretary import Secretary
         cls.S = Secretary
         try:

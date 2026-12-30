@@ -41,9 +41,20 @@ Content-Type: application/json
 ```
 - `confirm: true` means the Personal Secretary is waiting for Yes / No before saving a menu change;
   the app should show Yes / No buttons and send "yes" or "no" as the next question.
-- Errors: 401 (missing / wrong key), 400 (bad role, empty question, bad JSON), 404 (unknown vendor).
-- **Set your own key** with the `SLM_API_KEY` environment variable before going live (default is
-  `ziddu_slm_secret_key`). The key must stay on the app's server, never inside the mobile app.
+- Errors: 401 (missing / wrong key), 403 (vendor token missing / wrong / for another vendor), 400 (bad role, empty
+  question, bad JSON), 404 (unknown vendor).
+- **Set your own key** with the `SLM_API_KEY` environment variable before going live. The key must stay on the app's
+  server, never inside the mobile app. Without `--dev`, `web.py` refuses to start while `SLM_API_KEY` or the three DB
+  passwords are still built-in defaults (local test run only: `SLM_ALLOW_INSECURE=1`).
+- **Per-vendor sign-in (`X-Vendor-Token`).** The app's *backend* signs the logged-in vendor with
+  `SLM_VENDOR_TOKEN_SECRET` (`vendor_auth.mint(vendor_id)`: `"<vendor_id>.<expiry>.<HMAC-SHA256>"`) and sends it with
+  each request. The secret never goes into the mobile app.
+  - `SLM_VENDOR_AUTH=legacy` (current, **temporary**): requests without a token still work and a warning is logged;
+    a token that is sent must match `vendor_id`.
+  - `SLM_VENDOR_AUTH=required`: every `/api/ask` (and poster refresh / STT with a vendor) needs a matching token.
+- **HR changes:** the HR conversation always runs, but the final Yes is saved only on the test copy (`ziddu_test`),
+  or on live data when `SLM_HR_LIVE_WRITES=1` (default `0`: "read-only, nothing was saved"). A person linked to another
+  vendor is never renamed / re-numbered.
 - A conversation is forgotten after 2 hours without questions (`SESSION_IDLE_S`).
 
 ## Test page (`--dev` only)

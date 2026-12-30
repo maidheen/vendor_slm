@@ -28,6 +28,9 @@ _TALK = (r"(?:kitta|kooda|kitte|kita|ta|aa?|ah|ai|ku|kku)?\s*(?:ippo\s+)?"
          r"connect\w*|maathu\w*|maatthu\w*|transfer\w*|anupp\w*|பேச\S*|வர\s*சொல்லு\S*|கூப்பிடு\S*)")
 _TALK_EN = r"(?:talk|speak|connect\s+me)\s+(?:to|with)\s+(?:the\s+|my\s+)?"
 JOB_RE = re.compile(r"\b(?:job|velai|vela|velaikku)\s*post\w*|\b(?:hire|hiring|aal\s+edukk?\w*|aal\s+venum)\b|ஜாப்\s*போஸ்ட்|வேலைக்கு\s*ஆள்", re.I)
+# B3: inside HR, only a bare "post podanum" (no dish / offer words) means a job post
+BARE_POST_RE = re.compile(r"^\W*(?:(?:oru|pudhu|puthu|new|ippo|boss|naan|naa|enakku)\s+){0,3}post\s+(?:podanum|podu\w*|poda\s+venum|"
+                          r"podalaam\w*|pottu\w*|create\w*)(?:\s+(?:da|boss|please|pls|ippo))*\W*$|^\W*போஸ்ட்\s*போட\S*\W*$", re.I)
 POST_RE = re.compile(r"\bpost\s+(?:podanum|podu\w*|poda\s+venum|podalaam\w*|pottu\w*|panna\w*|create\w*)|போஸ்ட்\s*போட\S*", re.I)
 NEW_JOB_RE = re.compile(r"\b(?:job|velai)\s*post\s+(?:podanum|poda\s+venum|podalaam\w*|podu\w*|pottu\w*|create\w*|new|venum)\b|"
                         r"\b(?:pudhu|puthu|new)\s+job\s*post\b|ஜாப்\s*போஸ்ட்\s*போட\S*", re.I)
@@ -40,7 +43,8 @@ def wanted_manager(text: str) -> str | None:
     for role, words in _ROLE_WORDS:
         w = r"(?:" + words + r")"
         if re.search(r"(?<![\w])" + w + r"\s+" + _MGR + r"\s*" + _TALK, t, re.I) \
-                or re.search(r"(?<![\w])" + w + r"\s+(?:kitta|kooda)\s+(?:ippo\s+)?pes\w*", t, re.I) \
+                or re.search(r"(?<![\w])" + w + r"\s*-?\s*(?:kitta|kooda|ku|kku|a|aa|ah|ai)\s+(?:ippo\s+)?"
+                             r"(?:pes\w*|vara\s*soll?\w*|koopd\w*|koopt\w*)", t, re.I) \
                 or re.search(_TALK_EN + w + r"\s+" + _MGR, t, re.I):
             if role == "secretary" and not re.search(r"secretary|secretery|செகரட்டரி", t, re.I):
                 continue
@@ -101,6 +105,6 @@ def route(role: str, text: str, lang: str, identity_ok: bool = True):
         if role == "hr":
             return None
         return handoff("hr", lang), "hr", t
-    if role == "hr" and POST_RE.search(t) and not _OFFERISH.search(t) and len(t.split()) <= 6:
+    if role == "hr" and BARE_POST_RE.search(t):
         return "REWRITE", None, "job post podu"
     return None

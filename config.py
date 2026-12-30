@@ -83,9 +83,11 @@ ADMIN_PASSWORD = os.getenv("SLM_ADMIN_PASSWORD", "")
 WRITER_DB_USER = os.getenv("SLM_WRITER_DB_USER", "vendor_slm_writer")
 WRITER_DB_PASSWORD = os.getenv("SLM_WRITER_DB_PASSWORD", "vendor_slm_writer_pw")
 
-# HR changes by chat (hire, interview, layoff ...) are switched on ONLY when the server runs on this database:
-# the test copy. With SLM_DB_NAME=ziddu_db (the default) the HR tab only reads. Created by setup_test_db.py
-HR_EDIT_DB = os.getenv("SLM_HR_EDIT_DB", "ziddu_db")       # the database the HR tab may change
+# HR changes by chat (hire, interview, layoff, job post ...): the HR conversation runs when the server's database is
+# HR_EDIT_DB. The final write ("Yes") is saved only on the test copy (TEST_DB), or on any other database (the live
+# ziddu_db) when SLM_HR_LIVE_WRITES=1. Default 0: on live data the HR tab talks the whole flow but saves nothing.
+HR_EDIT_DB = os.getenv("SLM_HR_EDIT_DB", "ziddu_db")       # the database the HR conversation runs on
+HR_LIVE_WRITES = os.getenv("SLM_HR_LIVE_WRITES", "0").strip() == "1"
 TEST_DB = os.getenv("SLM_TEST_DB", "ziddu_test")            # the test copy (reset_test_db.py / setup_test_db.py / tests)
 HR_DB_USER = os.getenv("SLM_HR_DB_USER", "vendor_slm_hr")
 HR_DB_PASSWORD = os.getenv("SLM_HR_DB_PASSWORD", "vendor_slm_hr_pw")
@@ -94,6 +96,13 @@ HR_DB_PASSWORD = os.getenv("SLM_HR_DB_PASSWORD", "vendor_slm_hr_pw")
 # The Vendor App already logs the vendor in; it calls POST /api/ask with this key in the X-API-Key header.
 # CHANGE THIS before going live (set the SLM_API_KEY environment variable).
 SLM_API_KEY = os.getenv("SLM_API_KEY", "ziddu_slm_secret_key")
+# Per-vendor sign-in (vendor_auth.py): the Vendor App's BACKEND signs "this request is vendor N" with this secret and
+# sends it as X-Vendor-Token. Never put the secret in the mobile app.
+#   required = /api/ask etc. need a token whose vendor matches the body's vendor_id (403 otherwise)
+#   legacy   = TEMPORARY: the old X-API-Key + vendor_id requests still work (a warning is logged); a token sent is checked
+VENDOR_AUTH = os.getenv("SLM_VENDOR_AUTH", "legacy").strip().lower()
+VENDOR_TOKEN_SECRET = os.getenv("SLM_VENDOR_TOKEN_SECRET", "")
+VENDOR_TOKEN_TTL_S = int(os.getenv("SLM_VENDOR_TOKEN_TTL_S", "3600"))
 SESSION_IDLE_S = 2 * 3600     # a (vendor, role) conversation is forgotten after 2 hours without questions
 
 # --- Media microservices (Personal Secretary only) ----------------------------
@@ -202,3 +211,34 @@ ROLES = {
 ROLE_ALIASES = {"sales": "marketing", "accounts": "accounting"}
 DEFAULT_ROLE = "secretary"
 MENU_EDIT_ROLES = {"secretary", "admin"}          # Admin Manager and Personal Secretary may add / edit / remove dishes
+
+
+# --- Built-in defaults that must not be used in production (web.py checks them at start) --------------------------
+_DEFAULT_SECRETS = {
+    "SLM_API_KEY": ("ziddu_slm_secret_key", ""),
+    "SLM_DB_PASSWORD": ("vendor_slm_readonly", ""),
+    "SLM_WRITER_DB_PASSWORD": ("vendor_slm_writer_pw", ""),
+    "SLM_HR_DB_PASSWORD": ("vendor_slm_hr_pw", ""),
+}
+
+
+def insecure_settings() -> list[str]:
+    """Settings still on a built-in default / empty. Blocking: the server refuses to start with these (not --dev)."""
+    now = {"SLM_API_KEY": SLM_API_KEY, "SLM_DB_PASSWORD": DB_PASSWORD, "SLM_WRITER_DB_PASSWORD": WRITER_DB_PASSWORD,
+           "SLM_HR_DB_PASSWORD": HR_DB_PASSWORD}
+    bad = [k for k, v in now.items() if v in _DEFAULT_SECRETS[k]]
+    if VENDOR_AUTH == "required" and len(VENDOR_TOKEN_SECRET) < 32:
+        bad.append("SLM_VENDOR_TOKEN_SECRET (32+ characters, needed for SLM_VENDOR_AUTH=required)")
+    return bad
+
+
+def insecure_warnings() -> list[str]:
+    """Defaults that only warn: changing them has side effects that need a decision first."""
+    out = []
+    if VIDEO_SERVICE_SECRET == "ziddu_video_bridge_secret":
+        out.append("VIDEO_SERVICE_SECRET is the default (changing it re-keys vendor video accounts and old video links; "
+                   "set the same value in the Video Service)")
+    if VENDOR_AUTH != "required":
+        out.append("SLM_VENDOR_AUTH=legacy is TEMPORARY: any caller with the API key can name any vendor_id. "
+                   "Switch to required once the Vendor App backend sends X-Vendor-Token")
+    return out

@@ -27,13 +27,16 @@ _TALK = (r"(?:kitta|kooda|kitte|kita|ta|aa?|ah|ai|ku|kku)?\s*(?:ippo\s+)?"
          r"(?:pes\w*|pesa\w*|vara\s*soll?\w*|varach\w*|vara\s+sol\w*|vara\s+venum|koopd\w*|koopt\w*|kupd\w*|kooptu\w*|"
          r"connect\w*|maathu\w*|maatthu\w*|transfer\w*|anupp\w*|பேச\S*|வர\s*சொல்லு\S*|கூப்பிடு\S*)")
 _TALK_EN = r"(?:talk|speak|connect\s+me)\s+(?:to|with)\s+(?:the\s+|my\s+)?"
-JOB_RE = re.compile(r"\b(?:job|velai|vela|velaikku)\s*post\w*|\b(?:hire|hiring|aal\s+edukk?\w*|aal\s+venum)\b|ஜாப்\s*போஸ்ட்|வேலைக்கு\s*ஆள்", re.I)
+JOB_RE = re.compile(r"\b(?:job|velai|vela|velaikku|jaa?k+|jaa?[pb]\w*)\s*pos[dt]\w*|\b(?:hire|hiring|aal\s+edukk?\w*|aal\s+venum)\b|ஜாப்\s*போஸ்ட்|வேலைக்கு\s*ஆள்", re.I)
 # B3: inside HR, only a bare "post podanum" (no dish / offer words) means a job post
+LOOSE_POST_RE = re.compile(r"^\W*(?:(?:oru|pudhu|puthu|new|ippo|boss|naan|naa|nan|enakku|seri|sari|ok|okay|நான்|சரி|ஒரு|புது|இப்ப)\s+){0,4}"
+                           r"(?:pos[dt]\w*|போஸ்ட்\S*)\s*(?:pod\w*|pott\w*|போட\S*|போடு\S*)", re.I)   # nothing named before "post"
 BARE_POST_RE = re.compile(r"^\W*(?:(?:oru|pudhu|puthu|new|ippo|boss|naan|naa|enakku)\s+){0,3}post\s+(?:podanum|podu\w*|poda\s+venum|"
                           r"podalaam\w*|pottu\w*|create\w*)(?:\s+(?:da|boss|please|pls|ippo))*\W*$|^\W*போஸ்ட்\s*போட\S*\W*$", re.I)
 POST_RE = re.compile(r"\bpost\s+(?:podanum|podu\w*|poda\s+venum|podalaam\w*|pottu\w*|panna\w*|create\w*)|போஸ்ட்\s*போட\S*", re.I)
 NEW_JOB_RE = re.compile(r"\b(?:job|velai)\s*post\s+(?:podanum|poda\s+venum|podalaam\w*|podu\w*|pottu\w*|create\w*|new|venum)\b|"
-                        r"\b(?:pudhu|puthu|new)\s+job\s*post\b|ஜாப்\s*போஸ்ட்\s*போட\S*", re.I)
+                        r"\b(?:pudhu|puthu|new)\s+job\s*post\b|ஜாப்\s*போஸ்ட்\s*போட\S*|"
+                        r"\b(?:jaa?k+|jaa?[pb]\w*)\s*pos[dt]\w*\s+(?:pod\w*|pott\w*|venum)", re.I)   # STT: "jaakkposd podanum"
 _OFFERISH = re.compile(r"\b(?:offer|poster|video|reel|insta\w*|facebook|discount|menu)\b|ஆஃபர்|போஸ்டர்|வீடியோ", re.I)
 
 
@@ -88,10 +91,26 @@ def here(role: str, lang: str) -> str:
         lang, f"Naan inga dhaan irukken boss — unga {name[L.TANGLISH]}. Enna venum nu sollunga!")
 
 
+# "naalaikku reminder vei", "remind me at 10": there is no reminder store in this project - say so, never pretend
+REMIND_SET_RE = re.compile(r"\b(?:reminder|remainder|remaindar|alarm)\s+(?:\w+\s+){0,2}(?:vei\w*|vai\w*|podu\w*|set\w*|pannu\w*|create\w*|add\w*)\b|"
+                           r"\b(?:set|create|add)\s+(?:a\s+)?(?:reminder|alarm)\b|\bremind\s+me\b|"
+                           r"(?:ரிமைண்டர்|நினைவூட்ட\S*)\s*(?:\S+\s+){0,2}(?:வை\S*|போடு\S*|செட்\S*)", re.I)
+
+
+def no_reminders(lang: str) -> str:
+    return {L.EN: "Sorry boss, I can't set reminders yet - there's no reminder feature in Ziddu so far. "
+                  "Ask me for today's summary any time and I'll tell you what's pending.",
+            L.TA: "சாரி பாஸ், ரிமைண்டர் வைக்கிற வசதி இன்னும் ஜிட்டுல இல்ல. "
+                  "இன்னைக்கு என்ன பெண்டிங்னு எப்ப வேணாலும் கேளுங்க, சொல்றேன்."}.get(
+        lang, "Sorry boss, reminder vekkura vasathi innum Ziddu la illa. Inniku enna pending nu eppo venaalum kelunga, solren.")
+
+
 def route(role: str, text: str, lang: str, identity_ok: bool = True):
     """(answer, switch_to, switch_question) / ("REWRITE", None, new_question) / None."""
     t = text or ""
     role = "marketing" if role == "sales" else role
+    if REMIND_SET_RE.search(t):
+        return no_reminders(lang), None, None
     target = wanted_manager(t)
     if target:
         job = target == "hr" and (JOB_RE.search(t) or (POST_RE.search(t) and not _OFFERISH.search(t)))
@@ -102,9 +121,16 @@ def route(role: str, text: str, lang: str, identity_ok: bool = True):
             and not re.search(r"\b(?:forget|change|remove|vendaam|vendam|venam|venaam|maathu\w*|vekk\w*|vaikk\w*|vachu\w*|call\s+you|give\s+you)\b|வேண்டாம்|வேணாம்|மாத்து", t, re.I):
         return identity(role, lang), None, None
     if NEW_JOB_RE.search(t) and not _OFFERISH.search(t):
-        if role == "hr":
+        if role == "hr":                         # "ஜாப் போஸ்ட் போடணும்": HR's own job post, read as Tanglish
+            if L.TAMIL_SCRIPT_RE.search(t):      # keep the Tamil words (the role "வெயிட்டர்" is read from them)
+                return "REWRITE", None, "job post podu " + t
+            if not re.search(r"\b(?:job|post|velai)\b", t, re.I):
+                return "REWRITE", None, "job post podu"   # STT spelling ("jaakkposd podanum"): HR reads the plain words
             return None
         return handoff("hr", lang), "hr", t
     if role == "hr" and BARE_POST_RE.search(t):
         return "REWRITE", None, "job post podu"
+    if role == "hr" and LOOSE_POST_RE.search(t) and not _OFFERISH.search(t) and not re.search(
+            r"\b(?:views?|likes?|shares?|result\w*|evlo|ethana|insta\w*)\b|எத்தனை|எவ்வளவு|லைக்", t, re.I):
+        return "REWRITE", None, "job post podu"      # HR tab: "போஸ்ட்டு போடலான்னு கேட்டேன்" is a job post, not a poster
     return None

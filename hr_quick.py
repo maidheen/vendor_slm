@@ -31,7 +31,7 @@ _QUESTION_WORD = re.compile(r"\b(?:evlo|evalo|evvalo|enna|ena|yaar\w*|eppo\w*|ep
 
 
 ROLE_WISE_RE = re.compile(r"\brole\s*(?:-|\s)?\s*(?:wise|vaariya\w*|vaari\w*|padi)\b|\b(?:each|every|ovvoru)\s+role\b|"
-                          r"ரோல்\s*வாரியா|ஒவ்வொரு\s*ரோல்", re.I)
+                          r"ரோல்\s*வாரியா|ரோல்\s*வைஸ்|ஒவ்வொரு\s*ரோல்|\brol\s*vais\b", re.I)
 COUNT_RE = re.compile(r"\b(?:evlo|evalo|evvalo|ethana|ethanai|ethanna|how\s+many|count|number\s+of)\b|எத்தனை|எவ்வளவு", re.I)
 _NOT_COUNT_RE = re.compile(r"\b(?:salary|salari|sambalam|kaasu|panam|apply\w*|applicants?|vacanc\w*|job\s*post|leave|attendance)\b|"
                            r"சம்பள|லீவ்|அப்ளை", re.I)

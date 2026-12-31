@@ -12,9 +12,70 @@ from __future__ import annotations
 import difflib
 import json
 import re
+import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pymysql
+
+PHOTO_DIR = Path(__file__).resolve().parent / "data" / "menu_photos"
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
+ALLOWED_PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def _detect_image_ext(data: bytes) -> str | None:
+    if not data:
+        return None
+    if data[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def save_menu_photo(vendor_id: int, data: bytes, filename: str = "", content_type: str = "") -> dict:
+    """Validate and store a menu item photo with a unique filename under data/menu_photos/<vendor_id>/."""
+    if not isinstance(vendor_id, int) or vendor_id <= 0:
+        raise ValueError("Invalid vendor_id.")
+    if not data:
+        raise ValueError("No photo received.")
+    if len(data) > MAX_PHOTO_BYTES:
+        raise ValueError("Photo is too large (max 5 MB).")
+    ext = _detect_image_ext(data)
+    if not ext:
+        raise ValueError("Unsupported image type. Allowed: JPG, PNG, WEBP.")
+    raw_ext = Path(filename or "").suffix.lower()
+    if raw_ext and raw_ext not in ALLOWED_PHOTO_EXTS:
+        raise ValueError("Unsupported image file extension. Allowed: .jpg, .jpeg, .png, .webp.")
+    stem = re.sub(r"[^A-Za-z0-9_-]", "_", Path(filename or "dish").stem)[:40].strip("_") or "dish"
+    unique_name = f"{uuid.uuid4().hex[:12]}_{stem}{ext}"
+    vdir = PHOTO_DIR / str(vendor_id)
+    vdir.mkdir(parents=True, exist_ok=True)
+    target = vdir / unique_name
+    target.write_bytes(data)
+    return {
+        "filename": unique_name,
+        "photo_path": f"data/menu_photos/{vendor_id}/{unique_name}",
+        "photo_url": f"/media/menu/{vendor_id}/{unique_name}",
+    }
+
+
+def attach_menu_photo(vendor_id: int, menu_item_id: int, photo_ref: str) -> bool:
+    """Link an uploaded photo reference to a vendor's menu item; returns False if not owned/found."""
+    ed = MenuEditor(vendor_id, None)
+    with ed._conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE menu_items SET image=%s WHERE id=%s AND vendor_id=%s",
+                        (photo_ref[:255], int(menu_item_id), int(vendor_id)))
+            if cur.rowcount == 0:
+                cur.execute("SELECT id FROM menu_items WHERE id=%s AND vendor_id=%s",
+                            (int(menu_item_id), int(vendor_id)))
+                if not cur.fetchone():
+                    return False
+        conn.commit()
+    return True
 
 import config as C
 import step_interpreter
@@ -22,7 +83,7 @@ from language import AVAIL_WORD, FIELD_LABELS, NO_RE, VERBS, YES_NO_WORD, YES_RE
 
 ADD_RE = re.compile(r"\b(add|adding|new|insert|include|create|put)\b|serkk|serthu|sethu|சேர்|புதிய", re.I)
 REMOVE_RE = re.compile(r"\b(remove|delete|drop|take\s+off|take\s+out|discontinue)\b|neekk|neeku|thookk|thooku|"
-                       r"நீக்கு|நீக்க|எடு", re.I)
+                       r"நீக்கு|நீக்க|எடு|டெலீட்|தூக்கு|ரிமூவ்", re.I)
 EDIT_RE = re.compile(r"\b(edit|change|update|modify|rename|set|increase|decrease|reduce|raise|make|mark|"
                      r"eththu|eththi|yethu|yeththu|kurai|kuraichu|kuraiyi|kammi\s+pannu|koottu|kootti)\b|"
                      r"maath|maatr|மாற்று|மாத்து", re.I)
@@ -222,7 +283,8 @@ _NUM = r"(\d+(?:\.\d{1,2})?)"
 _PRICE_PATTERNS = [re.compile(p, re.I) for p in (
     rf"\bto\s+{_CUR}?\s*{_NUM}\s*{_CUR}?", rf"\b(?:for|at|@)\s+{_CUR}?\s*{_NUM}\s*{_CUR}?",
     rf"{_CUR}\s*{_NUM}", rf"{_NUM}\s*{_CUR}(?:\s*(?:ku|kku)\b)?", rf"{_NUM}\s*(?:ku|kku)\b",
-    rf"\b(?:price|vilai|rate)\s+{_NUM}")]
+    rf"\b(?:price|vilai|rate)\s*(?:to|is|ah|a)?\s*{_NUM}",
+    rf"விலை\s*{_NUM}")]
 _OUT_OF_STOCK = re.compile(r"\b(out\s+of\s+stock|unavailable|not\s+available|no\s+stock|stock\s+(la\s+)?illa\w*|"
                            r"kidaikkathu)\b|stock\s+without|ஸ்டாக்\S*\s+இல்ல\S*|கிடைக்காது", re.I)
 _IN_STOCK = re.compile(r"\b(back\s+in\s+stock|in\s+stock|available|kidaikkum|ready)\b|கிடைக்கும்", re.I)
@@ -646,6 +708,31 @@ class MenuEditor:
             said = self.parse_change("add " + text, "add " + text) or {}
             if said.get("item") and said.get("category") and said.get("price") is None:   # "Masala Dosa for Tiffin"
                 p.data.update(item=said["item"], category=said["category"])
+        elif w == "description":
+            low_d = (text or "").strip().lower()
+            if re.fullmatch(r"\s*(?:skip|none|no|na|n/a|ill?a|illai|onnum\s+illa|venam|vendam|வேண்டாம்|இல்ல|இல்லை)\s*[.!?]*\s*", low_d, re.I):
+                p.data["description"] = ""
+                p.data["desc_asked"] = True
+            elif p.data.get("price") is None and re.fullmatch(r"\s*(?:rs\.?|₹)?\s*\d+(?:\.\d{1,2})?\s*", low_d, re.I):
+                v = _price(text)
+                if v is not None:
+                    p.data["price"] = v
+            else:
+                p.data["description"] = text.strip()[:255]
+                p.data["desc_asked"] = True
+        elif w == "photo":
+            txt = (text or "").strip()
+            if txt.startswith("/media/menu/") or txt.startswith("data/menu_photos/"):
+                p.data["photo"] = txt[:255]
+                p.data["photo_checked"] = True
+            elif re.fullmatch(r"\s*(?:skip|continue|ok|okay|sari|seri|yes|no|illa|illai|none|venam|vendam|பரவால்ல|வேண்டாம்|இல்ல|இல்லை)\s*[.!?]*\s*", txt, re.I):
+                p.data["photo"] = p.data.get("photo") or None
+                p.data["photo_checked"] = True
+            else:
+                return {"en": f"Please upload a photo for {p.data['item']} via the app camera/gallery, or say 'skip' to continue without a photo.",
+                        "ta": f"{p.data['item']}-க்கு ஆப் கேமரா/கேலரி வழியா போட்டோ அப்லோட் பண்ணுங்க, இல்ல 'skip' சொல்லுங்க.",
+                        "tanglish": f"{p.data['item']}-ku app camera/gallery vazhiya photo upload pannunga, illa 'skip' sollunga."}.get(
+                    lang, f"Please upload a photo for {p.data['item']}, or say 'skip'.")
         elif w == "price":
             v = _price(text)
             if v is None:
@@ -718,7 +805,8 @@ class MenuEditor:
             return None
         d, t = p.data, p.data.get("target") or {}
         f = {"product_name": d.get("item") or t.get("product_name"), "price": float(d["price"]) if d.get("price") else None,
-             "category": d.get("category") or t.get("category_name"), "description": d.get("description")}
+             "category": d.get("category") or t.get("category_name"), "description": d.get("description"),
+             "photo": d.get("photo") or t.get("image")}
         if t:
             f["menu_item_id"] = t.get("id")
             f["current_price"] = float(t["price"]) if t.get("price") is not None else None
@@ -742,17 +830,26 @@ class MenuEditor:
             if not d.get("item"):
                 p.waiting = "name"
                 return msg("ask_name", lang)
+            if not d.get("desc_asked") and not d.get("description"):
+                p.waiting = "description"
+                return {"en": f"Please enter a short description for {d['item']} (or say 'skip').",
+                        "ta": f"{d['item']}-க்கு ஒரு சின்ன விளக்கம் (description) சொல்லுங்க பாஸ் (இல்லைன்னா 'skip' சொல்லுங்க).",
+                        "tanglish": f"{d['item']}-ku oru chinna description sollunga boss (illaina 'skip' sollunga)."}.get(
+                    lang, f"Please enter a short description for {d['item']} (or say 'skip').")
             if not d.get("price"):
                 p.waiting = "price"
                 return msg("ask_price", lang, name=d["item"])
             cats = self._categories()
             if not d.get("category"):
-                if len(cats) == 1:
-                    d["category"] = cats[0]["category_name"]
-                else:
-                    p.waiting = "category"
-                    names = ", ".join(c["category_name"] for c in cats) or "-"
-                    return msg("ask_category", lang, name=d["item"], cats=names)
+                p.waiting = "category"
+                names = ", ".join(c["category_name"] for c in cats) or "-"
+                return msg("ask_category", lang, name=d["item"], cats=names)
+            if not d.get("photo_checked"):
+                p.waiting = "photo"
+                return {"en": f"Please capture or upload a photo for {d['item']} (via camera/gallery), or say 'skip' to continue without a photo.",
+                        "ta": f"{d['item']}-க்கு போட்டோ அப்லோட் பண்ணுங்க பாஸ் (கேமரா/கேலரி), இல்ல போட்டோ இல்லாமல் தொடர 'skip' சொல்லுங்க.",
+                        "tanglish": f"{d['item']}-ku photo upload pannunga boss (camera/gallery), illa photo illama continue panna 'skip' sollunga."}.get(
+                    lang, f"Please upload a photo for {d['item']}, or say 'skip' to continue.")
             cat = self._match_category(d["category"], cats)
             d["category_id"] = cat["id"] if cat else None
             if cat:
@@ -787,7 +884,10 @@ class MenuEditor:
         t = d["target"]
         if p.action == "remove":
             p.waiting = "confirm"
-            return msg("confirm_remove", lang, name=t["product_name"], price=_money(t["price"]))
+            return {"en": f"Okay, delete {t['product_name']} from the menu? Yes / No",
+                    "ta": f"ஓகே, {t['product_name']}-ஐ மெனுவிலிருந்து டெலீட் பண்ணிடவா? Yes / No",
+                    "tanglish": f"Okay, {t['product_name']}-ah menu-la irundhu delete pannidava? Yes / No"}.get(
+                lang, f"Okay, delete {t['product_name']} from the menu? Yes / No")
 
         changes = self._changes(lang)
         if not changes and d.get("available") is not None and d.get("price") is None and not d.get("new_name") \
@@ -876,10 +976,22 @@ class MenuEditor:
                             raise RuntimeError("item not found for this vendor")
                     if p.action == "add":
                         cat_id = self._category_id(cur, d["category"])
-                        cur.execute("INSERT INTO menu_items (vendor_id, menu_category_id, product_name, price, "
-                                    "description, is_available, is_bestseller) VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                                    (v, cat_id, d["item"], d["price"], d.get("description"),
-                                     1 if d.get("available") is not False else 0, 1 if d.get("bestseller") else 0))
+                        if d.get("photo"):
+                            try:
+                                cur.execute("INSERT INTO menu_items (vendor_id, menu_category_id, product_name, image, price, "
+                                            "description, is_available, is_bestseller) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                                            (v, cat_id, d["item"], d["photo"], d["price"], d.get("description"),
+                                             1 if d.get("available") is not False else 0, 1 if d.get("bestseller") else 0))
+                            except pymysql.err.OperationalError:
+                                cur.execute("INSERT INTO menu_items (vendor_id, menu_category_id, product_name, price, "
+                                            "description, is_available, is_bestseller) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                                            (v, cat_id, d["item"], d["price"], d.get("description"),
+                                             1 if d.get("available") is not False else 0, 1 if d.get("bestseller") else 0))
+                        else:
+                            cur.execute("INSERT INTO menu_items (vendor_id, menu_category_id, product_name, price, "
+                                        "description, is_available, is_bestseller) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                                        (v, cat_id, d["item"], d["price"], d.get("description"),
+                                         1 if d.get("available") is not False else 0, 1 if d.get("bestseller") else 0))
                         done = msg("done_add", lang, name=d["item"], price=_money(d["price"]))
                     elif p.action == "remove":
                         cur.execute("DELETE FROM menu_items WHERE id=%s AND vendor_id=%s", (d["target"]["id"], v))
@@ -900,6 +1012,17 @@ class MenuEditor:
                         done = msg("done_edit", lang, name=d["target"]["product_name"],
                                    changes="; ".join(c[2] for c in changes) if changes else "updated")
                 conn.commit()
+                if p.action == "edit":
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT product_name, price, is_available FROM menu_items WHERE id=%s AND vendor_id=%s",
+                                    (d["target"]["id"], v))
+                        vrow = cur.fetchone()
+                        if not vrow:
+                            raise RuntimeError("updated item not found after commit")
+                        if d.get("price") and float(vrow[1]) != float(d["price"]):
+                            raise RuntimeError("price verification mismatch after commit")
+                        if d.get("new_name") and vrow[0] != d["new_name"]:
+                            raise RuntimeError("name verification mismatch after commit")
             # the dish just worked on, for a later "video create pannu" with no dish (a removed dish is not offered)
             self.last_dish = None if p.action == "remove" else (
                 d["item"] if p.action == "add" else d.get("new_name") or d["target"]["product_name"])

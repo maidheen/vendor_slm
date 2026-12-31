@@ -2006,6 +2006,54 @@ def feedback_reply(cur, lang: str, cond: str | None = None) -> str:
     return note + head + "\n" + "\n".join(items)
 
 
+def reviews_summary(cur, lang: str, cond: str | None = None) -> str:
+    """Admin Manager: analyze customer reviews and summarize positives and actual complaints mildly."""
+    where = "is_hidden = 0" + (f" AND {cond}" if cond else "")
+    rows = _rows(cur, f"SELECT rating, comment, created_at FROM vendor_reviews WHERE {where} ORDER BY created_at DESC")
+    total = len(rows)
+    if total == 0:
+        return _t(lang,
+                  "No customer reviews have been received yet (0 reviews).",
+                  "இதுவரை வாடிக்கையாளர் ஃபீட்பேக் எதுவும் பதிவாகவில்லை (0 ரிவ்யூஸ்).",
+                  "Idhuvaraikkum customer feedback edhuvum varala boss (0 reviews).")
+    pos = [r for r in rows if int(r[0] or 0) >= 4]
+    low = [r for r in rows if int(r[0] or 0) <= 3]
+    pos_notes = [str(r[1]).strip() for r in pos if (r[1] or "").strip()][:2]
+    low_notes = [str(r[1]).strip() for r in low if (r[1] or "").strip()][:2]
+    if not low:
+        pos_str = f" ({'; '.join(pos_notes)})" if pos_notes else ""
+        return _t(lang,
+                  f"Total {total} customer reviews received — all {len(pos)} are positive (4-5 stars){pos_str}. Keep up the great work!",
+                  f"மொத்தம் {total} கஸ்டமர் ஃபீட்பேக் கொடுத்திருக்காங்க பாஸ். எல்லாமே நல்ல ரிவ்யூஸ் தான்{pos_str}. இதே மாதிரி தொடரலாம்!",
+                  f"Motham {total} customer feedback kuduthurukkaanga boss. Ellame nalla reviews dhaan{pos_str}. Idhe maadhiri continue pannalam!")
+    comp_txt = "; ".join(low_notes) if low_notes else _t(
+        lang, f"{len(low)} rating(s) of 3 stars or below", f"{len(low)} பேர் 3 ஸ்டார் அல்லது குறைவாக கொடுத்திருக்காங்க",
+        f"{len(low)} per 3 star illa adhu kulla kuduthurukkaanga")
+    return _t(lang,
+              f"Total {total} customer reviews received ({len(pos)} positive, {len(low)} need attention). "
+              f"Most feedback is good, while {len(low)} review(s) noted: {comp_txt}. "
+              f"Let's gently check with the kitchen/team and fine-tune that!",
+              f"மொத்தம் {total} கஸ்டமர் ஃபீட்பேக் கொடுத்திருக்காங்க பாஸ் ({len(pos)} நல்ல ரிவ்யூஸ், {len(low)} கவனிக்க வேண்டியவை). "
+              f"பெரும்பாலான ரிவ்யூஸ் நல்லாதான் இருக்கு. ஆனா {comp_txt} பற்றி சொல்லிருக்காங்க. "
+              f"குக்-கிட்ட / டீம்-கிட்ட பேசி அதை மட்டும் கொஞ்சம் செக் பண்ணிக்கலாம் பாஸ்!",
+              f"Motham {total} customer feedback kuduthurukkaanga boss ({len(pos)} positive, {len(low)} check pannanum). "
+              f"Perumbaalaana reviews nalladhaan irukku. Aana {comp_txt} nu sollirukkaanga. "
+              f"Cook-kitta / team-kitta pesi adha mattum konjam check pannikkalam boss!")
+
+
+def shop_ratings(cur, lang: str) -> str:
+    """Admin Manager: separate Overall Rating (all-time) and Today's Average Rating (with today's count)."""
+    o_cnt, o_avg = _rows(cur, "SELECT COUNT(*), ROUND(COALESCE(AVG(rating), 0), 2) FROM vendor_reviews WHERE is_hidden = 0")[0]
+    t_cnt, t_avg = _rows(cur, "SELECT COUNT(*), ROUND(COALESCE(AVG(rating), 0), 2) FROM vendor_reviews WHERE is_hidden = 0 AND DATE(created_at) = CURDATE()")[0]
+    o_cnt, t_cnt = int(o_cnt or 0), int(t_cnt or 0)
+    o_avg_str = f"{float(o_avg):.2f}/5" if o_cnt else _t(lang, "No ratings yet", "இன்னும் ரேட்டிங் இல்லை", "Innum rating illa")
+    t_avg_str = f"{float(t_avg):.2f}/5" if t_cnt else _t(lang, "No ratings today", "இன்று ரேட்டிங் இல்லை", "Inniku rating illa")
+    return _t(lang,
+              f"Overall Rating: {o_avg_str} ({o_cnt} total ratings)\nToday's Average Rating: {t_avg_str} ({t_cnt} ratings today)",
+              f"ஒட்டுமொத்த ரேட்டிங் (Overall): {o_avg_str} (மொத்தம் {o_cnt} ரேட்டிங்ஸ்)\nஇன்றைய சராசரி ரேட்டிங் (Today): {t_avg_str} (இன்று {t_cnt} ரேட்டிங்ஸ்)",
+              f"Overall Rating: {o_avg_str} (motham {o_cnt} ratings)\nToday's Average Rating: {t_avg_str} (inniku {t_cnt} ratings)")
+
+
 def bill_priority(cur, lang: str) -> str:
     """Accounts Manager: rank pending bills from highest amount / oldest date to lowest, highlighting top priority."""
     cnt, total_amt = _rows(cur, "SELECT COUNT(*), COALESCE(SUM(total_price), 0) FROM bills WHERE payment_status = 'pending'")[0]

@@ -32,7 +32,7 @@ MENU = _rx(r"\b(dish|dishes|items?|menu|foods?|products?|saapadu|sapadu)\b|உ�
 STAFF = _rx(r"\b(staff|staffs|employees?|workers?|aalunga|velaikaranga)\b|ஊழியர்")
 SALES = _rx(r"\b(sales?|revenue|income|earn\w*|bills?|business done|vyabaram|vyaparam|collection|orders?|varumaa?na\w*|varavu)\b|"
             r"விற்பனை|பில்|வருமான")
-REVIEWS = _rx(r"\b(reviews?|ratings?|feedback|stars?|comments?)\b|ரிவ்யூ|மதிப்பீடு")
+REVIEWS = _rx(r"\b(reviews?|ratings?|feedback|stars?|comments?)\b|ரிவ்யூ|மதிப்பீடு|ஃபீட்பேக்|ரேட்டிங்|கருத்து")
 JOBS = _rx(r"\b(jobs?|hiring|vacanc\w*|job posts?|openings?)\b")
 APPLICANTS = _rx(r"\b(applicants?|candidates?|applied|apply|applications?)\b")
 ATTENDANCE = _rx(r"\b(attendance|present|absent|leave|came|vandhanga|vanthanga|check.?in|(?:vandh|vanth|vant)\w*(?:anga|aanga|kanga)a*)\b|வருகை")
@@ -358,17 +358,22 @@ def profile_answer(key: str, v: dict, lang: str) -> str:
             lines.append(f"{DAY_NAMES[lang][d]}: {when}")
         head = {"en": "Your working hours:", "ta": "உங்கள் வேலை நேரம்:", "tanglish": "Unga kadai timing:"}[lang]
         return head + "\n" + "\n".join(lines)
-    if key == "details":                       # the shop card: name, category, status, address, today's hours
-        cat = v.get("business_category") or "-"
-        ok = (v.get("status") or "").lower() == "verified"
+    if key == "details":                       # the shop card: name, type/cuisine, address, supported languages
+        shop_name = (v.get("business_name") or "").strip() or {"en": "Not available", "ta": "தகவல் இல்லை", "tanglish": "Available illa"}[lang]
+        cuisine = (v.get("business_type") or v.get("business_category") or "").strip() or {"en": "Not available", "ta": "தகவல் இல்லை", "tanglish": "Available illa"}[lang]
         addr = profile_answer("address", v, lang).split("\n")
-        place = addr[2] if len(addr) > 2 else "-"
+        place = addr[2] if len(addr) > 2 and addr[2].strip() else {"en": "Not available", "ta": "தகவல் இல்லை", "tanglish": "Available illa"}[lang]
+        langs = {"en": "Tamil and English", "ta": "தமிழ் மற்றும் ஆங்கிலம்", "tanglish": "Tamil and English"}[lang]
+        ok = (v.get("status") or "").lower() == "verified"
         today = profile_answer("day_today", v, lang)
         st = {"en": "Verified ✅" if ok else "Not verified yet", "ta": "சரிபார்க்கப்பட்டது ✅" if ok else "இன்னும் சரிபார்க்கப்படவில்லை",
               "tanglish": "Verified ✅" if ok else "Innum verify aagala"}[lang]
-        rows = {"en": [("Category", cat), ("Status", st), ("Address", place), ("Today", today)],
-                "ta": [("வகை", cat), ("நிலை", st), ("முகவரி", place), ("இன்று", today)],
-                "tanglish": [("Category", cat), ("Status", st), ("Address", place), ("Inniku", today)]}[lang]
+        rows = {"en": [("Shop Name", shop_name), ("Restaurant Type / Cuisine", cuisine), ("Location / Address", place),
+                       ("Supported Languages", langs), ("Status", st), ("Today", today)],
+                "ta": [("கடை பெயர்", shop_name), ("உணவக வகை", cuisine), ("இடம் / முகவரி", place),
+                       ("ஆதரிக்கப்படும் மொழிகள்", langs), ("நிலை", st), ("இன்று", today)],
+                "tanglish": [("Shop Name", shop_name), ("Restaurant Type / Cuisine", cuisine), ("Address", place),
+                             ("Supported Languages", langs), ("Status", st), ("Inniku", today)]}[lang]
         head = {"en": f"Here are your shop details - {name}:", "ta": f"உங்கள் கடை விவரங்கள் - {name}:",
                 "tanglish": f"Unga kadai details - {name}:"}[lang]
         return head + "\n" + "\n".join(f"- {k}: {x}" for k, x in rows)
@@ -1385,6 +1390,8 @@ HANDLER_OWNER = {
     "how_to_check": ALL_ROLES,
     "campaign_analytics": {"marketing"},
     "feedback_reply": {"admin"},
+    "reviews_summary": {"admin"},
+    "shop_ratings": {"admin"},
     "bill_priority": {"accounting"},
     "salary_breakdown": {"hr", "accounting"},
     "salary": {"accounting"}, "staff_salaries": {"accounting"}, "staff_list": {"hr"},
@@ -1572,6 +1579,15 @@ def match(original: str, english: str, skip=()):
 
     # ---------------- reviews ----------------
     if REVIEWS.search(t):
+        if re.search(r"\b(rating|ratings|avg|average|star|stars)\b|ரேட்டிங்|மதிப்பீடு|சராசரி", t, re.I) \
+                and not EXPLICIT_LIST.search(t) and not re.search(r"\b([1-5])\s*stars?\b", t, re.I) \
+                and "shop_ratings" not in skip:
+            return ("py", "shop_ratings", {})
+        if not lst and not re.search(r"\b(bad|worst|poor|negative|low|mosam|kammi)\b|மோச", t, re.I) \
+                and not AVG.search(t) and not LATEST.search(t) \
+                and not re.search(r"\b([1-5])\s*stars?\b", t, re.I) and "reviews_summary" not in skip:
+            rtf = _time_filter(tt, "created_at")
+            return ("py", "reviews_summary", {"cond": rtf[0] if rtf else None})
         if lst and not (AVG.search(t) and not EXPLICIT_LIST.search(t)) or LATEST.search(t):
             return ("SELECT rating, comment, created_at FROM vendor_reviews WHERE is_hidden = 0 "
                     f"ORDER BY created_at DESC LIMIT {_limit(t, 1 if RECENT.search(t) and not re.search(r'reviews|ratings', original, re.I) else 200)}")

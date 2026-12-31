@@ -29,6 +29,7 @@ import agent_brain
 import hr_jobpost
 import hr_screens
 import hr_quick
+import agent_router
 import talk_route
 import page_reader
 import step_interpreter
@@ -1570,6 +1571,10 @@ class Secretary:
                     return out
                 if name == "feedback_reply":
                     return H.feedback_reply(cur, lg, kw.get("cond"))
+                if name == "reviews_summary":
+                    return H.reviews_summary(cur, lg, kw.get("cond"))
+                if name == "shop_ratings":
+                    return H.shop_ratings(cur, lg)
                 if name == "salary_breakdown":
                     self._turn["kind"] = "person"
                     return H.salary_breakdown(cur, text, lg, kw.get("cond"),
@@ -1915,6 +1920,23 @@ class Secretary:
                 pass
             self.conn = connect()
 
+    def _db_reachable(self) -> bool:
+        """False only when the vendor's database really cannot be reached (a test's mock connection is left alone)."""
+        conn = getattr(self, "conn", None)
+        if self.vendor_id is None or conn is None or not hasattr(conn, "ping"):
+            return True
+        try:
+            conn.ping(reconnect=False)
+            return True
+        except Exception:
+            pass
+        try:
+            self.conn = connect()
+            return True
+        except Exception as e:
+            self._log_error("(database reconnect)", e)
+            return False
+
     def _log_error(self, question: str, e: Exception) -> None:
         """Full details go to a local file for fixing - never to the vendor."""
         self._had_error = True              # this turn hit an error: no agent-brain retry on top of it
@@ -1943,9 +1965,22 @@ class Secretary:
                 self.page_context = page_context if page_context in page_reader.PAGES else None
             if getattr(self, "hr", None):
                 self.hr.screen = None
+            if not self._db_reachable():         # never a wrong hand-over / "didn't get it" when the data is down
+                self._depth = depth
+                self.switch_to = self.switch_question = None
+                lang_now = L.TA if L.TAMIL_SCRIPT_RE.search(question or "") else self._talk_lang(question)
+                self.last_lang, self.last_sql, self.last_english = lang_now, "(database unreachable)", None
+                return L.spoken_tamil(_t3(lang_now, "Sorry boss, I can't reach the shop data right now. Nothing was changed - "
+                                                    "please try again in a minute.",
+                                          "சாரி பாஸ், இப்போ கடை டேட்டாவை எடுக்க முடியல. எதுவும் மாத்தல - "
+                                          "ஒரு நிமிஷம் கழிச்சு மறுபடி கேளுங்க.",
+                                          "Sorry boss, ippo kadai data va edukka mudiyala. Edhuvum maathala - "
+                                          "oru nimisham kazhichu marubadi kelunga."))
         try:
             routed = self._talk_route(question) if depth == 0 else None
             if routed and routed[0] == "REWRITE":           # "post podanum" in HR = a new job post
+                if lang is None and L.TAMIL_SCRIPT_RE.search(question or ""):
+                    lang = L.TA                             # "ஜாப் போஸ்ட் போடணும்": the flow talks Tamil
                 question, routed = routed[2], None
             hr_ui = routed[0] if routed else (self._can_do(question) or self._read_page(question) or self._hr_quick(question)
                      or self._hr_screen(question)) if depth == 0 else None
@@ -1988,10 +2023,15 @@ class Secretary:
         return L.CAN_DO.get(self.role, L.CAN_DO["secretary"]).get(lang) or L.CAN_DO["secretary"][L.TA]
 
     def _talk_route(self, question: str):
-        """Who are you / talk to the X manager / a new job post: see talk_route.py."""
+        """Switch / stay / go back (agent_router.py), who are you, talk to the X manager, a new job post (talk_route.py)."""
+        self.switch_kind = self.switch_sales = None
+        lang = L.TA if (L.TAMIL_SCRIPT_RE.search(question or "") or self._talk_lang(question) == L.TANGLISH) else L.EN
+        got = self._agent_command(question, lang)          # 1. switch  2. stay: even in the middle of a flow
+        if got:
+            self.last_sql, self.last_english = "(talk: agent command)", None
+            return got
         if self._busy() or getattr(self, "_media_confirm", None):
             return None
-        lang = L.TA if (L.TAMIL_SCRIPT_RE.search(question or "") or self._talk_lang(question) == L.TANGLISH) else L.EN
         try:                                     # a nickname the vendor gave: the old reply says it ("Naan Lov ...")
             named = bool(nicknames.get(self.vendor_id, self.role) or nicknames.parse(question or ""))
         except Exception:
@@ -1999,7 +2039,46 @@ class Secretary:
         got = talk_route.route(self.role, tanglish_normalizer.fix_voice_words(question or ""), lang, identity_ok=not named)
         if got and got[0] != "REWRITE":
             self.last_lang, self.last_sql, self.last_english = lang, "(talk: route)", None
-        return got
+            if got[1]:                                      # a hand-over: asked for by name, or a job post outside HR
+                self.switch_kind = "manual" if talk_route.wanted_manager(question or "") else "auto"
+            return got
+        if got:                                             # ("REWRITE", None, new question): asked again as that
+            return got
+        owner = agent_router.task_owner(self.role, question) if getattr(self, "delegate_tasks", False) else None
+        if owner and owner != self.role:                    # 3. the task's owner takes it, with the request as said
+            self.switch_kind = "auto"
+            self.last_lang, self.last_sql, self.last_english = lang, "(talk: task owner)", None
+            return talk_route.handoff(owner, lang), owner, question
+        return None
+
+    def _agent_command(self, question: str, lang: str):
+        """"Marketing Manager-க்கு மாறு" / "HR Manager-லேயே இரு" / "munnadi irundha manager ku po"."""
+        cmd = agent_router.command(question)
+        if not cmd:
+            return None
+        kind, target = cmd
+        self.last_lang = lang                               # Tanglish talk gets the Tamil-script reply (as talk_route)
+        job_flow = self.role == "hr" and self._busy()
+        if job_flow and kind == "switch" and agent_router.is_job_field_edit(question):
+            return None                                     # "role ah HR manager ku maathu": a job-post field edit
+        if kind == "stay":
+            if target != self.role:
+                return None                                 # "stay with HR" said to another agent: a switch instead
+            return agent_router.staying(self.role, lang), None, None
+        if kind == "back":
+            target = getattr(self, "previous_role", None)
+            if not target or target == self.role:
+                return agent_router.no_previous(self.role, lang), None, None
+        if target == self.role:
+            return agent_router.staying(self.role, lang), None, None
+        task = "vanakkam"                                   # a bare switch: the new agent greets, nothing else is run
+        if target == "hr" and (talk_route.JOB_RE.search(question) or
+                               (talk_route.POST_RE.search(question) and not talk_route._OFFERISH.search(question))):
+            task = "job post podu"
+        elif target == "marketing" and agent_router.task_owner("secretary", question):
+            task = question                                 # "Marketing manager kitta poster podu sollu": that task
+        self.switch_kind, self.switch_sales = "manual", agent_router.asked_sales(question)
+        return talk_route.handoff(target, lang), target, task
 
     def _hr_quick(self, question: str) -> str | None:
         """HR: "ippo enna panna sollu", who took most leave, the owner's own leave, interview status, "en ... kamikara"."""
@@ -2094,6 +2173,8 @@ class Secretary:
             self.ui.setdefault("applicant_id", hr.pending.data["app"].get("id"))
         elif hr and hr.pending and hr.pending.action == "job_create":
             self.ui["screen"] = None             # the 10 questions: the app stays on the mic screen (no page jump)
+        elif "screen" not in self.ui and self.role == "admin" and self.menu and self.menu.pending:
+            self.ui["screen"] = "menu"
         elif "screen" not in self.ui and self.role in ("hr", "accounting") and not getattr(self, "switch_to", None) \
                 and self._PAY_SCREEN_RE.search(question or "") and not self._busy():
             self.ui["screen"] = "attendance_pay"
@@ -2115,6 +2196,11 @@ class Secretary:
                        "Neenga innum edhuvum kekkala boss.")
         return None
 
+    # "X vendaam, Y ah maathu" / "X வேண்டாம், Y-ஆ மாற்று": a correction inside a flow, not a cancel
+    _CORRECTION_RE = re.compile(
+        r"(?:vendaam|vendam|venaam|venam|venda|வேண்டாம்|வேணாம்)\W+\S+.*?(?:\s*-?\s*(?:ah|aa|a|ஆ|ஆக|ஆவே|ஆ))?\s*"
+        r"(?:maath\w*|maatt?ru\w*|maaththu\w*|podu\w*|vei\b|vaiyu\w*|venum|வேணும்|வேண்டும்|மாற்று\S*|மாத்து\S*|போடு\S*|வை\S*)\W*$",
+        re.I)
     _SPOKEN_CANCEL_RE = re.compile(
         r"\b(?:cancel|stop|niruthu\w*|vendam|venam|venaam|vendaam|pannatha\w*|podatha\w*|thappa\s+purinjikitta\w*)\b|"
         r"கேன்சல்|நிறுத்து|வேண்டாம்|வேணாம்|பண்ணாத\S*|போடாத\S*|தப்பா\s*புரிஞ்சு\S*", re.I)
@@ -2132,6 +2218,9 @@ class Secretary:
             return None                      # multi-person HR queue: "venam" drops only the current person
         if self._waiting_for() in hr_jobpost.STEPS and hr_jobpost.accepts(self._waiting_for(), q):
             return None                      # "illa" at "food, stay, bonus tharuveengalaa?" = no benefits, not cancel
+        if self.hr and self.hr.pending and self._CORRECTION_RE.search(q) and not re.search(
+                r"\b(?:cancel|stop|niruthu\w*)\b|கேன்சல்|நிறுத்து|முழுசா|முழுவதும்|full\s*ah?", q, re.I):
+            return None                      # "Manager வேண்டாம், Cook-ஆ மாற்று": change that field, keep the job post
         at_own_no = has_confirm or bool(mf and (mf.awaiting_yes_no or (mf.pending and (
             mf.pending.get("waiting", "").startswith("add_")
             or mf.pending.get("suggest")))))   # "'Mutton Biryani' ku poster pannava, illa vera dish?" -> "no" = which dish
@@ -2392,7 +2481,7 @@ class Secretary:
         staff = (parsed.get("staff_name") or "").strip()
         amt = parsed.get("amount")
         pct = parsed.get("discount_pct")
-        dur = (parsed.get("duration") or "").strip()
+        dur = str(parsed.get("duration") or "").strip()
         avail = parsed.get("available")
         target_role = (parsed.get("target_role") or "").strip().lower()
         if intent == "out_of_domain":
@@ -2835,6 +2924,9 @@ class Secretary:
             return None
         parts = split_questions(text)
         lang = L.detect(text)
+        if len(parts) == 2 and any(talk_route.JOB_RE.search(p) for p in parts) \
+                and any(hr_editor.hire_need(p, any_role=True) for p in parts):
+            return None                              # "enakku waiter venum, job post podu": ONE job post for that role
         if len(parts) >= 2 and all(len(p.split()) >= 2 for p in parts):
             writes = [p for p in parts if self._is_write(p)]
             reads = [p for p in parts if p not in writes]
@@ -3402,6 +3494,9 @@ class Secretary:
         flow_lang = getattr(self, "_flow_lang", None)
         if flow_lang and self._busy():
             lang = flow_lang
+            if getattr(self, "hr", None) and self.hr.pending and self.hr.pending.action == "job_create" \
+                    and L.TAMIL_SCRIPT_RE.search(typed_raw or question or ""):
+                lang = self._flow_lang = L.TA        # the vendor speaks Tamil in the job post: it continues in Tamil
         forced = self.__dict__.pop("_force_lang", None)
         if forced:
             lang = forced
@@ -3424,6 +3519,7 @@ class Secretary:
         # the vendor asked a real business question in the middle of a flow ("inniku sales evlo" while the menu
         # waits for a price): drop the flow, say sorry once and answer the question (in its own tab)
         if self._busy() and self._is_business_question(question) and not (
+                getattr(self, "hr", None) and self.hr.holds(question)) and not (
                 getattr(self, "media_flow", None) and self.media_flow.pending
                 and self.media_flow.pending.get("waiting") == "dish" and _ASK_ME_RE.search(question)):
             self._cancel_all()
@@ -3448,6 +3544,8 @@ class Secretary:
                 english = self._to_english(question, lang) if waiting == "change" else question
                 self.menu.last_dish = ""                         # "": nothing was saved by this reply
                 reply = self.menu.reply(question, english, lang)
+                if self.role == "admin":
+                    self.ui["screen"] = "menu"
                 if self.menu.last_dish != "":
                     self.last_dish = self.menu.last_dish        # added / edited (None after a removal)
                 return reply
@@ -3508,8 +3606,8 @@ class Secretary:
                                           and not re.search(r"\d", question)))
             if moved_on and self.hr.is_correction(question):
                 moved_on = False                       # "sry maidheen is 2": a fix, not a new topic
-            if moved_on and waiting in hr_jobpost.STEPS and hr_jobpost.accepts(waiting, question):
-                moved_on = False                       # "yaar venaalum" ("who" + "ever") at the gender step
+            if moved_on and waiting in hr_jobpost.STEPS and (hr_jobpost.accepts(waiting, question) or self.hr.holds(question)):
+                moved_on = False                       # "yaar venaalum" at the gender step, "twenty thousand?" at the salary
             if moved_on:
                 self.hr.cancel()
             else:
@@ -3759,9 +3857,12 @@ class Secretary:
                     return L.wrong_role(self.role, "admin", lang)   # menu changes: Admin Manager / Personal Secretary
                 return L.msg("need_vendor", lang)
             # read by a fixed parser from the typed words: works even when Ollama is not running
-            started = self.menu.start(question if lang != L.TA else english, lang, question,
-                                      typed=typed_question if lang != L.TA else english)
+            ta_q = tanglish_normalizer.from_tamil_script(question) if lang == L.TA else question
+            started = self.menu.start(ta_q if lang == L.TA else question, lang, question,
+                                      typed=ta_q if lang == L.TA else typed_question)
             if started:
+                if self.role == "admin":
+                    self.ui["screen"] = "menu"
                 return started
 
         # "remove pannanum", "add pannanum", "edit pannanum": a change with no details -> ask which dish
@@ -3773,8 +3874,13 @@ class Secretary:
                     if action == "remove" and (self.menu.parse_change(english, typed_question) or {}).get("item"):
                         started = self.menu.start(question, lang, question, typed=typed_question)
                         if started:
+                            if self.role == "admin":
+                                self.ui["screen"] = "menu"
                             return started
-                    return self.menu.start_blank(action, lang)
+                    out = self.menu.start_blank(action, lang)
+                    if self.role == "admin":
+                        self.ui["screen"] = "menu"
+                    return out
 
         # "staff eppdi hire pannurathu", "how to hire staff": how to do it in the app, not a refusal
         if HOWTO_RE.search(question) and HIRE_TOPIC_RE.search(question) and self.vendor_id is not None:
@@ -3812,7 +3918,7 @@ class Secretary:
         if pkey:
             self._ensure_conn()
             with self.conn.cursor(pymysql.cursors.DictCursor) as cur:
-                cur.execute(f"SELECT business_name, business_category, status, address, working_days, geo_latitude, "
+                cur.execute(f"SELECT business_name, business_category, business_type, status, address, working_days, geo_latitude, "
                             f"geo_longitude FROM `{C.DB_NAME}`.vendors WHERE id = %s", (self.vendor_id,))
                 v = cur.fetchone() or {}
             self.last_english = english

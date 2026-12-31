@@ -507,6 +507,34 @@ def main() -> None:
     check(one("SELECT COUNT(*) n FROM hiring_posts WHERE vendor_id=2 AND job_role='Cashier' AND salary='14000' AND job_type='full_time' "
               "AND vacancies=1 AND is_jobavailable=1")["n"] == 1, "job post saved")
 
+    # the same through the API: corrections before the Yes, a trip to another manager and back, then the save
+    import web
+    src = "hr-final-verify"
+    posts_before = one("SELECT COUNT(*) n FROM hiring_posts WHERE vendor_id=2")["n"]   # not "before": that is the ziddu_db checksum
+    for q in ["Oru Steward venum da", "rendu per", "monthly", "Salary 25000", "Salary 25000 venam, 21000 podu",
+              "Openings 2 illa, 4 podu"]:
+        r = web.answer(src, 2, "hr", q)
+    check(r["form_data"]["fields"]["salary"] in (21000, "21000") and r["form_data"]["fields"]["vacancies"] == 4,
+          "API job post: salary and openings corrected before the Yes", str(r.get("form_data")))
+    r = web.answer(src, 2, "hr", "Marketing Manager-க்கு மாறு")
+    check(r.get("switch_to") == "marketing", "API job post: switched to Marketing mid-flow", r.get("answer", ""))
+    r = web.answer(src, 2, "marketing", "munnadi irundha manager ku po")
+    check(r.get("switch_to") == "hr", "API job post: back to HR", r.get("answer", ""))
+    for q in ["full day", "ok", "fresher", "any", "18 to 35", "food and stay"]:
+        r = web.answer(src, 2, "hr", q)
+    check(r["confirm"] is True and "Steward" in r["answer"] and "21,000" in r["answer"],
+          "API job post: the flow survived the switch and reached the Yes / No", r["answer"])
+    check(one("SELECT COUNT(*) n FROM hiring_posts WHERE vendor_id=2")["n"] == posts_before, "API job post: nothing saved before the Yes")
+    r = web.answer(src, 2, "hr", "yes")
+    row = one("SELECT id, job_role, salary, vacancies, salary_type FROM hiring_posts WHERE vendor_id=2 AND job_role='Steward' "
+              "ORDER BY id DESC LIMIT 1")
+    check(row and str(row["salary"]) == "21000" and row["vacancies"] == 4,
+          "API job post: Yes saves the corrected values in ziddu_test", str(row))
+    check(row and r.get("job_post_id") == row["id"] and r.get("screen") == "job_post_list",
+          "API job post: reply gives the saved job_post_id and the job post list screen", str({k: r.get(k) for k in ("job_post_id", "screen")}))
+    check(not r["confirm"] and "form_data" not in r, "API job post: nothing left waiting after the save", r["answer"])
+    web.reset_conversations(src, 2)
+
     # a new offer (Personal Secretary), saved on the test copy
     o = Secretary(2, "secretary")
     a = chat(o, "Veg Biryani ku 15% discount podu")

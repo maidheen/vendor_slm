@@ -767,6 +767,12 @@ def _kind_in(text: str) -> str | None:
     return "poster" if poster_word else None                        # "reels poster" = a 9:16 poster
 
 
+# Tamil-script talk that survives the Tanglish filler list: never a dish name on its own
+_TA_FILLER_ONLY = re.compile(
+    r"(?:\s*(?:என|எனக்கு|எனக்கும்|நமக்கு|ஒரு|ஒன்னு|பண்ணு\S*|பண்ணி\S*|போடு\S*|போட\S*|உருவாக்கு\S*|ரெடி|வேணும்|வேண்டும்|"
+    r"செய்\S*|இப்போ|இப்ப|சீக்கிரம்|கொஞ்சம்|தா|தாங்க|குடு\S*|கொடு\S*|பாஸ்|அண்ணா|நம்ம|ஒரு\S*)[\s.,!?]*)+")
+
+
 def parse_media_command(text: str) -> dict | None:
     """'Chicken Biryani ku 20% offer poster podu' -> {"kind": "poster", "dish": "Chicken Biryani", "discount": 20.0,
     "offer_text": None, "language": None, "format": None}; 'Mutton Biryani ku Buy 1 Get 1 video podu' ->
@@ -788,7 +794,10 @@ def parse_media_command(text: str) -> dict | None:
         EN if re.search(r"\benglish\b", text, re.I) else None
     # 9:16 ONLY when asked for; everything else is the 4:5 Studio poster
     fmt = "9:16" if re.search(r"9\s*:\s*16|\b(vertical|reels?|story|stories|status)\b", text, re.I) else None
-    return {"kind": _kind_in(text) or "poster", "dish": _dish_from(text),
+    dish = _dish_from(text)
+    if dish and _TA_FILLER_ONLY.fullmatch(dish):
+        dish = ""                                 # "எனக்கு ஒரு ... பண்ணு": Tamil talk words left over, no dish named
+    return {"kind": _kind_in(text) or "poster", "dish": dish,
             "discount": (offer or {}).get("discount"), "offer_text": (offer or {}).get("offer_text"),
             "language": lang, "format": fmt}
 

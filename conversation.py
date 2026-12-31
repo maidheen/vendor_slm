@@ -21,8 +21,8 @@ import language as L
 TURNS = 4
 
 # "athukku", "adhukku", "that one", "it": the dish of the last answer
-PRONOUN = re.compile(r"\b(athukku|adhukku|athuku|adhuku|athukum|adhukkum|idhukku|ithukku|idhuku|ithuku|athu|adhu|"
-                     r"that\s+(?:one|dish|item)|that|it)\b|அதுக்கு|அதற்கு|இதுக்கு", re.I)
+PRONOUN = re.compile(r"\b((?:intha|indha|inda|antha|andha|this|that|idhe|athe)\s+offer\w*(?:\s*(?:kk?u|kum))?|athukku|adhukku|athuku|adhuku|athukum|adhukkum|idhukku|ithukku|idhuku|ithuku|athu|adhu|"
+                     r"that\s+(?:one|dish|item)|that|it)\b|(?:இந்த|அந்த)\s*ஆஃபர்\S*|அதுக்கு|அதற்கு|இதுக்கு", re.I)
 OFFERISH = re.compile(r"\b(offers?|discount\w*|poster\w*|video\w*|combo\w*|price|vilai|promote|post)\b|ஆஃபர்|போஸ்டர்|\d+\s*%",
                       re.I)
 # an open follow-up about what was just said (only answered by the model when there IS something before it)
@@ -88,6 +88,20 @@ def resolve_pronoun(question: str, convo: list, names: list[str], hint: str | No
         dish = named[0]
     m = PRONOUN.search(question)
     word = m.group(0)
+    if re.search(r"offer|ஆஃபர்", word, re.I):     # "intha offer ku video": the dish AND the offer just listed
+        shown = re.findall(r"(\d+(?:\.\d+)?)%\s*off\s*-\s*([^\n(]+?)\s*(?:\(|$)", last_a, re.I | re.M)
+        if not shown and hint is None:
+            return None
+        if shown:
+            pairs = {(p, d.strip()) for p, d in shown}
+            if len(pairs) != 1:
+                return None                      # several different offers: which one is not clear
+            pct, said = next(iter(pairs))
+            named = dishes_in(said, names)
+            dish = named[0] if named else said
+            pct = pct[:-2] if pct.endswith(".0") else pct
+            return (question[:m.start()] + f"{dish} ku {pct}% offer" + question[m.end():]).strip()
+
     tamil = bool(re.search(r"[\u0B80-\u0BFF]", word))
     rep = dish + (" ku" if re.search(r"(?:kk?u|kum|ku)$", word, re.I) or tamil else "")
     return (question[:m.start()] + rep + question[m.end():]).strip()

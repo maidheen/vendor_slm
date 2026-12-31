@@ -76,7 +76,9 @@ def _meta(r: dict, resume: dict | None = None) -> dict:
 
 
 def screening(cur, vendor_id: int, text: str, lang: str) -> tuple[str, dict] | None:
-    if not SCREEN_RE.search(text or "") and not (SHORT_RE.search(text or "") and re.search(r"\b(yaar|yaaru|who|list)\b|யார்", text, re.I)):
+    if not SCREEN_RE.search(text or "") and not (SHORT_RE.search(text or "") and re.search(
+            r"\b(yaar\w*|yaru|who|list|kaattu|show|sollu)\b|pann?in?a?vang\w*|aana?vang\w*|aayirukk\w*|aagirukk\w*|யார்|காட்டு|லிஸ்ட்",
+            text, re.I) and not re.search(r"\b(?:ethana|ethanai|evlo|evvalavu|how\s+many|count)\b|எத்தனை|எவ்வளவு", text, re.I)):
         return None
     short = bool(SHORT_RE.search(text or ""))
     rows = _rows(cur, vendor_id, "shortlisted" if short else None)
@@ -123,7 +125,20 @@ def _find(rows: list[dict], text: str) -> dict | None:
         name = (r["name"] or "").lower().split(" ")[0]
         if len(name) >= 3 and any(len(w) >= 3 and media_bridge.phonetic_same(w, name) for w in words):
             return r
+    ta = [_sound(tanglish_normalizer._romanize(w)) for w in re.findall(r"[\u0B80-\u0BFF]+", t)]
+    for r in rows:                                 # "லக்கி" (lakki) is "Lucky": Tamil script has one a/u vowel and no "ck"
+        name = _sound((r["name"] or "").lower().split(" ")[0])
+        if len(name) >= 3 and name in ta:
+            return r
     return None
+
+
+def _sound(w: str) -> str:
+    w = re.sub(r"ck", "k", (w or "").lower())
+    w = re.sub(r"ph", "f", w)
+    w = re.sub(r"y$", "i", w)
+    w = re.sub(r"([^aeiou])\1+", r"\1", w)
+    return re.sub(r"[aeiou]+", "a", w)
 
 
 def call(cur, vendor_id: int, text: str, lang: str, resumes: dict | None = None) -> tuple[str, dict] | None:

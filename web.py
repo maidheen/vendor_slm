@@ -29,6 +29,7 @@ API for the Vendor App (the app has already logged the vendor in):
 One conversation is kept per (vendor_id, role), so the 5 managers never mingle.
 """
 import hmac
+import logging
 import json
 import os
 import re
@@ -38,6 +39,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import agent_router
 import config as C
 import language as L
 import voice_stt
@@ -54,6 +56,7 @@ LOG_FILE = Path(__file__).parent / "logs" / "chat.log"
 _sessions: dict[tuple, dict] = {}       # key -> {"sec": Secretary, "lock": Lock, "last": time}
 _sessions_lock = threading.Lock()
 _log_lock = threading.Lock()
+log = logging.getLogger("web")
 
 
 def get_secretary(source: str, vendor_id: int, role: str) -> dict:
@@ -67,6 +70,7 @@ def get_secretary(source: str, vendor_id: int, role: str) -> dict:
         s = _sessions.get(key)
         if s is None:
             s = {"sec": Secretary(vendor_id, role), "lock": threading.Lock(), "last": now}
+            s["sec"].delegate_tasks = True      # behind the API a task goes to its owner agent (agent_router.py)
             _sessions[key] = s
         s["last"] = now
         return s
@@ -76,6 +80,7 @@ def reset_conversations(source: str, vendor_id: int):
     with _sessions_lock:
         for k in [k for k in _sessions if k[0] == source and k[1] == vendor_id]:
             del _sessions[k]
+    agent_router.reset(source, vendor_id)
 
 
 def log_chat(source, vendor_id, role, question, sec, answer):
@@ -197,7 +202,11 @@ def answer(source: str, vendor_id: int, role: str, question: str, page_context: 
            resume_data: dict | None = None) -> dict:
     role = C.ROLE_ALIASES.get(role, role)
     s = get_secretary(source, vendor_id, role)
+    route = agent_router.state(source, vendor_id)
+    if route.active != role:                     # the vendor opened another tab themselves
+        route.moved(route.active, role, "tab", question, None)
     with s["lock"]:                              # one question at a time per conversation
+        s["sec"].previous_role = route.previous  # "munnadi irundha manager ku po"
         if resume_data:                          # the app's resume details for this vendor's applicants (resume_data.py)
             s["sec"].resume_data = {**(getattr(s["sec"], "resume_data", None) or {}), **resume_data}
         reply = s["sec"].ask(question, page_context=page_context)
@@ -209,6 +218,9 @@ def answer(source: str, vendor_id: int, role: str, question: str, page_context: 
         media_items = s["sec"].take_media_items() if hasattr(s["sec"], "take_media_items") else []
         lang = getattr(s["sec"], "last_lang", L.EN)
         ui = dict(getattr(s["sec"], "ui", None) or {})
+        kind = getattr(s["sec"], "switch_kind", None)
+        said_sales = getattr(s["sec"], "switch_sales", None)
+        params = agent_router.task_params(s["sec"]) if target else {}
     log_chat(source, vendor_id, role, question, s["sec"], reply)
     out = {"answer": reply, "role": role, "confirm": confirm}
     out.update(ui)                               # screen / action / applicants ... for the mobile app
@@ -225,10 +237,12 @@ def answer(source: str, vendor_id: int, role: str, question: str, page_context: 
         asked = getattr(s["sec"], "switch_question", None)
         ask_q = asked or question
         ask_lang = getattr(s["sec"], "switch_lang", None) if asked else None
-        while target and target in C.ROLES and target not in visited:
+        try:
+          while target and target in C.ROLES and target not in visited:
             visited.add(target)
             t = get_secretary(source, vendor_id, target)
             with t["lock"]:
+                agent_router.carry(params, t["sec"])   # the dish / offer already given: never asked again
                 b_reply = t["sec"].ask(ask_q, lang=ask_lang)
                 b_confirm = t["sec"].awaiting_confirm
                 b_whatsapp = t["sec"].take_whatsapp_all()
@@ -247,8 +261,18 @@ def answer(source: str, vendor_id: int, role: str, question: str, page_context: 
                     ask_lang = next_lang
                 continue
             break
+        except Exception as e:                   # the switch did not happen: never say it did
+            log.warning("handoff %s -> %s failed: %s", role, target, e)
+            lang = lang if lang in (L.EN, L.TA, L.TANGLISH) else L.EN
+            out["answer"] = agent_router.failed(target, lang)
+            out["routing"] = {"active_agent": role, "previous_agent": route.previous, "switched": False}
+            _speakable(out)
+            return out
         lang = lang if lang in (L.EN, L.TA, L.TANGLISH) else L.EN
         out["answer"] = reply if asked else L.msg("handoff", lang, there=L.ROLE_NAMES[target][lang])
+        if kind:                                 # agent_router switch: confirmed only now that it worked
+            out["answer"] = agent_router.switched(target, lang, auto=kind == "auto", sales=bool(said_sales))
+        route.moved(role, target, kind or "handoff", question, ask_q, params)
         out.update(switch_to=target, handoff_greeting=L.msg(f"greeting_{target}", lang),
                    handoff_answer=b_reply, handoff_confirm=b_confirm)
         _whatsapp_fields(out, b_whatsapp)
@@ -259,6 +283,7 @@ def answer(source: str, vendor_id: int, role: str, question: str, page_context: 
         out.update(b_ui)                         # the other tab's screen / action
         if len(b_items) > 1:
             out["media_items"] = b_items
+    out["routing"] = {"active_agent": route.active, "previous_agent": route.previous, "switched": bool(out.get("switch_to"))}
     _speakable(out)
     return out
 
@@ -388,6 +413,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, {"error": "No vendor found with that ID."})
         if self.path.startswith("/media/video/"):
             return self._video()
+        if self.path.startswith("/media/menu/"):
+            return self._menu_photo()
         if self.path.startswith("/media/poster?"):
             return self._poster_download()
         if self.path == "/health":
@@ -395,6 +422,29 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/health":
             return self._send(200, health_report())
         self._send(404, {"error": "Not found"})
+
+    def _menu_photo(self):
+        """GET /media/menu/<vendor_id>/<filename> -> serve uploaded menu item photo safely."""
+        import menu_editor as ME
+        from urllib.parse import urlparse
+        parts = [p for p in urlparse(self.path).path.split("/") if p]
+        if len(parts) != 4 or not parts[2].isdigit():
+            return self._send(404, {"error": "Photo not found."})
+        vid, fname = parts[2], parts[3]
+        if ".." in fname or "/" in fname or "\\" in fname:
+            return self._send(403, {"error": "Invalid path."})
+        fpath = ME.PHOTO_DIR / vid / fname
+        if not fpath.is_file():
+            return self._send(404, {"error": "Photo not found."})
+        ext = fpath.suffix.lower()
+        ctype = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}.get(ext, "application/octet-stream")
+        data = fpath.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
 
     # ---------------------------------------------------------- offer videos (signed link, works with and without --dev)
     def _video(self):
@@ -529,6 +579,77 @@ class Handler(BaseHTTPRequestHandler):
                     import speech_learn
                     speech_learn.log_transcript(req)
                 return self._send(200, {"ok": True})
+
+            if self.path.split("?")[0] == "/api/menu/photo":
+                import menu_editor as ME
+                from email.parser import BytesParser
+                from email.policy import HTTP
+                from urllib.parse import parse_qs, urlparse
+                key = self.headers.get("X-API-Key", "")
+                if not (self._dev_open() or self._key_ok()):
+                    return self._send(401, {"ok": False, "error": "Invalid or missing X-API-Key."})
+                try:
+                    n = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    return self._send(400, {"ok": False, "error": "Invalid Content-Length."})
+                if n <= 0:
+                    return self._send(400, {"ok": False, "error": "No photo received."})
+                if n > ME.MAX_PHOTO_BYTES + 65536:
+                    return self._send(413, {"ok": False, "error": "Photo is too large (max 5 MB)."})
+                ctype = self.headers.get("Content-Type", "")
+                if not ctype.lower().startswith("multipart/form-data"):
+                    return self._send(400, {"ok": False, "error": "Content-Type must be multipart/form-data."})
+                raw = self.rfile.read(n)
+                msg = BytesParser(policy=HTTP).parsebytes(f"Content-Type: {ctype}\r\n\r\n".encode() + raw)
+                qs = parse_qs(urlparse(self.path).query)
+                vid_s = (qs.get("vendor_id") or [self.headers.get("X-Vendor-Id", "")])[0]
+                item_s = (qs.get("menu_item_id") or [""])[0]
+                src = (qs.get("source") or ["api"])[0]
+                photo_bytes, fname, p_ctype = b"", "", ""
+                for part in msg.iter_parts():
+                    pname = part.get_param("name", header="content-disposition")
+                    if pname == "vendor_id":
+                        vid_s = (part.get_content() or "").strip()
+                    elif pname == "menu_item_id":
+                        item_s = (part.get_content() or "").strip()
+                    elif pname == "source":
+                        src = (part.get_content() or "").strip() or src
+                    elif pname in ("photo", "image", "file") or (not photo_bytes and part.get_filename()):
+                        photo_bytes = part.get_payload(decode=True) or b""
+                        fname = part.get_filename() or ""
+                        p_ctype = part.get_content_type() or ""
+                if not str(vid_s).isdigit():
+                    return self._send(400, {"ok": False, "error": "vendor_id is required."})
+                vid = int(vid_s)
+                if not self._dev_open():
+                    denied = self._vendor_denied(vid)
+                    if denied:
+                        return self._send(403, {"ok": False, "error": denied})
+                try:
+                    saved = ME.save_menu_photo(vid, photo_bytes, fname, p_ctype)
+                except ValueError as ve:
+                    err = str(ve)
+                    code = 413 if "too large" in err.lower() else 415 if "unsupported" in err.lower() else 400
+                    return self._send(code, {"ok": False, "error": err})
+                menu_item_id = int(item_s) if str(item_s).isdigit() else None
+                if menu_item_id is not None:
+                    if not ME.attach_menu_photo(vid, menu_item_id, saved["photo_url"]):
+                        return self._send(404, {"ok": False, "error": "Menu item not found for this vendor."})
+                with _sessions_lock:
+                    conv = _sessions.get((src, vid, "admin"))
+                if conv and getattr(conv["sec"], "menu", None) and conv["sec"].menu.pending:
+                    p = conv["sec"].menu.pending
+                    if p.action == "add":
+                        p.data["photo"] = saved["photo_url"]
+                        p.data["photo_checked"] = True
+                return self._send(200, {
+                    "ok": True,
+                    "vendor_id": vid,
+                    "menu_item_id": menu_item_id,
+                    "filename": saved["filename"],
+                    "photo_path": saved["photo_path"],
+                    "photo_url": saved["photo_url"],
+                })
 
             if self.path.split("?")[0] == "/api/stt":
                 # recorded mic audio (webm / ogg / wav; raw body or multipart field "audio") -> {"text": ...}
